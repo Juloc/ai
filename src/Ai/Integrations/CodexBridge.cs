@@ -52,6 +52,7 @@ public sealed class CodexBridge : IAiProvider, IDisposable
     private readonly SemaphoreSlim _statusLock = new(1, 1);
 
     public string Id => "codex";
+    public bool SupportsPdf => false;
 
     public ICodexRunner Runner => _runner;
 
@@ -166,6 +167,7 @@ public sealed class CodexBridge : IAiProvider, IDisposable
 
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
+        if (request.Messages.Any(m => m.Documents is { Count: > 0 })) throw new AiProviderException("unsupported_input", "Die Codex-Brücke nimmt keine PDFs.");
         if (request.Messages.Any(m => m.Images is { Count: > 0 })) throw new AiProviderException("bad_request", "Die Codex-Brücke nimmt keine Bilder.");
         if (!await IsSignedInAsync(ct)) throw new AiProviderException("not_signed_in", "Das ChatGPT-Konto ist nicht angemeldet.");
         var c = await ConnectAsync(ct);

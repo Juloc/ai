@@ -10,6 +10,9 @@ AI is the one place where the AI of your family of apps is set up: the provider 
 - **See what was used.** Usage per app and per person, without names leaving the apps.
 - **Sign in once.** People sign in through the central sign-in of the family; the own form stays for the day it is away.
 
+- **Fallback and reserve.** An app can fall back to another model when a provider is at its limit; a share of your ChatGPT plan stays yours.
+- **PDFs and pictures** for the apps you allow, where the provider takes them.
+
 AI is being built; the first release is not out yet.
 
 ## Install

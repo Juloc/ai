@@ -9,6 +9,9 @@ namespace Ai.Integrations;
 public sealed class FakeAiProvider : IAiProvider
 {
     public string Id => "fake";
+    /// <summary>Tests switch it off to see a provider that takes no PDFs (unsupported_input).</summary>
+    public bool Pdf { get; set; } = true;
+    public bool SupportsPdf => Pdf;
 
     /// <summary>Zaehlt die Aufrufe von ChatAsync, die den Anbieter wirklich erreicht haben (Tests pruefen damit, dass eine abgelehnte Anfrage ihn nie erreicht).</summary>
     public int Calls;
@@ -31,6 +34,8 @@ public sealed class FakeAiProvider : IAiProvider
         Interlocked.Increment(ref Calls);
         var last = request.Messages[^1].Text;
         if (last.Contains("FAIL", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Der Anbieter meldet einen Fehler.");
+        // PLANLIMIT: the model "echo" is at its limit (the fallback tries "echo-big"); PLANLIMITALL: every model is
+        if (last.Contains("PLANLIMITALL", StringComparison.Ordinal) || last.Contains("PLANLIMIT", StringComparison.Ordinal) && request.Model == "echo") throw new AiProviderException("plan_limit", "Das Limit beim Anbieter ist erreicht.");
         var reply = "echo: " + last;
         var input = request.Messages.Sum(m => AiText.EstimateTokens(m.Text));
         yield return new AiChunk(reply[..Math.Min(6, reply.Length)]);

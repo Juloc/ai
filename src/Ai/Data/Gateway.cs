@@ -1,0 +1,40 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Ai;
+
+/// <summary>An app of the family that uses the gateway. Its key is never here, only the last four characters.</summary>
+public sealed record AiApp(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles,
+    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, string[] Scopes, bool Sensitive, string? FallbackModel);
+
+/// <summary>A refusal with the shape of the contract: status, code, a German text for a log, and what a program may need (scope, resetsAt, Retry-After).</summary>
+public sealed record AiFail(int Status, string Code, string Message, string? Scope = null, DateTimeOffset? ResetsAt = null, int? RetryAfter = null);
+
+// ---- the contract for apps (/api/ai/v1), the shapes of docs/GATEWAY.md; camel case, nulls left out ----
+public sealed record AiErrorDto(string Code, string Message, string? Scope = null, DateTimeOffset? ResetsAt = null);
+public sealed record AiErrorBody(AiErrorDto Error);
+public sealed record ChatMessageDto(string? Role, JsonElement Content);
+public sealed record ChatRequestDto(string? Model, ChatMessageDto[]? Messages, string? Effort, int? MaxTokens, bool? Stream);
+public sealed record UsageDto(long InputTokens, long OutputTokens);
+public sealed record BudgetPartDto(long Used, long? Limit);
+public sealed record BudgetDto(BudgetPartDto Day, BudgetPartDto Month);
+public sealed record ChatResponseDto(string Id, string Model, string Text, UsageDto Usage, BudgetDto Budget, string? Warning);
+public sealed record StartEventDto(string Id, string Model);
+public sealed record TextEventDto(string Text);
+public sealed record DoneEventDto(string Id, string Model, UsageDto Usage, BudgetDto Budget, string? Warning);
+public sealed record ApiModelDto(string Id, string Provider, string Name, string[] Efforts, bool Default);
+public sealed record ModelsResponseDto(ApiModelDto[] Models, string? Default, string[] Unavailable);
+public sealed record UsageDayDto(string Day, string Model, int Requests, long TokensIn, long TokensOut);
+public sealed record UsageResponseDto(string App, BudgetDto Budget, string? Warning, int RatePerMinute, UsageDayDto[] Recent);
+
+/// <summary>JSON for the gateway without reflection (an own context, so nothing else of the app is touched).</summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(AiErrorBody))]
+[JsonSerializable(typeof(ChatRequestDto))]
+[JsonSerializable(typeof(ChatResponseDto))]
+[JsonSerializable(typeof(StartEventDto))]
+[JsonSerializable(typeof(TextEventDto))]
+[JsonSerializable(typeof(DoneEventDto))]
+[JsonSerializable(typeof(ModelsResponseDto))]
+[JsonSerializable(typeof(UsageResponseDto))]
+public sealed partial class AiJson : JsonSerializerContext;

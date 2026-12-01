@@ -1,0 +1,101 @@
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+
+namespace Ai.Apps;
+
+/// <summary>
+/// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
+/// </summary>
+[Page("/apps/{id:guid}", "ai.read", MaxBody = 8192, KeepOnStepUp = ["name", "allowed", "daily", "monthly", "rate", "fallback"])]
+public sealed class AppPage(ReadApp read, UpdateApp update, SetAppActive setActive, RotateAppKey rotate) : Page
+{
+    private AppRow _row = null!;
+    private bool _canWrite;
+    private string? _newKey;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _canWrite = c.Allows("ai.write");
+        var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _row = result.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (!c.Allows("ai.write")) return PageResult.Fail(Error.Forbidden());
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var here = "/apps/" + id;
+        switch (form.Get("do"))
+        {
+            case "save":
+            {
+                var saved = await c.Run(update, new AppChange(id, AppForm.Read(form)));
+                return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
+            }
+            case "block": case "unblock":
+            {
+                var saved = await c.Run(setActive, new AppActive(id, form.Get("do") == "unblock"));
+                return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.Again(saved.Error!);
+            }
+            case "key":
+            {
+                var made = await c.Run(rotate, id);
+                if (!made.Ok) return PageResult.From(made.Error!);
+                _newKey = made.Value.Key;
+                // shown as the post left it: the app is read again for the page, the key is in the field of the page and nowhere else
+                var again = await c.Run(read, id);
+                if (!again.Ok) return PageResult.Fail(again.Error!);
+                _row = again.Value; _canWrite = true;
+                return PageResult.Render();
+            }
+            default: return PageResult.Fail(Error.Invalid("invalid", "This page takes no such step."));
+        }
+    }
+
+    public override void Define(PageBody page)
+    {
+        var a = _row.App;
+        page.TitleOf(a.Name).Back("/apps").Layout("narrow stack");
+        if (_newKey is not null)
+            page.Add(new Card("apps.key_title", new Muted("apps.key_once"), new CopyText(_newKey, "apps.key_copy")));
+        page.Add(new Card("apps.key_card",
+            new Notice(a.Active ? "ok" : "warn", new T(a.Active ? "apps.active" : "apps.blocked")),
+            new El(Tag.P, new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
+            new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
+            _canWrite ? new Form("/apps/" + a.Id,
+                new HiddenField("do", a.Active ? "block" : "unblock"),
+                new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary),
+                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger)).Class("form-actions")) : new Text(""),
+            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline)).Class("form-actions")) : new Text("")));
+        page.Add(new Card("apps.entry",
+            new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
+            _canWrite
+                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save")).Class("form-actions")])
+                : new El(Tag.P, new T("apps.read_only")).Class("muted")));
+    }
+}
+
+/// <summary>The question before an app is deleted for good with its usage (DIALOG-01). A step with a step-up (AUTH-15).</summary>
+[Page("/apps/{id:guid}/delete", "ai.write", MaxBody = 4096)]
+public sealed class AppDeletePage(ReadApp read, DeleteApp delete) : Page
+{
+    private AiApp _app = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _app = result.Value.App;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var done = await c.Run(delete, c.RouteGuid("id") ?? Guid.Empty);
+        return done.Ok ? PageResult.Redirect("/apps", "apps.deleted") : PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("apps.delete_title").AddDialog(new Confirm("apps.delete_title", "apps.delete_text", "name", _app.Name, "common.delete", $"/apps/{_app.Id}/delete", $"/apps/{_app.Id}") { IconName = Ic.Trash });
+}

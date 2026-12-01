@@ -15,6 +15,7 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
     private readonly HttpClient _http = AiHttp.Create(new Uri(BaseUrl), handler);
 
     public string Id => "anthropic";
+    public bool SupportsPdf => true;
 
     public async Task<AiProviderState> GetStateAsync(CancellationToken ct) => await keySource(ct) is null ? new AiProviderState("no_key") : new AiProviderState("ready");
 
@@ -66,8 +67,9 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
         var messages = new JsonArray();
         foreach (var m in request.Messages.Where(m => m.Role != "system"))
         {
-            JsonNode content = m.Images is { Count: > 0 }
-                ? new JsonArray([.. m.Images.Select(i => (JsonNode)new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = i.MediaType, ["data"] = i.Base64 } }), new JsonObject { ["type"] = "text", ["text"] = m.Text }])
+            JsonNode content = m.Images is { Count: > 0 } || m.Documents is { Count: > 0 }
+                ? new JsonArray([.. (m.Documents ?? []).Select(d => (JsonNode)new JsonObject { ["type"] = "document", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = d.MediaType, ["data"] = d.Base64 } }),
+                    .. (m.Images ?? []).Select(i => (JsonNode)new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = i.MediaType, ["data"] = i.Base64 } }), new JsonObject { ["type"] = "text", ["text"] = m.Text }])
                 : JsonValue.Create(m.Text)!;
             messages.Add(new JsonObject { ["role"] = m.Role, ["content"] = content });
         }

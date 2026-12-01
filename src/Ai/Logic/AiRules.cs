@@ -137,6 +137,33 @@ public static class AiRules
     /// <summary>Schaetzung fuer ein Bild in Tokens (pauschal); der Anbieter nennt sie erst, wenn er antwortet.</summary>
     public const int TokensPerImage = 1000;
 
+    /// <summary>Estimate for a PDF page in tokens (flat); the provider reports the real number only when it answers. The larger of the report and the estimate is booked.</summary>
+    public const int TokensPerPdfPage = 1500;
+    public const int MaxDocuments = 5;
+
+    /// <summary>The number of pages of a PDF from its Base64 (counts the page objects; at least 1). Only an estimate for the booking, never a check of the file.</summary>
+    public static int PdfPages(string base64)
+    {
+        try
+        {
+            var bytes = Convert.FromBase64String(base64);
+            var text = System.Text.Encoding.Latin1.GetString(bytes);
+            var n = System.Text.RegularExpressions.Regex.Count(text, @"/Type\s*/Page(?![A-Za-z])", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(2));
+            return Math.Max(1, n);
+        }
+        catch (Exception e) when (e is FormatException or System.Text.RegularExpressions.RegexMatchTimeoutException) { return Math.Max(1, base64.Length / 70_000); }
+    }
+
+    /// <summary>Whether a fallback model may be set: it must be one the app may use, and an app that is sensitive (money, documents, health) never falls back to a provider that is not trusted.</summary>
+    public static string? ValidateFallback(string? model, string[] allowed, bool sensitive)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return null;
+        if (!TrySplitModel(model.Trim(), out var provider, out _)) return "Das Ausweichmodell ist anbieter/modell.";
+        if (!Allows(allowed, model.Trim())) return "Das Ausweichmodell muss eines der erlaubten Modelle sein.";
+        if (sensitive && !IsTrusted(provider)) return "Eine App mit Geld, Dokumenten oder Gesundheit darf nicht auf einen nicht vertrauenswürdigen Anbieter ausweichen.";
+        return null;
+    }
+
     /// <summary>
     /// Was gebucht wird: das Groessere aus der Angabe des Anbieters und der eigenen Schaetzung, je fuer Eingabe und Ausgabe. Fehlt die Angabe, ist sie 0 oder heisst bei einer anderen
     /// Version anders, greift die Schaetzung; sie ist die Untergrenze, nicht nur der Notbehelf. Bricht der Aufrufer ab und der Anbieter nannte keine Ausgabe (Denkmodelle rechnen auch

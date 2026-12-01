@@ -18,6 +18,9 @@ public static class AiServices
         services.AddSingleton<ICodexRunner>(sp => new CodexSocketRunner(configuration[CodexSocketSetting] is { Length: > 0 } s ? s : "/run/codex/codex.sock", sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModelCatalog>();
+        services.AddSingleton<GatewayAccess>();
+        services.AddSingleton<AiUsageStore>();
+        services.AddSingleton<AiAppStore>();
         services.AddSingleton<CodexReserve>();
         services.AddSingleton<AiApply>();
         services.AddSingleton<CodexVerification>();

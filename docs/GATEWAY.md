@@ -1,0 +1,83 @@
+# The gateway: the contract for apps
+
+The contract of the `ai` app for the other apps of the family. It is **the contract of the JulOS gateway, unchanged** (shapes, error codes, headers, booking rules), so the base's AI client changes only its address. Ported from JulOS `docs/AI-GATEWAY.md`; this page is the one that counts for `ai`. Error `message` texts are German (for a person reading a log): a program reads `code`.
+
+Where it lives: `src/Ai/Gateway/GatewayRoutes.cs` (the three ways), `Logic/GatewayAccess.cs` (key, lock, scope, rate), `Service/GatewayServices.cs` (models, usage, chat), tests in `tests/Ai.Tests/AiGatewayTests.cs`.
+
+## The API for apps
+
+Base: `https://<this app>/api/ai/v1`. Every call carries `Authorization: Bearer <key of the app>`. No cookie, no session, no other header needed.
+
+| Call | Meaning |
+|---|---|
+| `GET /models` | the models this app may use: `{"models":[{"id":"openai/gpt-4.1","provider":"openai","name":"…","efforts":["low","medium","high"],"default":false}],"default":"codex/gpt-5.5","unavailable":[]}` |
+| `POST /chat` | one request, answered as a whole or as a stream |
+| `GET /usage` | own usage and budget: `{"app":"Notes","budget":{"day":{"used":1200,"limit":200000},"month":{…}},"ratePerMinute":30,"recent":[…7 days…]}` |
+
+**Request** (`POST /chat`):
+
+```bash
+curl -sN https://julos.example/api/ai/v1/chat \
+  -H "Authorization: Bearer $AI_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"default","messages":[{"role":"system","content":"Answer briefly."},{"role":"user","content":"Hello"}],"effort":"low","maxTokens":512,"stream":true}'
+```
+
+| Field | Meaning |
+|---|---|
+| `model` | `provider/model` (for example `openai/gpt-4.1`) or `default`, the default model chosen in Settings |
+| `messages` | `system`, `user`, `assistant`; `content` is a text, or a list of parts `{"type":"text","text":"…"}` and `{"type":"image","mediaType":"image/png","data":"<base64>"}` (images only for apps that may send them; the Codex bridge takes no images) |
+| `effort` | optional, `minimal`, `low`, `medium`, `high`, `xhigh`; used where the model knows it, otherwise ignored |
+| `maxTokens` | optional, 1 to 16384, default 1024 (not enforced by the Codex bridge, which has no such option) |
+| `stream` | `false` (default): one JSON answer; `true`: Server-Sent Events |
+
+**Optional header** `X-AI-Person: <label>` on `/chat`: a random id per person of the app (22 to 64 characters of `A-Z a-z 0-9 _ -`), so the owner can count and limit tokens per person across apps. Never a name, a mail address or a token. See "As built" below for what is stored and shown.
+
+**Answer as JSON:** `{"id":"req_…","model":"openai/gpt-4.1","text":"Hi!","usage":{"inputTokens":9,"outputTokens":2},"budget":{…},"warning":"day"}` (`warning` only at 80 % of a budget).
+
+**Answer as a stream** (`text/event-stream`): `event: start` (`id`, `model`), then any number of `event: text` (`{"text":"piece"}`), then `event: done` (`usage`, `budget`, `warning`). A failure after the first piece is sent as `event: error` with the same body as an error; a failure before it is a normal HTTP error. Closing the connection aborts the call at the provider.
+
+**Errors** are `{"error":{"code":"…","message":"…","scope":"day","resetsAt":"…"}}`:
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 401 | `missing_key`, `invalid_key` | no key, wrong key |
+| 403 | `app_disabled`, `scope_missing`, `model_not_allowed`, `files_not_allowed` | the app is blocked, its key has no `ai` scope (all three routes), it may not use this model, it may not send images |
+| 400 | `bad_person`, `bad_request`, `no_default_model`, `unknown_model` | `X-AI-Person` is present but not 22 to 64 characters of `A-Z a-z 0-9 _ -`; the body is wrong; `default` asked but none is set; the provider does not list this model (the list of `GET /models`, kept for a minute) |
+| 413 | `request_too_large` | more than 320 KiB (12 MiB for apps that may send images), more than 256 KiB of text, more than 100 messages |
+| 429 | `rate_limited`, `too_many_requests`, `budget_exceeded`, `plan_limit` | too many requests per minute (or too many wrong keys from one address, `Retry-After` is set), more than 2 at the same time, the day or month budget of the app is used up (`scope` `day` or `month`) or the limit per person (`scope` `person_day` or `person_month`), with `resetsAt`, the limit at the provider is reached |
+| 502, 503, 504 | `provider_error`, `provider_unavailable`, `provider_not_ready`, `provider_off`, `provider_unverified`, `ai_disabled`, `timeout` | the provider failed, is not reachable, is not signed in or not turned on, the Codex bridge is not yet released by the owner, AI is off, the call took longer than 5 minutes |
+
+**Budget.** Tokens in plus out, counted per UTC day and UTC month. At 80 % a response carries a warning (the header `X-AI-Budget-Warning: day|month` before the call, `warning` in the answer); at 100 % the call is refused with `budget_exceeded` before the provider is called. A call that is already running may overshoot a budget by its own size. What is booked per call is the **larger of what the provider reports and the gateway's own estimate** (four characters per token, 1000 per image), for input and output separately: a missing report, a report of 0 and 0 or a renamed field cannot make a call free. An abort without a reported output books at least `maxTokens` as output (a thinking model also computes without visible text). `GET /models` and `GET /usage` count against the same rate limit as `/chat`.
+
+**What an app has to enter:** the address of the gateway (`https://<this app>/api/ai/v1`) and its key. Nothing else. An app that is used without the gateway can keep a bridge of its own; the one the gateway client for the base ([BASE.md](BASE.md)) takes the address and the key as its only settings.
+
+**As built (2026-11-30; on its own branch, not released).** Decided by the owner on 2026-11-30, built as follows. Without the new header and with the existing keys nothing changes.
+
+1. **One key per app, with scopes.** Each app has one entry and one key at the gateway (Settings, *KI*, section *Apps am Hub*: the one place to see an app, change its scopes, block it, renew its key, delete it). The owner ticks what the key may do: `ai` (the calls under `/api/ai/v1`), `notify` and `bindings` (both can be stored but have no route yet; the settings say so: *kommt später*). Migration `034` gives every existing app `ai`; the column has at least one scope and only these three values (a table check). The gateway checks the scope right after the key is verified (and after `app_disabled`), **before** AI-off, rate limit, parsing and every provider call, on all three routes: a key without `ai` gets `403 scope_missing` (`scope: "ai"` names the missing scope). The admin API (`POST /api/ai/apps`, `PUT /api/ai/apps/{id}`) takes `scopes` (a list of `ai`, `notify`, `bindings`; unknown or empty is `400 bad_scopes`); when it is left out a new app gets `["ai"]` and an edit keeps what the app has. The MCP agent keys are a separate thing and are not merged into this.
+2. **Counting and limits per person, across apps.** `POST /chat` takes an optional header `X-AI-Person: <label>`: a stable random id per person chosen by the app, never a name, a mail address or a sign-in token. Shape: 22 to 64 characters of `A-Z a-z 0-9 _ -`; present but invalid (too short or long, another character, empty, given twice) is refused with `400 bad_person` before the body is read and before the provider. The label is stored **only** as the key of a counter (table `ai_usage_person`: day, label, app, provider, model, requests, tokens in and out; deleted with the app and after 400 days), never in the log, the audit trail, an error text, and never sent to the provider. Only `/chat` takes the header; `/usage` and `/models` ignore it. Settings, *KI*, section *Je Person*: tokens per person and day and per month **across all apps** (0 or empty: no limit; day and month in UTC) and a table of usage per label (the first 8 characters only, with today, this month and total; the server never sends more). Over a limit: `429 budget_exceeded` with `scope` `person_day` or `person_month` and `resetsAt`, checked before the provider, after the budget of the app. At 80 % the same warning as for the budget of an app: header `X-AI-Budget-Warning` and field `warning` carry `person_day` or `person_month` (the budget of the app comes first when both would warn). Without the header, or without a limit, there is no extra query.
+
+## Security
+
+- The key opens these three calls and **nothing else** in the gateway: no host, no files, no settings, no other API (`/api/ai/v1` is the one reasoned exception to "every API needs a session", `ApiGuard` lets exactly this path through and the gateway checks the key). Checked by tests, and by the route list test (`RouteSecurityTests`).
+- Keys have 256 bits of randomness and are stored as a SHA-256; the check compares against every stored hash in constant time. **Wrong keys are limited per address** (20 a minute) and the block applies **before** a key is checked, so a right key does not get through a block. A key is shown once and never again, not in an answer, a log or the audit trail.
+- Requests from the server go only to the fixed provider addresses (no setting, no redirect, no proxy from the environment): no freely chosen target, so no SSRF.
+- Errors of a provider are shortened to 200 characters and anything that looks like a key is cut out before an app sees them.
+- The Codex program runs with an argument list, in a work folder of its own, with no environment of the gateway (not the database address, not a key). Requests the program makes of the gateway (approvals, tools) are refused. With `JULOS_CODEX_SOCKET` it runs in its own container that cannot see the gateway's data at all (next section); only then is it safe against a prompt that tries to read files.
+- Limits that are fixed in code: size of a request (and of an answer: 2 million characters), 5 minutes per call, 2 calls at the same time per app, 20 wrong keys a minute per address. The address is the one the gateway sees: behind a proxy, set the trusted proxies (Settings, Security) or all apps behind it would share one address and one block.
+- The messages of the API are German text for people reading a log; a program should use `code`.
+
+## Privacy
+
+- **What goes to the provider:** the messages (and images) the app sends, the model, effort and maximum, and the key or account of the provider. Nothing about the gateway, the app's name or the person (`X-AI-Person` stays in the gateway).
+- **What the gateway stores:** only counters per day, app, provider and model: requests, ok / failed / aborted, tokens in and out, milliseconds; and, only when an app sends `X-AI-Person`, a second counter per day, label, app, provider and model (requests, tokens). The label is the key of that counter and nothing else: not in the log, the audit trail or any other table, and **never sent to the provider**. Settings show only its first 8 characters. **No text of a request or an answer** is stored or written to the log; the log names only app, model and an error code. The test `A_chat_works_as_json_and_as_a_stream_counts_tokens_and_stores_no_content` searches every table and the log for a text that was sent.
+- With the **Codex bridge** the requests count against the ChatGPT plan of the account that is signed in; with the **API keys** they are billed by the provider.
+
+
+## Additions of 2026-12-01 (owner's decisions)
+
+- **OpenRouter** is a fourth provider (`openrouter/<vendor>/<model>`, split on the FIRST slash only). Free models (`:free`, or both prices 0) are marked on the models page. Its limits for free models come back as 429 and are answered as `plan_limit`, never retried. It is **not trusted**: it forwards to third parties, so an app with money, documents or health must not use it (the per-app category `sensitive`, below; a later AI-visibility setting per app builds on the same flag, `AiRules.IsTrusted`).
+- **Reserve for the owner (Codex).** Setting "apps stop using Codex at N % of a plan window" (default 70, 0 to 100, on the providers page). At or above the mark an app call to Codex gets `429 plan_limit` with `resetsAt` from the window, BEFORE the bridge is called. The owner's own use outside this app is untouched. The windows come from `account/rateLimits/read`, kept 30 seconds; without a reading nothing is blocked.
+- **Fallback model per app.** One model of the app's allowed list, set by the owner (off by default). Used only when the first provider answers `plan_limit` (its own limit, or the reserve), only once per call, never for another error. The answer's `model` (and the `start` event of a stream) names the model that answered, `warning` is `fallback`, the usage is booked under that model. An app marked `sensitive` (money, documents, health) never falls back to a provider that is not trusted: refused when saved, and checked again at run time.
+- **PDF input.** A message part `{"type":"document","mediaType":"application/pdf","data":"<base64>"}` besides pictures, for apps that may send files (`allowFiles`), at most 5 per request, inside the same body limit as pictures (12 MiB). Booked at 1500 tokens per page (page objects counted) as the lower bound for the input. OpenAI and Anthropic take PDFs through their APIs (a `file` part with a data URL, a `document` block); OpenRouter takes the same `file` part (it reads the PDF itself; per model, not verified here). The Codex bridge takes none (its app-server takes text and pictures): a provider without PDF support refuses with `400 unsupported_input`, before the call and without booking. Not verified against the real providers.
+
+New error code: `unsupported_input` (400). New `warning` value: `fallback`.

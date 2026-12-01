@@ -6,6 +6,8 @@ using Base.Ui;
 using Base.Web;
 using Base.Web.Settings;
 
+using Ai.Gateway;
+
 namespace Ai;
 
 /// <summary>
@@ -30,6 +32,8 @@ public static class AiHost
         [
             new("/", "nav.overview", "home", "ai.read"),
             new("/providers", "nav.providers", "spark", "ai.read"),
+            new("/apps", "nav.apps", "grid", "ai.read"),
+            new("/usage", "nav.usage", "chart", "ai.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
         // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
@@ -53,6 +57,7 @@ public static class AiHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
+        app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)
         // after a committed change of the settings or a provider: stop or wake what runs (AiApply)
         var apply = app.Services.GetRequiredService<AiApply>();
         app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>

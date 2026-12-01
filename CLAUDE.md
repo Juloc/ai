@@ -25,6 +25,9 @@ Built on the shared base of the app family. base version: **1.0.2** (the copy in
 | `src/Ai/AiHost.cs` | The app's definition (`BaseAppOptions`) and the four calls: `AddBase`, `StartBaseAsync`, `UseBase`, `MapBase`. |
 | `src/Ai/Data/` | Records: parameters, inputs, rows. An input checks itself. |
 | `src/Ai/Logic/` | Writes and rules of more than one statement; a method takes a transaction (made when the app needs it). |
+| `src/Ai/Integrations/` | Outside systems: the providers (OpenAI, Anthropic, OpenRouter, the Codex bridge and its socket runner, the fake one for tests). |
+| `src/Ai/Gateway/` | The three ways of the contract for apps under `/api/ai/v1` (docs/GATEWAY.md). |
+| `src/Ai/Workers/` | Background work: the self-test of the Codex container. |
 | `src/Ai/Service/` | One class per operation (area, operation, permission). |
 | `src/Ai/Pages/` | One class per page (`OverviewPage.cs`, with `OverviewPage.css` or `.js` beside it when it needs them). |
 | `src/Ai/Components/` | The app's own parts: stopgaps until the base has them (CODE-07), each with its `.css` and `.js` beside it. |

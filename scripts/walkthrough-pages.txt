@@ -22,3 +22,11 @@
 # the connections page, as it looks without a hub
 /settings/connections
 /base/catalog?only=part-that-arrives-later
+# the pages of the gateway (A2, A3)
+/providers
+/models
+/apps
+/apps/new
+/apps/00000000-0000-7000-8000-0000000000b1
+/apps/00000000-0000-7000-8000-0000000000b1/delete
+/usage

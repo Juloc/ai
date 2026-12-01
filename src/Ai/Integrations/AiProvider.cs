@@ -7,8 +7,11 @@ public sealed record AiModel(string Id, string Name, string[] Efforts, string? D
 
 public sealed record AiImage(string MediaType, string Base64);
 
+/// <summary>A document (a PDF) as Base64. Only for providers that say <see cref="IAiProvider.SupportsPdf"/>; the others refuse with the code unsupported_input.</summary>
+public sealed record AiDocument(string MediaType, string Base64);
+
 /// <summary>Eine Nachricht (Rolle system, user oder assistant). Bilder nur dort, wo der Anbieter sie kann.</summary>
-public sealed record AiMessage(string Role, string Text, IReadOnlyList<AiImage>? Images = null);
+public sealed record AiMessage(string Role, string Text, IReadOnlyList<AiImage>? Images = null, IReadOnlyList<AiDocument>? Documents = null);
 
 public sealed record AiChatRequest(string Model, IReadOnlyList<AiMessage> Messages, string? Effort, int MaxTokens);
 
@@ -27,7 +30,7 @@ public sealed record AiProviderState(string Status, string? Detail = null)
 }
 
 /// <summary>
-/// Fehler eines Anbieters mit festem Code (not_signed_in, provider_unavailable, plan_limit, timeout, provider_error, bad_request). Der Text ist kurz und frei von Geheimnissen
+/// Fehler eines Anbieters mit festem Code (not_signed_in, provider_unavailable, plan_limit, timeout, provider_error, bad_request, unsupported_input). Der Text ist kurz und frei von Geheimnissen
 /// (<see cref="AiText.Safe"/>); er darf an die aufrufende App weitergegeben werden.
 /// </summary>
 public sealed class AiProviderException(string code, string message) : Exception(message)
@@ -39,6 +42,8 @@ public sealed class AiProviderException(string code, string message) : Exception
 public interface IAiProvider
 {
     string Id { get; }
+    /// <summary>Whether the provider takes PDFs in a message (OpenAI, Anthropic and OpenRouter by their APIs; the Codex bridge does not: its app-server takes text and pictures only).</summary>
+    bool SupportsPdf => false;
     Task<AiProviderState> GetStateAsync(CancellationToken ct);
     Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct);
     IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct);

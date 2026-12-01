@@ -16,6 +16,7 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
     private readonly HttpClient _http = AiHttp.Create(new Uri(baseUrl), handler);
 
     public string Id => id;
+    public bool SupportsPdf => true;
 
     public async Task<AiProviderState> GetStateAsync(CancellationToken ct) => await keySource(ct) is null ? new AiProviderState("no_key") : new AiProviderState("ready");
 
@@ -66,8 +67,11 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
         var messages = new JsonArray();
         foreach (var m in request.Messages)
         {
-            JsonNode content = m.Images is { Count: > 0 }
-                ? new JsonArray([new JsonObject { ["type"] = "text", ["text"] = m.Text }, .. m.Images.Select(i => (JsonNode)new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{i.MediaType};base64,{i.Base64}" } })])
+            JsonNode content = m.Images is { Count: > 0 } || m.Documents is { Count: > 0 }
+                ? new JsonArray([new JsonObject { ["type"] = "text", ["text"] = m.Text },
+                    .. (m.Images ?? []).Select(i => (JsonNode)new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{i.MediaType};base64,{i.Base64}" } }),
+                    // a PDF is a "file" part with a data URL (chat completions of OpenAI; OpenRouter reads the same part)
+                    .. (m.Documents ?? []).Select((d, n) => (JsonNode)new JsonObject { ["type"] = "file", ["file"] = new JsonObject { ["filename"] = $"document{n + 1}.pdf", ["file_data"] = $"data:{d.MediaType};base64,{d.Base64}" } })])
                 : JsonValue.Create(m.Text)!;
             messages.Add(new JsonObject { ["role"] = m.Role, ["content"] = content });
         }

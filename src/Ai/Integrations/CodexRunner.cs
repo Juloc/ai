@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 
 namespace Ai.Integrations;
 
@@ -31,35 +30,4 @@ public interface ICodexRunner
     Task RefreshAsync(CancellationToken ct);
     /// <summary>Startet den Befehl. Wirft <see cref="AiProviderException"/> (not_installed, provider_unavailable), wenn das nicht geht.</summary>
     ICodexProcess Start(CodexCommand command, CodexSelfTestArgs? selfTest = null);
-}
-
-/// <summary>Ein Lese-Strom ueber eine Warteschlange von Stuecken (zwei Quellen, eine Ausgabe).</summary>
-internal sealed class ChannelReadStream(ChannelReader<byte[]> reader) : Stream
-{
-    private byte[] _current = [];
-    private int _pos;
-
-    public override bool CanRead => true;
-    public override bool CanSeek => false;
-    public override bool CanWrite => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-    public override void Flush() { }
-    public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
-    {
-        while (_pos >= _current.Length)
-        {
-            if (!await reader.WaitToReadAsync(ct)) return 0;
-            if (reader.TryRead(out var next)) { _current = next; _pos = 0; }
-        }
-        var n = Math.Min(buffer.Length, _current.Length - _pos);
-        _current.AsMemory(_pos, n).CopyTo(buffer);
-        _pos += n;
-        return n;
-    }
 }
