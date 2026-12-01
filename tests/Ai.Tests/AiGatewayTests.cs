@@ -31,7 +31,7 @@ public sealed class AiGatewayTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) { lock (lines) lines.Add(formatter(state, exception)); }
     }
 
-    private sealed class Env : IAsyncDisposable
+    internal sealed class Env : IAsyncDisposable
     {
         public required AppKit Kit; public required string Admin; public required List<string> Log;
         public HttpClient Http => Kit.Client;
@@ -94,7 +94,7 @@ public sealed class AiGatewayTests
         }
     }
 
-    private static async Task<Env> Start(bool enabled = true)
+    internal static async Task<Env> Start(bool enabled = true)
     {
         var log = new List<string>();
         var kit = await AppKit.StartAsync(background: false, b => { b.Configuration["AI_FAKE"] = "on"; b.Logging.AddProvider(new ListLogger(log)); });
@@ -105,8 +105,8 @@ public sealed class AiGatewayTests
         return env;
     }
 
-    private static async Task<JsonElement> Json(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
-    private static async Task<string> Code(HttpResponseMessage r) => (await Json(r)).GetProperty("error").GetProperty("code").GetString()!;
+    internal static async Task<JsonElement> Json(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
+    internal static async Task<string> Code(HttpResponseMessage r) => (await Json(r)).GetProperty("error").GetProperty("code").GetString()!;
     private static string Person(char c, int length = 22) => new(c, length);
 
     [Fact]

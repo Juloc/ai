@@ -100,23 +100,30 @@ public sealed class CreateApp(AuditStore audit, ProviderRegistry registry) : Ser
     protected override async ValueTask<Result<CreatedApp>> Run(Call<AppInput> c)
     {
         var i = c.In;
-        var key = AiRules.NewKey();
-        var id = Ids.New();
-        var allowed = AiRules.ValidateAllowed(i.Allowed, registry.Get(AiRules.FakeId) is not null).Allowed!;
-        try
-        {
-            await c.Tx.ExecAsync("insert into ai_apps (id, name, key_hash, key_hint, allowed, daily_tokens, monthly_tokens, rate_per_minute, allow_files, scopes, sensitive, fallback_model) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-                c.Ct, id, i.Name.Trim(), AiRules.HashKey(key), AiRules.KeyHint(key), allowed, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim());
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
+        var made = await AppWrites.InsertAsync(c.Tx, i, registry.Get(AiRules.FakeId) is not null, c.Ct);
+        if (!made.Ok) return made.Error!;
         await audit.AddAsync(c.Caller.Name, "ai.app.create", c.Client.Address, i.Name.Trim() + " scopes=" + string.Join(",", i.Scopes), c.Ct);
-        return new CreatedApp(id, key);
+        return made.Value;
     }
 }
 
 /// <summary>The write of an app's entry, shared by <see cref="UpdateApp"/> and <see cref="WidenApp"/>.</summary>
 internal static class AppWrites
 {
+    /// <summary>Inserts an app with a fresh key; the key is returned once. Conflict when the name exists.</summary>
+    public static async ValueTask<Result<CreatedApp>> InsertAsync(SqlTx tx, AppInput i, bool fake, CancellationToken ct)
+    {
+        var key = AiRules.NewKey();
+        var id = Ids.New();
+        try
+        {
+            await tx.ExecAsync("insert into ai_apps (id, name, key_hash, key_hint, allowed, daily_tokens, monthly_tokens, rate_per_minute, allow_files, scopes, sensitive, fallback_model) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                ct, id, i.Name.Trim(), AiRules.HashKey(key), AiRules.KeyHint(key), AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim());
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
+        return new CreatedApp(id, key);
+    }
+
     public static async ValueTask<Result<None>> UpdateAsync(Call<AppChange> c, AuditStore audit, bool fake, bool refuseWidening)
     {
         var i = c.In.Input;

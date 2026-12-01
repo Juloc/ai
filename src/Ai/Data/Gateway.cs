@@ -27,6 +27,10 @@ public sealed record ModelsResponseDto(ApiModelDto[] Models, string? Default, st
 public sealed record UsageDayDto(string Day, string Model, int Requests, long TokensIn, long TokensOut);
 public sealed record UsageResponseDto(string App, BudgetDto Budget, string? Warning, int RatePerMinute, UsageDayDto[] Recent);
 
+// ---- /api/system/apps (the owner's centre makes app entries; scope apps.manage) ----
+public sealed record SystemAppRequest(string? Name, string[]? Allowed, long? DailyTokens, long? MonthlyTokens, int? RatePerMinute, bool? AllowFiles, string[]? Scopes, bool? Sensitive, string? FallbackModel);
+public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel, string? Key = null);
+
 /// <summary>JSON for the gateway without reflection (an own context, so nothing else of the app is touched).</summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AiErrorBody))]
@@ -37,4 +41,6 @@ public sealed record UsageResponseDto(string App, BudgetDto Budget, string? Warn
 [JsonSerializable(typeof(DoneEventDto))]
 [JsonSerializable(typeof(ModelsResponseDto))]
 [JsonSerializable(typeof(UsageResponseDto))]
+[JsonSerializable(typeof(SystemAppRequest))]
+[JsonSerializable(typeof(SystemAppView))]
 public sealed partial class AiJson : JsonSerializerContext;

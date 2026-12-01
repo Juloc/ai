@@ -81,3 +81,15 @@ curl -sN https://julos.example/api/ai/v1/chat \
 - **PDF input.** A message part `{"type":"document","mediaType":"application/pdf","data":"<base64>"}` besides pictures, for apps that may send files (`allowFiles`), at most 5 per request, inside the same body limit as pictures (12 MiB). Booked at 1500 tokens per page (page objects counted) as the lower bound for the input. OpenAI and Anthropic take PDFs through their APIs (a `file` part with a data URL, a `document` block); OpenRouter takes the same `file` part (it reads the PDF itself; per model, not verified here). The Codex bridge takes none (its app-server takes text and pictures): a provider without PDF support refuses with `400 unsupported_input`, before the call and without booking. Not verified against the real providers.
 
 New error code: `unsupported_input` (400: a PDF or a picture for a provider that takes none; the Codex bridge takes no pictures and no PDFs). New field `fallback: true` in the answer and in the `done` event. A PDF is booked at the larger of 1500 tokens per page object and its size divided by 3000. An app marked `sensitive` cannot use a provider that is not trusted at all (403 `model_not_allowed`; its models are not listed).
+
+## The system door `/api/system/apps` (step A4, ai side)
+
+For the owner's centre (JulOS): a key whose entry has the scope **`apps.manage` only** (made by the owner on the apps page; it has no `ai` scope, so it gets `403 scope_missing` at `/api/ai/v1`, and an `ai` key gets `403 scope_missing` here). Same access as the gateway (bearer key, lock after wrong keys, rate per minute), same error shape.
+
+| Call | Meaning |
+|---|---|
+| `POST /api/system/apps` | body `{"name","allowed":[...],"dailyTokens","monthlyTokens","ratePerMinute","allowFiles","scopes","sensitive","fallbackModel"}` (name and allowed required; defaults: 30 a minute, scope `ai`). `201` with the entry and its **key, once**. `409 name_taken`, `400 bad_request` (fields named) |
+| `PUT /api/system/apps/{id}` | the same body; changes the entry, never its key. `204` |
+| `DELETE /api/system/apps/{id}` | removes the entry with its usage. `204` |
+
+Rules: an entry made here can never carry `apps.manage` (400), and an entry that has it can be neither changed nor removed here (`403 forbidden_target`): no escalation, no self-removal. A change that loosens needs no proof here: the owner confirmed it at the centre; the history names the managing app (`system:<name>`, events `ai.app.create`, `ai.app.edit.system`, `ai.app.delete.system`). Bodies up to 16 KiB. The connect protocol (GET/POST /connect, POST /api/connect/token, DELETE /api/connect/me) that lets JulOS get this key is NOT built yet: it waits for the fixed version on JulOS dev (CODE-07 stopgap until base 1.1).

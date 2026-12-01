@@ -57,6 +57,7 @@ public static class AiHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
+        app.MapSystemApps();    // /api/system/apps: the centre makes app entries (scope apps.manage)
         app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)
         // after a committed change of the settings or a provider: stop or wake what runs (AiApply)
         var apply = app.Services.GetRequiredService<AiApply>();
