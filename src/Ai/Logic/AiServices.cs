@@ -1,0 +1,40 @@
+using Ai.Integrations;
+
+namespace Ai;
+
+/// <summary>Everything of the AI gateway for the service collection: the stores, the limits, the providers (the fake one only with AI_FAKE=on) and the Codex bridge with its runner.</summary>
+public static class AiServices
+{
+    /// <summary>The socket of the Codex container (docs/CODEX-SIDECAR.md); the Compose file sets it. Without it the bridge cannot be reached and says so.</summary>
+    public const string CodexSocketSetting = "AI_CODEX_SOCKET";
+
+    public static IServiceCollection AddAi(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<AiSettingsStore>();
+        services.AddSingleton<ProviderStore>();
+        services.AddSingleton<CodexCheckStore>();
+        services.AddSingleton(sp => new AiAuthLimiter(sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(new AiConcurrency(AiRules.MaxConcurrentPerApp));
+        services.AddSingleton<ICodexRunner>(sp => new CodexSocketRunner(configuration[CodexSocketSetting] is { Length: > 0 } s ? s : "/run/codex/codex.sock", sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ModelCatalog>();
+        services.AddSingleton<CodexReserve>();
+        services.AddSingleton<AiApply>();
+        services.AddSingleton<CodexVerification>();
+        services.AddHostedService(sp => sp.GetRequiredService<CodexVerification>());
+        services.AddSingleton(sp =>
+        {
+            var store = sp.GetRequiredService<ProviderStore>();
+            var list = new List<IAiProvider>
+            {
+                sp.GetRequiredService<CodexBridge>(),
+                new OpenAiProvider(ct => store.GetKeyAsync("openai", ct)),
+                new AnthropicProvider(ct => store.GetKeyAsync("anthropic", ct)),
+                new OpenRouterProvider(ct => store.GetKeyAsync("openrouter", ct)),
+            };
+            if (configuration["AI_FAKE"] == "on") list.Add(new FakeAiProvider());
+            return new ProviderRegistry(list, sp.GetRequiredService<CodexBridge>(), store, sp.GetRequiredService<AiSettingsStore>(), sp.GetRequiredService<CodexCheckStore>(), sp.GetRequiredService<TimeProvider>());
+        });
+        return services;
+    }
+}

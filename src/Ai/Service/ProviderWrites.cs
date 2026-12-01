@@ -1,0 +1,70 @@
+using Base.Accounts;
+using Base.Core;
+using Base.Service;
+
+namespace Ai;
+
+public sealed record ProviderSwitch(string Id, bool Enabled);
+public sealed record ProviderKey(string Id, string Key);
+
+/// <summary>Rules of the provider writes, in one place so a service and a test say the same.</summary>
+public static class ProviderRules
+{
+    /// <summary>A key is 16 to 300 characters without space or control characters (the same rule as JulOS).</summary>
+    public static bool KeyOk(string key) => key.Length is >= 16 and <= 300 && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+}
+
+/// <summary>Turns a provider on or off (a row of ai_providers). Permission <c>ai.write</c>. The Codex bridge stops after the commit when it is turned off (<see cref="AiApply"/>).</summary>
+public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitch, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write");
+
+    protected override Error? Validate(ProviderSwitch input) => AiRules.ProviderIds.Contains(input.Id) ? null : Error.NotFound();
+
+    protected override async ValueTask<Result<None>> Run(Call<ProviderSwitch> c)
+    {
+        await c.Tx.ExecAsync("insert into ai_providers (id, enabled) values ($1, $2) on conflict (id) do update set enabled = excluded.enabled, updated_at = now()", c.Ct, c.In.Id, c.In.Enabled);
+        await audit.AddAsync(c.Caller.Name, c.In.Enabled ? "ai.provider.on" : "ai.provider.off", c.Client.Address, c.In.Id, c.Ct);
+        return new None();
+    }
+}
+
+/// <summary>
+/// Stores the API key of OpenAI, Anthropic or OpenRouter, encrypted with the key store of the base and bound to its provider (<see cref="ProviderStore.Seal"/>). The key is never shown again and never written to the history, only the event.
+/// A dangerous step (AUTH-15): it runs only while the person confirmed it is them in the last five minutes. The Codex bridge has no key: it signs in with a ChatGPT account.
+/// </summary>
+public sealed class SetProviderKey(SecretBox box, AuditStore audit) : Service<ProviderKey, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.key" };
+
+    protected override Error? Validate(ProviderKey input)
+    {
+        if (input.Id is not ("openai" or "anthropic" or "openrouter")) return Error.NotFound();
+        var v = new Validator();
+        if (!ProviderRules.KeyOk(input.Key.Trim())) v.Fail("key", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<ProviderKey> c)
+    {
+        var sealedKey = ProviderStore.Seal(box, c.In.Id, c.In.Key.Trim());
+        await c.Tx.ExecAsync("insert into ai_providers (id, enabled, sealed_key) values ($1, true, $2) on conflict (id) do update set sealed_key = excluded.sealed_key, updated_at = now()", c.Ct, c.In.Id, sealedKey);
+        await audit.AddAsync(c.Caller.Name, "ai.key.set", c.Client.Address, c.In.Id, c.Ct);
+        return new None();
+    }
+}
+
+/// <summary>Removes the stored key of OpenAI, Anthropic or OpenRouter. A dangerous step like setting one (AUTH-15).</summary>
+public sealed class ClearProviderKey(AuditStore audit) : Service<string, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.key" };
+
+    protected override Error? Validate(string input) => input is "openai" or "anthropic" or "openrouter" ? null : Error.NotFound();
+
+    protected override async ValueTask<Result<None>> Run(Call<string> c)
+    {
+        await c.Tx.ExecAsync("update ai_providers set sealed_key = null, updated_at = now() where id = $1", c.Ct, c.In);
+        await audit.AddAsync(c.Caller.Name, "ai.key.clear", c.Client.Address, c.In, c.Ct);
+        return new None();
+    }
+}

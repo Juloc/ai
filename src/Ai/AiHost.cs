@@ -29,6 +29,7 @@ public static class AiHost
         Places =
         [
             new("/", "nav.overview", "home", "ai.read"),
+            new("/providers", "nav.providers", "spark", "ai.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
         // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
@@ -47,10 +48,17 @@ public static class AiHost
     {
         var builder = WebApplication.CreateSlimBuilder(args);
         configure?.Invoke(builder);
+        builder.Services.AddAi(builder.Configuration);
         builder.AddBase(options is null ? Options : options(Options));
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
+        // after a committed change of the settings or a provider: stop or wake what runs (AiApply)
+        var apply = app.Services.GetRequiredService<AiApply>();
+        app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
+        {
+            if (done.Service == typeof(SaveAiSettings) || done.Service == typeof(SetProviderEnabled)) _ = apply.RunAsync();
+        });
         return app;
     }
 

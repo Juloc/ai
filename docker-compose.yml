@@ -9,6 +9,10 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - data:/data
+      # only the socket of the Codex container (nothing else of it)
+      - codex_sock:/run/codex
+    # the group of the Codex socket (codexsock in the image of the Codex container), so the server may open it
+    group_add: ["10002"]
     depends_on:
       - db
 
@@ -20,6 +24,28 @@ services:
     volumes:
       - db:/var/lib/postgresql
 
+  # Codex in its own container (docs/CODEX-SIDECAR.md): its own user (10001), its own volume for the ChatGPT sign-in, no data of the app, no published port.
+  # It needs the internet for OpenAI; the app reaches it only through the socket in the volume codex_sock.
+  codex:
+    build:
+      context: .
+      dockerfile: deploy/codex/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - codex_home:/home/codex
+      - codex_sock:/run/codex
+    mem_limit: 2g
+    pids_limit: 512
+
 volumes:
   data:
   db:
+  codex_home:
+  codex_sock:
