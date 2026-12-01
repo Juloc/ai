@@ -10,7 +10,7 @@ namespace Ai;
 /// </summary>
 public sealed class GatewayAccess(AiAppStore apps, AiSettingsStore settings, AiAuthLimiter limiter, RateLimit rate, IClientReader? clients = null)
 {
-    public async Task<(AiApp? App, AiFail? Fail)> AuthenticateAsync(HttpContext ctx, string scope = "ai")
+    public async Task<(AiApp? App, AiFail? Fail)> AuthenticateAsync(HttpContext ctx, string? scope = "ai", bool forUnlink = false)
     {
         var client = clients?.Read(ctx).Address ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "?";
         if (limiter.Blocked(client)) return (null, new AiFail(429, "rate_limited", "Zu viele ungültige Anfragen, bitte später wieder versuchen.", RetryAfter: 60));
@@ -18,9 +18,11 @@ public sealed class GatewayAccess(AiAppStore apps, AiSettingsStore settings, AiA
         if (key is null) { limiter.Fail(client); return (null, new AiFail(401, "missing_key", "Authorization: Bearer <Schlüssel> fehlt.")); }
         var app = await apps.FindByKeyAsync(key, ctx.RequestAborted);
         if (app is null) { limiter.Fail(client); return (null, new AiFail(401, "invalid_key", "Der Schlüssel ist ungültig.")); }
+        // an app can always unlink itself, also when blocked or without a scope: unlinking only takes power away
+        if (forUnlink) return (app, null);
         if (!app.Active) return (null, new AiFail(403, "app_disabled", "Diese App ist gesperrt."));
         // the scope ai holds for every way under /api/ai/v1: checked after the key and before anything that reaches a provider
-        if (!app.Scopes.Contains(scope)) return (null, new AiFail(403, "scope_missing", $"Der Schlüssel dieser App hat das Recht {scope} nicht.", Scope: scope));
+        if (scope is not null && !app.Scopes.Contains(scope)) return (null, new AiFail(403, "scope_missing", $"Der Schlüssel dieser App hat das Recht {scope} nicht.", Scope: scope));
         return (app, null);
     }
 
