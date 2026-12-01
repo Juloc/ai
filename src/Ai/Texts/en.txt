@@ -133,3 +133,4 @@ usage.col.today = Today
 usage.col.month = Month
 err.name_taken = An app with this name exists.
 err.provider_off = This provider is not switched on.
+err.widening_needs_proof = This change loosens something. Confirm it is you first.
