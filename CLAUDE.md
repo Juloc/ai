@@ -25,8 +25,8 @@ Built on the shared base of the app family. base version: **1.0.2** (the copy in
 | `src/Ai/AiHost.cs` | The app's definition (`BaseAppOptions`) and the four calls: `AddBase`, `StartBaseAsync`, `UseBase`, `MapBase`. |
 | `src/Ai/Data/` | Records: parameters, inputs, rows. An input checks itself. |
 | `src/Ai/Logic/` | Writes and rules of more than one statement; a method takes a transaction (made when the app needs it). |
-| `src/Ai/Service/` | One class per operation (area, operation, permission). The example feature's services; replace them by what the app is for and keep the pattern. |
-| `src/Ai/Pages/` | One class per page (`ItemsPage.cs`, with `ItemsPage.css` or `.js` beside it when it needs them). |
+| `src/Ai/Service/` | One class per operation (area, operation, permission). |
+| `src/Ai/Pages/` | One class per page (`OverviewPage.cs`, with `OverviewPage.css` or `.js` beside it when it needs them). |
 | `src/Ai/Components/` | The app's own parts: stopgaps until the base has them (CODE-07), each with its `.css` and `.js` beside it. |
 | `src/Ai/Texts/` | `de.txt` and `en.txt`: every text a person reads. |
 | `src/Ai/Migrations/` | The app's numbered SQL scripts (`NNN_name.sql`). |

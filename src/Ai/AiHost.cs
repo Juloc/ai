@@ -22,22 +22,20 @@ public static class AiHost
     public static BaseAppOptions Options => new(AppIdValue, "AI", typeof(AiHost).Assembly)
     {
         Migrations = [Migrations],
-        Description = new Localized("A small list of things to remember.", "Eine kleine Liste von Dingen, die man nicht vergessen will."),
-        Icon = "bookmark",
-        // the one setting of the list: the person's own filter, which is also the default of the "open only" choice
-        Settings = [SettingRule.Bool("items.hideDone", SettingScope.Person)],
-        // the menu: the list, and the settings at the foot (and in the person menu)
+        Description = new Localized("The AI gateway of the family: provider keys, budgets and usage for every app.", "Das KI-Tor der Familie: Anbieter-Schlüssel, Budgets und Nutzung für jede App."),
+        Icon = "spark",
+        AccentHue = 270,                       // the same as --accent-hue in Assets/app.css (CONTRACT-02)
+        // the menu: the overview, and the settings at the foot (and in the person menu)
         Places =
         [
-            new("/", "nav.items", "list", "items.read"),
-            new("/ask", "nav.ask", "spark", "items.read"),
+            new("/", "nav.overview", "home", "ai.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
+        // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
         Roles =
         [
             new(Roles.Admin, new Localized("Administrator", "Administration")),
-            new("member", new Localized("Member", "Mitglied"), ["items.read", "items.write"]),
-            new("viewer", new Localized("Viewer", "Leser"), ["items.read"]),
+            new("owner", new Localized("Owner", "Eigentümer"), ["ai.read", "ai.write"]),
         ],
     };
 
@@ -53,17 +51,6 @@ public static class AiHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
-        // the live channel as an app uses it: a stream of "the list changed" for the person who asks, and a write that publishes it (the notification after a committed write, in this process)
-        app.MapLiveStream("/api/live/items", "items.read", caller => "items:" + caller.UserId);
-        var live = app.Services.GetRequiredService<LiveHub>();
-        app.Services.GetRequiredService<WriteNotifier>().Subscribe(done =>
-        {
-            if (done.UserId is { } user && done.Service.Namespace == typeof(AiHost).Namespace + ".Items" && done.Service.Name is "CreateItem" or "UpdateItem" or "DeleteItem" or "SetItemDone" or "DeleteItems" or "ApiCreateItem")
-            {
-                live.Publish("items:" + user, "changed");
-                live.PublishRegion("items:" + user, "counts");
-            }
-        });
         return app;
     }
 

@@ -1,13 +1,16 @@
 # AI
 
-AI is a small self-hosted list of things to remember, for you and the people you invite: on your phone or in any browser.
+AI is the one place where the AI of your family of apps is set up: the provider keys, the budget of every app, and what was used.
 
 ## What it does
 
-- **Write it down in seconds.** A thing to remember has a title and a note; the list shows the newest first.
-- **Find it again.** Open any entry for its details, change it or delete it.
-- **Share the app safely.** You invite people by a link; everyone signs in with a password and an authenticator app.
-- **Use it like an app.** Install it on the home screen of your phone; it follows your light or dark setting and speaks German and English.
+- **One door for every app.** Your apps ask this gateway for a model; no app holds a provider key of its own.
+- **Your providers.** OpenAI and Anthropic by key, or a ChatGPT sign-in through a separate container.
+- **A budget for every app.** A key per app, a limit per day and month, a rate per minute, and the models it may use.
+- **See what was used.** Usage per app and per person, without names leaving the apps.
+- **Sign in once.** People sign in through the central sign-in of the family; the own form stays for the day it is away.
+
+AI is being built; the first release is not out yet.
 
 ## Install
 
@@ -21,17 +24,10 @@ docker compose up -d --build
 docker compose logs app
 ```
 
-Open `http://localhost:8080`. At the first start the setup asks for the setup code from the log, then creates the first account
-(password, authenticator app, recovery codes). There is nothing to configure in files: the settings live in the app.
+Open `http://localhost:8080`, enter the setup code from the log and create the first account. There is nothing to configure in files: the settings live in the app.
 
 For anything but this machine, put a reverse proxy with HTTPS in front and set its address in the app (Settings, Installation, trusted proxies).
 
-**Update:** get the new version of the repository and run `docker compose up -d --build` again; the database is brought up to date at the start.
-
-**Backup:** everything worth keeping is in two volumes, `db` (the database) and `data` (the server's key file). Back up both.
-
 ## More
 
-- Working on AI: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
-- What changed in each version: [CHANGELOG.md](CHANGELOG.md)
-- The rules of the app family: [base/RULES.md](base/RULES.md)
+[docs/](docs/) has the scope, the decisions and how to work on the app.
