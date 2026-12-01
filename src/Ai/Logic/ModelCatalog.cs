@@ -8,12 +8,13 @@ namespace Ai;
 /// </summary>
 public sealed class ModelCatalog(ProviderRegistry registry, AiSettingsStore settings)
 {
-    public async Task<ModelList> ListAsync(IReadOnlyList<string>? allowed, CancellationToken ct)
+    public async Task<ModelList> ListAsync(IReadOnlyList<string>? allowed, CancellationToken ct, bool sensitive = false)
     {
         var defaultModel = (await settings.ReadAsync(ct)).DefaultModel;
         var models = new List<ModelView>(); var down = new List<string>();
         foreach (var p in await registry.ActiveAsync(ct, forApps: allowed is not null))
         {
+            if (sensitive && !AiRules.IsTrusted(p.Id)) continue;          // a sensitive app never sees models of a provider that is not trusted
             if (allowed is not null && !allowed.Any(a => a == p.Id || a.StartsWith(p.Id + "/", StringComparison.Ordinal))) continue;
             try
             {

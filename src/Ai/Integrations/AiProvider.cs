@@ -8,7 +8,7 @@ public sealed record AiModel(string Id, string Name, string[] Efforts, string? D
 public sealed record AiImage(string MediaType, string Base64);
 
 /// <summary>A document (a PDF) as Base64. Only for providers that say <see cref="IAiProvider.SupportsPdf"/>; the others refuse with the code unsupported_input.</summary>
-public sealed record AiDocument(string MediaType, string Base64);
+public sealed record AiDocument(string MediaType, string Base64, int EstimatedTokens = 0);
 
 /// <summary>Eine Nachricht (Rolle system, user oder assistant). Bilder nur dort, wo der Anbieter sie kann.</summary>
 public sealed record AiMessage(string Role, string Text, IReadOnlyList<AiImage>? Images = null, IReadOnlyList<AiDocument>? Documents = null);
@@ -44,6 +44,8 @@ public interface IAiProvider
     string Id { get; }
     /// <summary>Whether the provider takes PDFs in a message (OpenAI, Anthropic and OpenRouter by their APIs; the Codex bridge does not: its app-server takes text and pictures only).</summary>
     bool SupportsPdf => false;
+    /// <summary>Whether the provider takes pictures (all but the Codex bridge): checked before the call, also for a fallback.</summary>
+    bool SupportsImages => true;
     Task<AiProviderState> GetStateAsync(CancellationToken ct);
     Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct);
     IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct);

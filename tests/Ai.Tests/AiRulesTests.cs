@@ -185,4 +185,28 @@ public sealed class AiRulesTests
         Assert.Equal(1, AiRules.PdfPages(Convert.ToBase64String("nothing"u8.ToArray())));
         Assert.Equal(1, AiRules.PdfPages("not base64 !!"));
     }
+
+    [Fact]
+    public void A_compressed_pdf_is_estimated_by_its_size_at_least()
+    {
+        var big = Convert.ToBase64String(new byte[300_000]);       // no page objects visible: 1 page = 1500, but 300 000 / 3000 = 100
+        Assert.Equal(1500, AiRules.PdfTokens(Convert.ToBase64String("tiny"u8.ToArray())));
+        Assert.Equal(100 < 1500 ? 1500 : 100, AiRules.PdfTokens(big));
+        Assert.Equal(1000 * 3 > 0 ? 3000 : 0, AiRules.PdfTokens(Convert.ToBase64String(new byte[9_000_000])));
+    }
+
+    [Fact]
+    public void Widening_is_every_change_that_loosens_something()
+    {
+        var old = new AiApp(Guid.NewGuid(), "A", "abcd", true, ["fake/echo"], 100, 1000, 30, false, DateTimeOffset.UtcNow, null, ["ai"], true, null);
+        AppInput Same() => new("A", ["fake/echo"], 100, 1000, 30, false, ["ai"], true, null);
+        Assert.False(AppRules.Widens(old, Same()));
+        Assert.False(AppRules.Widens(old, Same() with { DailyTokens = 50, RatePerMinute = 5 }));
+        Assert.True(AppRules.Widens(old, Same() with { Sensitive = false }));
+        Assert.True(AppRules.Widens(old, Same() with { AllowFiles = true }));
+        Assert.True(AppRules.Widens(old, Same() with { Allowed = ["fake"] }));
+        Assert.True(AppRules.Widens(old, Same() with { MonthlyTokens = null }));
+        Assert.True(AppRules.Widens(old, Same() with { Scopes = ["ai", "notify"] }));
+        Assert.True(AppRules.Widens(old, Same() with { FallbackModel = "fake/echo-big" }));
+    }
 }

@@ -24,7 +24,7 @@ public sealed class GatewayModels(ModelCatalog catalog, AiSettingsStore settings
     {
         var s = await settings.ReadAsync(c.Ct);
         if (!s.Enabled) return Gw.Fail(new AiFail(503, "ai_disabled", "Der KI-Zugang ist ausgeschaltet."));
-        var list = await catalog.ListAsync(c.In.App.Allowed, c.Ct);
+        var list = await catalog.ListAsync(c.In.App.Allowed, c.Ct, c.In.App.Sensitive);
         var def = s.DefaultModel is { } d && AiRules.Allows(c.In.App.Allowed, d) ? d : null;
         return new ModelsResponseDto([.. list.Models.Select(m => new ApiModelDto(m.Id, m.Provider, m.Name, m.Efforts, m.Default))], def, [.. list.Unavailable]);
     }
@@ -123,7 +123,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         {
             recorded = true;
             // booked: the larger of the provider's report and the estimate; an abort without a report costs at least maxTokens (AiRules.Book). Under the model that really answered.
-            var estimatedIn = request.Messages.Sum(m => AiText.EstimateTokens(m.Text) + (m.Images?.Count ?? 0) * AiRules.TokensPerImage + (m.Documents?.Sum(d => AiRules.PdfPages(d.Base64)) ?? 0) * AiRules.TokensPerPdfPage);
+            var estimatedIn = request.Messages.Sum(m => AiText.EstimateTokens(m.Text) + (m.Images?.Count ?? 0) * AiRules.TokensPerImage + (m.Documents?.Sum(d => d.EstimatedTokens) ?? 0));
             (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()), result == "aborted", request.MaxTokens);
             try { await usage.RecordAsync(app.Id, providerId, request.Model, result, tin, tout, watch.ElapsedMilliseconds, person); await apps.TouchAsync(app.Id); }
             catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogError(e, "AI: usage could not be booked"); }
@@ -163,10 +163,10 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
                 }
             }
             var after = await Record("ok");
-            var warning = usedFallback ? "fallback" : Warn(after, await PersonNow());
+            var warning = Warn(after, await PersonNow());   // a fallback never hides a budget warning: it has a field of its own
             var used = new UsageDto(tin, tout);
-            if (sink.Streaming) { await sink.DoneAsync(new DoneEventDto(id, Model(), used, ToDto(after), warning), cts.Token); return new ChatOutcome(null); }
-            return new ChatOutcome(new ChatResponseDto(id, Model(), text.ToString(), used, ToDto(after), warning));
+            if (sink.Streaming) { await sink.DoneAsync(new DoneEventDto(id, Model(), used, ToDto(after), warning, usedFallback ? true : null), cts.Token); return new ChatOutcome(null); }
+            return new ChatOutcome(new ChatResponseDto(id, Model(), text.ToString(), used, ToDto(after), warning, usedFallback ? true : null));
         }
         catch (Exception e) when (ct.IsCancellationRequested && (e is OperationCanceledException or IOException or ObjectDisposedException))
         {
@@ -228,6 +228,8 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         catch (Exception e) when (e is HttpRequestException or IOException) { return (null, new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar.")); }
         if (request.Messages.Any(m => m.Documents is { Count: > 0 }) && !provider.SupportsPdf)
             return (null, new AiFail(400, "unsupported_input", "Dieser Anbieter nimmt keine PDFs."));
+        if (request.Messages.Any(m => m.Images is { Count: > 0 }) && !provider.SupportsImages)
+            return (null, new AiFail(400, "unsupported_input", "Dieser Anbieter nimmt keine Bilder."));
         if (providerId == "codex" && (await reserve.StateAsync(ct)) is { StopUntil: { } until })
             return (null, new AiFail(429, "plan_limit", "Die Reserve des Besitzers gilt: das Kontingent der Codex-Brücke ist für Apps aufgebraucht.", ResetsAt: until));
         return (new Target(provider, request), null);
@@ -280,7 +282,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
                         {
                             if (mediaType != "application/pdf" || data is null || !System.Buffers.Text.Base64.IsValid(data)) return (null, false, "", Bad("Ein Dokument braucht mediaType application/pdf und data (Base64)."));
                             if (++docs > AiRules.MaxDocuments) return (null, false, "", Bad($"Höchstens {AiRules.MaxDocuments} Dokumente."));
-                            pdfs.Add(new AiDocument(mediaType, data));
+                            pdfs.Add(new AiDocument(mediaType, data, AiRules.PdfTokens(data)));
                         }
                     }
                     else return (null, false, "", Bad("Ein Teil einer Nachricht ist text, image oder document."));
@@ -300,7 +302,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         var wanted = string.IsNullOrWhiteSpace(dto.Model) || dto.Model == "default" ? defaultModel : dto.Model;
         if (wanted is null) return (null, false, "", Bad("Es ist kein Standardmodell eingestellt; ein Modell als anbieter/modell angeben.", "no_default_model"));
         if (!AiRules.TrySplitModel(wanted, out var provider, out var model)) return (null, false, "", Bad("Das Modell ist anbieter/modell, zum Beispiel openai/gpt-4.1."));
-        if (!AiRules.Allows(app.Allowed, wanted)) return (null, false, "", new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen."));
+        if (!AiRules.Allows(app.Allowed, wanted) || app.Sensitive && !AiRules.IsTrusted(provider)) return (null, false, "", new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen."));
         return (new AiChatRequest(model, messages, dto.Effort, maxTokens), dto.Stream == true, provider, null);
     }
 }

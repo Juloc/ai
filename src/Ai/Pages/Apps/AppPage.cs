@@ -8,7 +8,7 @@ namespace Ai.Apps;
 /// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
 [Page("/apps/{id:guid}", "ai.read", MaxBody = 8192, KeepOnStepUp = ["name", "allowed", "daily", "monthly", "rate", "fallback"])]
-public sealed class AppPage(ReadApp read, UpdateApp update, SetAppActive setActive, RotateAppKey rotate) : Page
+public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
 {
     private AppRow _row = null!;
     private bool _canWrite;
@@ -31,12 +31,17 @@ public sealed class AppPage(ReadApp read, UpdateApp update, SetAppActive setActi
         {
             case "save":
             {
-                var saved = await c.Run(update, new AppChange(id, AppForm.Read(form)));
+                // a change that loosens anything goes to the service that asks for the proof; the plain one refuses it again by itself
+                var input = AppForm.Read(form);
+                var current = await c.Run(read, id);
+                if (!current.Ok) return PageResult.From(current.Error!);
+                var saved = AppRules.Widens(current.Value.App, input) ? await c.Run(widen, new AppChange(id, input)) : await c.Run(update, new AppChange(id, input));
                 return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
             }
             case "block": case "unblock":
             {
-                var saved = await c.Run(setActive, new AppActive(id, form.Get("do") == "unblock"));
+                var on = form.Get("do") == "unblock";
+                var saved = on ? await c.Run(unblock, new AppActive(id, true)) : await c.Run(setActive, new AppActive(id, false));
                 return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.Again(saved.Error!);
             }
             case "key":

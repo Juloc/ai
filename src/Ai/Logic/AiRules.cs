@@ -141,17 +141,34 @@ public static class AiRules
     public const int TokensPerPdfPage = 1500;
     public const int MaxDocuments = 5;
 
-    /// <summary>The number of pages of a PDF from its Base64 (counts the page objects; at least 1). Only an estimate for the booking, never a check of the file.</summary>
-    public static int PdfPages(string base64)
+    /// <summary>
+    /// The estimate of a PDF in tokens, decoded once: the larger of the page objects counted (1500 each) and the bytes divided by 3000 (a compressed PDF hides its page objects). At least one page.
+    /// </summary>
+    public static int PdfTokens(string base64)
     {
         try
         {
             var bytes = Convert.FromBase64String(base64);
-            var text = System.Text.Encoding.Latin1.GetString(bytes);
-            var n = System.Text.RegularExpressions.Regex.Count(text, @"/Type\s*/Page(?![A-Za-z])", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(2));
-            return Math.Max(1, n);
+            return (int)Math.Min(int.MaxValue, Math.Max((long)CountPages(bytes) * TokensPerPdfPage, bytes.Length / 3000));
         }
-        catch (Exception e) when (e is FormatException or System.Text.RegularExpressions.RegexMatchTimeoutException) { return Math.Max(1, base64.Length / 70_000); }
+        catch (FormatException) { return (int)Math.Min(int.MaxValue, Math.Max(TokensPerPdfPage, base64.Length / 4000L)); }
+    }
+
+    /// <summary>The number of page objects of a PDF (at least 1).</summary>
+    public static int PdfPages(string base64)
+    {
+        try { return CountPages(Convert.FromBase64String(base64)); }
+        catch (FormatException) { return Math.Max(1, base64.Length / 70_000); }
+    }
+
+    private static int CountPages(byte[] bytes)
+    {
+        try
+        {
+            var text = System.Text.Encoding.Latin1.GetString(bytes);
+            return Math.Max(1, System.Text.RegularExpressions.Regex.Count(text, @"/Type\s*/Page(?![A-Za-z])", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(2)));
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return Math.Max(1, bytes.Length / 70_000); }
     }
 
     /// <summary>Whether a fallback model may be set: it must be one the app may use, and an app that is sensitive (money, documents, health) never falls back to a provider that is not trusted.</summary>

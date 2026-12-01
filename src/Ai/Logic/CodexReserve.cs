@@ -13,17 +13,28 @@ public sealed record ReserveState(CodexPlanUsage? Plan, int Percent, DateTimeOff
 public sealed class CodexReserve(ProviderRegistry registry, AiSettingsStore settings, TimeProvider time)
 {
     private static readonly TimeSpan Keep = TimeSpan.FromSeconds(30);
-    private (DateTimeOffset At, CodexPlanUsage? Plan)? _cache;
+    private sealed record Reading(DateTimeOffset At, CodexPlanUsage? Plan);
+    private volatile Reading? _cache;            // ONE immutable record: time and windows are never seen apart
+    private readonly SemaphoreSlim _one = new(1, 1);
 
-    /// <summary>The plan windows, or null. Asks the bridge only when it is running (looking must start nothing).</summary>
+    /// <summary>
+    /// The plan windows, or null. Asks the bridge only when it is running (looking must start nothing), one reading at a time: while one runs the others use the last value (no stampede on the container).
+    /// A failure of the container or the socket is "no reading", never an error of the call.
+    /// </summary>
     public async Task<CodexPlanUsage?> PlanAsync(CancellationToken ct)
     {
         if (_cache is { } c && time.GetUtcNow() - c.At < Keep) return c.Plan;
-        CodexPlanUsage? plan = null;
-        try { if (registry.Codex.Running) plan = await registry.Codex.GetPlanUsageAsync(ct); }
-        catch (AiProviderException) { }
-        _cache = (time.GetUtcNow(), plan);
-        return plan;
+        if (!await _one.WaitAsync(0, ct)) return _cache?.Plan;
+        try
+        {
+            if (_cache is { } again && time.GetUtcNow() - again.At < Keep) return again.Plan;
+            CodexPlanUsage? plan = null;
+            try { if (registry.Codex.Running) plan = await registry.Codex.GetPlanUsageAsync(ct); }
+            catch (Exception e) when (e is AiProviderException or IOException or HttpRequestException or System.Net.WebSockets.WebSocketException or TimeoutException) { }
+            _cache = new Reading(time.GetUtcNow(), plan);
+            return plan;
+        }
+        finally { _one.Release(); }
     }
 
     /// <summary>Pure rule: the time apps must wait until (the reset of the first window at or above the mark), or null. Percent 100 reserves nothing; 0 blocks always (until the earliest reset, else one hour).</summary>

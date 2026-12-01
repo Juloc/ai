@@ -18,10 +18,10 @@ public sealed record ChatRequestDto(string? Model, ChatMessageDto[]? Messages, s
 public sealed record UsageDto(long InputTokens, long OutputTokens);
 public sealed record BudgetPartDto(long Used, long? Limit);
 public sealed record BudgetDto(BudgetPartDto Day, BudgetPartDto Month);
-public sealed record ChatResponseDto(string Id, string Model, string Text, UsageDto Usage, BudgetDto Budget, string? Warning);
+public sealed record ChatResponseDto(string Id, string Model, string Text, UsageDto Usage, BudgetDto Budget, string? Warning, bool? Fallback = null);
 public sealed record StartEventDto(string Id, string Model);
 public sealed record TextEventDto(string Text);
-public sealed record DoneEventDto(string Id, string Model, UsageDto Usage, BudgetDto Budget, string? Warning);
+public sealed record DoneEventDto(string Id, string Model, UsageDto Usage, BudgetDto Budget, string? Warning, bool? Fallback = null);
 public sealed record ApiModelDto(string Id, string Provider, string Name, string[] Efforts, bool Default);
 public sealed record ModelsResponseDto(ApiModelDto[] Models, string? Default, string[] Unavailable);
 public sealed record UsageDayDto(string Day, string Model, int Requests, long TokensIn, long TokensOut);

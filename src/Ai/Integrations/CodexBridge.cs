@@ -53,6 +53,7 @@ public sealed class CodexBridge : IAiProvider, IDisposable
 
     public string Id => "codex";
     public bool SupportsPdf => false;
+    public bool SupportsImages => false;
 
     public ICodexRunner Runner => _runner;
 

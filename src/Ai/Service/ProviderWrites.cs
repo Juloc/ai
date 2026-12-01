@@ -14,14 +14,25 @@ public static class ProviderRules
     public static bool KeyOk(string key) => key.Length is >= 16 and <= 300 && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
 }
 
-/// <summary>Turns a provider on or off (a row of ai_providers). Permission <c>ai.write</c>. The Codex bridge stops after the commit when it is turned off (<see cref="AiApply"/>).</summary>
+/// <summary>Turns a provider OFF (narrowing: no proof); turning one ON loosens and is <see cref="EnableProvider"/>. Permission <c>ai.write</c>. The Codex bridge stops after the commit (<see cref="AiApply"/>).</summary>
 public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
-
     protected override Error? Validate(ProviderSwitch input) => AiRules.ProviderIds.Contains(input.Id) ? null : Error.NotFound();
+    protected override ValueTask<Result<None>> Run(Call<ProviderSwitch> c) => c.In.Enabled ? ValueTask.FromResult<Result<None>>(AppRules.NeedsProof) : ProviderSwitchWrite.Run(c, audit);
+}
 
-    protected override async ValueTask<Result<None>> Run(Call<ProviderSwitch> c)
+/// <summary>Turns a provider ON: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+public sealed class EnableProvider(AuditStore audit) : Service<ProviderSwitch, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.provider" };
+    protected override Error? Validate(ProviderSwitch input) => AiRules.ProviderIds.Contains(input.Id) ? null : Error.NotFound();
+    protected override ValueTask<Result<None>> Run(Call<ProviderSwitch> c) => c.In.Enabled ? ProviderSwitchWrite.Run(c, audit) : ValueTask.FromResult<Result<None>>(AppRules.NeedsProof);
+}
+
+internal static class ProviderSwitchWrite
+{
+    public static async ValueTask<Result<None>> Run(Call<ProviderSwitch> c, AuditStore audit)
     {
         await c.Tx.ExecAsync("insert into ai_providers (id, enabled) values ($1, $2) on conflict (id) do update set enabled = excluded.enabled, updated_at = now()", c.Ct, c.In.Id, c.In.Enabled);
         await audit.AddAsync(c.Caller.Name, c.In.Enabled ? "ai.provider.on" : "ai.provider.off", c.Client.Address, c.In.Id, c.Ct);

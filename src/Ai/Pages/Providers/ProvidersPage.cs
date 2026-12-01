@@ -14,7 +14,7 @@ namespace Ai.Providers;
 // Budget: a test or a Codex step calls a provider or the container (Execute services: their own work is not counted); the page reads one service for its look and one for the step (PERF-02).
 [Budget(Calls = 3, Trips = 3)]
 [Page("/providers", "ai.read", MaxBody = 4096)]
-public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettings, SetProviderEnabled setEnabled, SetProviderKey setKey, ClearProviderKey clearKey, TestProvider test,
+public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettings, WidenAiSettings widenSettings, SetProviderEnabled setEnabled, EnableProvider enableProvider, SetProviderKey setKey, ClearProviderKey clearKey, TestProvider test,
     CodexStartLogin login, CodexCancelLogin cancelLogin, CodexLogout logout, CodexSelfTestNow selfTest, ReadCodexReserve readReserve) : Page
 {
     private AiOverview _view = null!;
@@ -47,12 +47,18 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
         {
             case "settings":
             {
-                var saved = await c.Run(saveSettings, new AiSettingsInput(form.Get("enabled") == "1", form.Get("model").Trim(), int.TryParse(form.Get("reserve"), out var rp) ? rp : -1));
+                var input = new AiSettingsInput(form.Get("enabled") == "1", form.Get("model").Trim(), int.TryParse(form.Get("reserve"), out var rp) ? rp : -1);
+                var now = await c.Run(read, default);
+                if (!now.Ok) return PageResult.From(now.Error!);
+                // switching the AI on or raising the reserve loosens: that goes to the service that asks for the proof
+                var loosens = !now.Value.Settings.Enabled && input.Enabled || input.CodexReservePercent > now.Value.Settings.CodexReservePercent;
+                var saved = loosens ? await c.Run(widenSettings, input) : await c.Run(saveSettings, input);
                 return saved.Ok ? PageResult.Redirect("/providers", "providers.saved") : PageResult.From(saved.Error!);
             }
             case "switch":
             {
-                var saved = await c.Run(setEnabled, new ProviderSwitch(id, form.Get("enabled") == "1"));
+                var on = form.Get("enabled") == "1";
+                var saved = on ? await c.Run(enableProvider, new ProviderSwitch(id, true)) : await c.Run(setEnabled, new ProviderSwitch(id, false));
                 return saved.Ok ? PageResult.Redirect("/providers", "providers.saved") : PageResult.Again(saved.Error!);
             }
             case "key":

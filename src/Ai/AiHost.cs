@@ -62,7 +62,7 @@ public static class AiHost
         var apply = app.Services.GetRequiredService<AiApply>();
         app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
         {
-            if (done.Service == typeof(SaveAiSettings) || done.Service == typeof(SetProviderEnabled)) _ = apply.RunAsync();
+            if (done.Service == typeof(SaveAiSettings) || done.Service == typeof(WidenAiSettings) || done.Service == typeof(SetProviderEnabled) || done.Service == typeof(EnableProvider)) _ = apply.RunAsync();
         });
         return app;
     }

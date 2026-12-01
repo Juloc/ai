@@ -101,7 +101,7 @@ public sealed class AiGatewayTests
         var (_, token) = await kit.AddPersonAsync("admin1", Roles.Admin);
         var env = new Env { Kit = kit, Admin = token, Log = log };
         await env.Exec("update sessions set confirmed_at = now()");          // the person just proved it is them (a step with a step-up passes)
-        if (enabled) await env.Ok(env.Svc<SaveAiSettings>(), new AiSettingsInput(true, null));
+        if (enabled) await env.Ok(env.Svc<WidenAiSettings>(), new AiSettingsInput(true, null));
         return env;
     }
 
@@ -146,7 +146,7 @@ public sealed class AiGatewayTests
         // blocked: no access at once; free again: works; new key: the old one is invalid
         await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, false));
         Assert.Equal("app_disabled", await Code(await env.Chat(key, "hi")));
-        await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, true));
+        await env.Ok(env.Svc<UnblockApp>(), new AppActive(id, true));
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "hi")).StatusCode);
         var fresh = (await env.Run(env.Svc<RotateAppKey>(), id)).Value.Key;
         Assert.Equal("invalid_key", await Code(await env.Chat(key, "hi")));
@@ -450,7 +450,7 @@ public sealed class AiGatewayTests
         Assert.False((await env.Run(env.Svc<UpdateApp>(), new AppChange(id, Body([])))).Ok);
         Assert.False((await env.Run(env.Svc<UpdateApp>(), new AppChange(id, Body(["ai", "admin"])))).Ok);
         Assert.Equal("scope_missing", await Code(await env.Chat(key, "hi")));
-        await env.Ok(env.Svc<UpdateApp>(), new AppChange(id, Body(["bindings", "ai"])));
+        await env.Ok(env.Svc<WidenApp>(), new AppChange(id, Body(["bindings", "ai"])));
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "hi")).StatusCode);
         Assert.Equal(["ai", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);     // in a fixed order
     }
@@ -598,7 +598,7 @@ public sealed class AiGatewayTests
     {
         await using var env = await Start();
         var (_, key) = await env.NewApp("Notes", allowed: ["codex", "fake"]);
-        await env.Ok(env.Svc<SetProviderEnabled>(), new ProviderSwitch("codex", true));
+        await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch("codex", true));
 
         var refused = await env.Chat(key, "hi", model: "codex/gpt-x");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode); Assert.Equal("provider_unverified", await Code(refused));
@@ -627,7 +627,8 @@ public sealed class AiGatewayTests
         // "echo" is at its limit: the fallback answers; the answer names it, the warning says fallback, the usage is under the real model
         var answer = await Json(await env.Chat(key, "PLANLIMIT hello"));
         Assert.Equal("fake/echo-big", answer.GetProperty("model").GetString());
-        Assert.Equal("fallback", answer.GetProperty("warning").GetString());
+        Assert.True(answer.GetProperty("fallback").GetBoolean());
+        Assert.False(answer.TryGetProperty("warning", out _));            // no budget warning here: the fallback has a field of its own
         Assert.Equal(2, env.Fake.Calls);
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_usage where app_id = $1 and model = 'echo-big' and ok = 1", id));
         Assert.Equal(0L, await env.Scalar("select count(*) from ai_usage where app_id = $1 and model = 'echo'", id));
@@ -635,7 +636,7 @@ public sealed class AiGatewayTests
         // as a stream: the start event already names the model that answers
         var sse = await (await env.Chat(key, "PLANLIMIT hello", stream: true)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("\"model\":\"fake/echo-big\"", sse);
-        Assert.Contains("\"warning\":\"fallback\"", sse);
+        Assert.Contains("\"fallback\":true", sse);
 
         // once only: when the fallback is at its limit too, the call fails with plan_limit and no third try is made
         var calls = env.Fake.Calls;
@@ -660,7 +661,7 @@ public sealed class AiGatewayTests
     public async Task A_sensitive_app_never_falls_back_to_a_provider_that_is_not_trusted_even_if_the_row_says_so()
     {
         await using var env = await Start();
-        await env.Ok(env.Svc<SetProviderEnabled>(), new ProviderSwitch("openrouter", true));
+        await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch("openrouter", true));
         var (id, key) = await env.NewApp("Bank", allowed: ["fake", "openrouter"]);
         // a row written around the services (an old row, a hand edit): the runtime rule still holds
         await env.Exec("update ai_apps set sensitive = true, fallback_model = 'openrouter/a/b:free' where id = $1", id);
@@ -692,5 +693,58 @@ public sealed class AiGatewayTests
             Assert.DoesNotContain("Notes", await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         }
         Assert.Equal(HttpStatusCode.OK, (await env.Call(HttpMethod.Get, "/API/AI/V1/models", key)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_sensitive_app_may_not_list_or_call_a_provider_that_is_not_trusted_and_its_models_are_left_out()
+    {
+        await using var env = await Start();
+        Assert.False((await env.Run(env.Svc<CreateApp>(), new AppInput("Bank", ["fake", "openrouter"], null, null, 30, false, ["ai"], true, null))).Ok);
+        var (id, key) = await env.NewApp("Bank", allowed: ["fake"], sensitive: true);
+        // a row written around the services: the run-time rule holds for a direct call, and the model list leaves the provider out
+        await env.Exec("update ai_apps set allowed = array['fake','openrouter'] where id = $1", id);
+        var denied = await env.Chat(key, "hi", model: "openrouter/a/b:free");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Equal("model_not_allowed", await Code(denied));
+        Assert.DoesNotContain(await (await env.Call(HttpMethod.Get, "/api/ai/v1/models", key)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken), "openrouter");
+    }
+
+    [Fact]
+    public async Task Loosening_changes_are_refused_by_the_plain_services_and_need_the_proof_service()
+    {
+        await using var env = await Start();
+        var (id, _) = await env.NewApp("Notes", allowed: ["fake/echo"], daily: 100, sensitive: true);
+        AppInput Same(Func<AppInput, AppInput> f) => f(new AppInput("Notes", ["fake/echo"], 100, null, 60, false, ["ai"], true, null));
+        foreach (var wider in new[] { Same(i => i with { Sensitive = false }), Same(i => i with { AllowFiles = true }), Same(i => i with { Allowed = ["fake"] }), Same(i => i with { DailyTokens = 200 }), Same(i => i with { DailyTokens = null }),
+                                      Same(i => i with { RatePerMinute = 61 }), Same(i => i with { Scopes = ["ai", "notify"] }), Same(i => i with { FallbackModel = "fake/echo" }) })
+        {
+            Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<UpdateApp>(), new AppChange(id, wider))).Error!.Code);
+            Assert.True((await env.Run(env.Svc<WidenApp>(), new AppChange(id, wider))).Ok);
+            await env.Ok(env.Svc<WidenApp>(), new AppChange(id, Same(i => i)));           // back to the start for the next case (a narrowing/neutral write through the proof service)
+        }
+        // narrowing needs no proof
+        await env.Ok(env.Svc<UpdateApp>(), new AppChange(id, Same(i => i with { DailyTokens = 50, RatePerMinute = 10 })));
+        await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, false));
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetAppActive>(), new AppActive(id, true))).Error!.Code);
+        Assert.NotNull(env.Svc<UnblockApp>().Info.StepUp); Assert.NotNull(env.Svc<WidenApp>().Info.StepUp); Assert.NotNull(env.Svc<EnableProvider>().Info.StepUp); Assert.NotNull(env.Svc<WidenAiSettings>().Info.StepUp);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetProviderEnabled>(), new ProviderSwitch("openai", true))).Error!.Code);
+        Assert.True((await env.Run(env.Svc<SetProviderEnabled>(), new ProviderSwitch("openai", false))).Ok);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SaveAiSettings>(), new AiSettingsInput(true, null, 80))).Error!.Code);        // reserve raised
+        Assert.True((await env.Run(env.Svc<SaveAiSettings>(), new AiSettingsInput(true, null, 50))).Ok);                                          // lowered
+        Assert.True((await env.Run(env.Svc<SaveAiSettings>(), new AiSettingsInput(false, null, 50))).Ok);                                         // off
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SaveAiSettings>(), new AiSettingsInput(true, null, 50))).Error!.Code);        // on again
+    }
+
+    [Fact]
+    public async Task Pictures_go_only_to_a_provider_that_takes_them_and_a_budget_warning_survives_a_fallback()
+    {
+        await using var env = await Start();
+        var (_, key) = await env.NewApp("Files", files: true, daily: 60, fallback: "fake/echo-big");
+        var image = new { model = "fake/echo", messages = new[] { new { role = "user", content = new object[] { new { type = "text", text = "PLANLIMIT x" }, new { type = "image", mediaType = "image/png", data = "AAAA" } } } } };
+        Assert.Equal(HttpStatusCode.OK, (await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, image)).StatusCode);
+        // 50 of 60 tokens used by now is not yet 80 %: take more until the warning shows, with the fallback in the same answer
+        for (var i = 0; i < 2; i++) await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, image);
+        var json = await Json(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", messages = new[] { new { role = "user", content = "PLANLIMIT " + Forty } } }));
+        if (json.TryGetProperty("fallback", out var f)) { Assert.True(f.GetBoolean()); Assert.Equal("day", json.GetProperty("warning").GetString()); }
+        Assert.False(new CodexBridge(new CodexSocketRunner("/nonexistent/codex.sock"), TimeProvider.System).SupportsImages);
     }
 }

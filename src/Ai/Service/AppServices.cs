@@ -24,11 +24,32 @@ public static class AppRules
         var v = new Validator();
         if (AiRules.ValidateName(i.Name) is not null) v.Fail("name", Validator.NotValid);
         if (AiRules.ValidateAllowed(i.Allowed, fakeEnabled).Error is not null) v.Fail("allowed", Validator.NotValid);
+        // a sensitive app (money, documents, health) may not use a provider that is not trusted at all, not only as a fallback
+        else if (i.Sensitive && i.Allowed.Any(a => !AiRules.IsTrusted(a.Trim().Split('/')[0]))) v.Fail("allowed", Validator.NotValid);
         if (AiRules.ValidateLimits(i.DailyTokens, i.MonthlyTokens, i.RatePerMinute) is not null) v.Fail("limits", Validator.NotValid);
         if (AiRules.ValidateScopes(i.Scopes).Error is not null) v.Fail("scopes", Validator.NotValid);
         else if (AiRules.ValidateFallback(i.FallbackModel, i.Allowed.Select(a => a.Trim()).ToArray(), i.Sensitive) is not null) v.Fail("fallback", Validator.NotValid);
         return v.Error;
     }
+
+        /// <summary>
+    /// Whether the change LOOSENS anything (the owner's rule of 2026-12-01): sensitive off, files on, an allowed entry the app did not have, a higher or removed budget, a higher rate, a scope added, a fallback set or changed.
+    /// Loosening needs a fresh proof (<see cref="WidenApp"/>); narrowing and neutral changes do not.
+    /// </summary>
+    public static bool Widens(AiApp old, AppInput n)
+    {
+        static bool Covered(string[] have, string entry) => have.Contains(entry) || entry.Contains('/') && have.Contains(entry.Split('/')[0]);
+        static bool Higher(long? was, long? now) => was is not null && (now is null || now > was);
+        return old.Sensitive && !n.Sensitive
+            || !old.AllowFiles && n.AllowFiles
+            || n.Allowed.Select(a => a.Trim()).Any(a => !Covered(old.Allowed, a))
+            || Higher(old.DailyTokens, n.DailyTokens) || Higher(old.MonthlyTokens, n.MonthlyTokens)
+            || n.RatePerMinute > old.RatePerMinute
+            || n.Scopes.Any(x => !old.Scopes.Contains(x))
+            || !string.IsNullOrWhiteSpace(n.FallbackModel) && n.FallbackModel.Trim() != old.FallbackModel;
+    }
+
+    public static readonly Error NeedsProof = Error.Forbidden("widening_needs_proof", "This change loosens something and needs the confirmed service.");
 
     public static string[] CleanAllowed(AppInput i) => AiRules.ValidateAllowed(i.Allowed, true).Allowed ?? [];
 }
@@ -93,17 +114,19 @@ public sealed class CreateApp(AuditStore audit, ProviderRegistry registry) : Ser
     }
 }
 
-/// <summary>Changes name, allowed models, limits, scopes, files, the category and the fallback of an app; not its key. Permission <c>ai.write</c>.</summary>
-public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
+/// <summary>The write of an app's entry, shared by <see cref="UpdateApp"/> and <see cref="WidenApp"/>.</summary>
+internal static class AppWrites
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
-
-    protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
-
-    protected override async ValueTask<Result<None>> Run(Call<AppChange> c)
+    public static async ValueTask<Result<None>> UpdateAsync(Call<AppChange> c, AuditStore audit, bool fake, bool refuseWidening)
     {
         var i = c.In.Input;
-        var allowed = AiRules.ValidateAllowed(i.Allowed, registry.Get(AiRules.FakeId) is not null).Allowed!;
+        if (refuseWidening)
+        {
+            var rows = await c.Tx.QueryAsync($"select {AiAppStore.Columns} from ai_apps where id = $1", r => AiAppStore.Read(r), c.Ct, c.In.Id);
+            if (rows.Count != 1) return Error.NotFound();
+            if (AppRules.Widens(rows[0], i)) return AppRules.NeedsProof;
+        }
+        var allowed = AiRules.ValidateAllowed(i.Allowed, fake).Allowed!;
         try
         {
             var n = await c.Tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, scopes = $8, sensitive = $9, fallback_model = $10 where id = $1",
@@ -111,17 +134,46 @@ public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Ser
             if (n != 1) return Error.NotFound();
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
-        await audit.AddAsync(c.Caller.Name, "ai.app.edit", c.Client.Address, i.Name.Trim(), c.Ct);
+        await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.edit" : "ai.app.widen", c.Client.Address, i.Name.Trim(), c.Ct);
         return new None();
     }
 }
 
-/// <summary>Blocks or unblocks an app at once. Permission <c>ai.write</c>.</summary>
+/// <summary>Changes name, allowed models, limits, scopes, files, the category and the fallback of an app, but only what does not LOOSEN anything (see <see cref="AppRules.Widens"/>); a loosening is refused with <c>widening_needs_proof</c>. Permission <c>ai.write</c>.</summary>
+public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
+    protected override ValueTask<Result<None>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: true);
+}
+
+/// <summary>The same change when it loosens something: a dangerous step (AUTH-15), it runs only with a proof of the last five minutes. Permission <c>ai.write</c>.</summary>
+public sealed class WidenApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
+    protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
+    protected override ValueTask<Result<None>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: false);
+}
+
+/// <summary>Blocks an app at once (narrowing: no proof); unblocking it loosens and is <see cref="UnblockApp"/>. Permission <c>ai.write</c>.</summary>
 public sealed class SetAppActive(AuditStore audit) : Service<AppActive, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
 
-    protected override async ValueTask<Result<None>> Run(Call<AppActive> c)
+    protected override async ValueTask<Result<None>> Run(Call<AppActive> c) => c.In.Active ? AppRules.NeedsProof : await AppActiveWrite.Run(c, audit);
+}
+
+/// <summary>Unblocks an app: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+public sealed class UnblockApp(AuditStore audit) : Service<AppActive, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
+
+    protected override async ValueTask<Result<None>> Run(Call<AppActive> c) => c.In.Active ? await AppActiveWrite.Run(c, audit) : AppRules.NeedsProof;
+}
+
+internal static class AppActiveWrite
+{
+    public static async ValueTask<Result<None>> Run(Call<AppActive> c, AuditStore audit)
     {
         var names = await c.Tx.QueryAsync("update ai_apps set active = $2 where id = $1 returning name", r => r.GetString(0), c.Ct, c.In.Id, c.In.Active);
         if (names.Count != 1) return Error.NotFound();
