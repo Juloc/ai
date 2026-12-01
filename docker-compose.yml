@@ -12,7 +12,7 @@ services:
       # only the socket of the Codex container (nothing else of it)
       - codex_sock:/run/codex
     # the group of the Codex socket (codexsock in the image of the Codex container), so the server may open it
-    group_add: ["10002"]
+    group_add: ["10002"]            # sidecar: Codex (the owner decides on a base rule for sidecars; until then check-app names OPS-01 and OPS-02 and that stands)
     depends_on:
       - db
 
@@ -26,7 +26,7 @@ services:
 
   # Codex in its own container (docs/CODEX-SIDECAR.md): its own user (10001), its own volume for the ChatGPT sign-in, no data of the app, no published port.
   # It needs the internet for OpenAI; the app reaches it only through the socket in the volume codex_sock.
-  codex:
+  codex:                            # sidecar: Codex
     build:
       context: .
       dockerfile: deploy/codex/Dockerfile
