@@ -15,6 +15,7 @@ overview.ai_on = The AI is on.
 overview.ai_off = The AI is off: no app gets an answer.
 overview.manage = Providers and settings
 provider.openrouter = OpenRouter (API key, not trusted)
+provider.fake = Test provider (AI_FAKE, no real AI)
 nav.providers = Providers
 providers.title = Providers
 providers.saved = Saved.

@@ -15,6 +15,7 @@ overview.ai_on = Die KI ist an.
 overview.ai_off = Die KI ist aus: keine App bekommt eine Antwort.
 overview.manage = Anbieter und Einstellungen
 provider.openrouter = OpenRouter (API-Schlüssel, nicht vertrauenswürdig)
+provider.fake = Testanbieter (AI_FAKE, keine echte KI)
 nav.providers = Anbieter
 providers.title = Anbieter
 providers.saved = Gespeichert.
