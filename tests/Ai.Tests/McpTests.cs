@@ -45,7 +45,7 @@ public sealed class McpTests
     private static async Task Link(Env env, string origin = "https://julos.example", params string[] scopes)
     {
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
-        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope, McpRules.StatementsScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
     }
 
     private static async Task<(Env Env, FakeJulos Julos, Guid ClientId, string Key)> SetupAsync(bool enable = true, bool linked = true, string name = "Claude Code")
@@ -69,6 +69,8 @@ public sealed class McpTests
 
     private static async Task<JsonElement> J(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
     private static async Task<string> RpcCode(HttpResponseMessage r) => (await J(r)).GetProperty("error").GetProperty("data").GetProperty("code").GetString()!;
+    /// <summary>The tools of a list without the one this door has itself (ai.approval_wait).</summary>
+    private static List<JsonElement> OwnTools(JsonElement list) => [.. list.GetProperty("result").GetProperty("tools").EnumerateArray().Where(t => t.GetProperty("name").GetString() != McpRules.ApprovalWaitTool)];
     private const string List = """{"jsonrpc":"2.0","id":7,"method":"tools/list"}""";
 
     [Fact]
@@ -155,7 +157,7 @@ public sealed class McpTests
         var (env, julos, id, key) = await SetupAsync(name: "Claude Code ü"); await using var _e = env;
         var list = await J(await Rpc(env, key, List));
         var names = list.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
-        Assert.Equal(["julos.hosts_list", "julos.host_status"], names);
+        Assert.Equal(["julos.hosts_list", "julos.host_status", McpRules.ApprovalWaitTool], names);          // the tool of this door itself is always there
         Assert.Equal("List the hosts.", list.GetProperty("result").GetProperty("tools")[0].GetProperty("description").GetString());   // everything but the name is as JulOS sent it
         var call = julos.Calls.Single();
         Assert.Equal("/api/tools/v1", call.Path); Assert.Equal("Bearer " + JulosKey, call.Auth);
@@ -196,11 +198,11 @@ public sealed class McpTests
     public async Task When_JulOS_is_not_linked_or_not_reachable_the_list_is_empty_and_a_call_says_so()
     {
         var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
-        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
         await Link(env);
         julos.Down = true;
-        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
         Assert.Contains("source_unavailable", await env.DumpAsync());
     }
@@ -212,10 +214,10 @@ public sealed class McpTests
     {
         var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
         await Link(env, "https://other.example", "things.read");                      // a connection of the base without the right tools
-        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Empty(julos.Calls);
         await Link(env);
-        Assert.Equal(2, (await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").GetArrayLength());
+        Assert.Equal(2, OwnTools(await J(await Rpc(env, key, List))).Count);
         Assert.Equal("Bearer " + JulosKey, julos.Calls.Single().Auth);                 // the key as the base kept it sealed
         var dump = await env.DumpAsync();
         Assert.DoesNotContain(JulosKey, dump);                                          // never in clear text, never in the log

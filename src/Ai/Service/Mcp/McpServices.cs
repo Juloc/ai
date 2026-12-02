@@ -12,7 +12,7 @@ public sealed record CreatedMcpClient(Guid Id, string Key);
 
 /// <summary>The switch, the clients, the source JulOS (the base's connection with the right tools) and the newest calls of the history: ONE batch (one trip). Permission <c>ai.read</c>. No key is read.</summary>
 [NoTool("it shows the state and the clients of the MCP door, which is the door the AI itself comes in by")]
-public sealed class ReadMcp : Service<None, McpOverview>
+public sealed class ReadMcp(McpSourceStore sources) : Service<None, McpOverview>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
 
@@ -24,7 +24,7 @@ public sealed class ReadMcp : Service<None, McpOverview>
         var source = batch.Add(AppConnectionStore.ListSql, AppConnectionStore.Read);
         var calls = batch.Add("select at, client_name, tool, result from mcp_calls order by id desc limit 50", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)));
         await batch.RunAsync(c.Ct);
-        return new McpOverview(enabled.Items[0], clients.Items, source.Items.FirstOrDefault(r => r.Kind == ConnectionKind.App && r.Scopes.Contains(McpRules.JulosScope)), calls.Items);
+        return new McpOverview(enabled.Items[0], clients.Items, sources.JulosOf(source.Items), calls.Items);
     }
 }
 
@@ -46,7 +46,7 @@ public sealed class ReadMcpClient : Service<Guid, McpClientView>
 }
 
 /// <summary>
-/// Makes a client: a name, an optional end date. The key (256 bits, prefix <c>ai_mcp_</c>) is returned ONCE; only its SHA-256 and its last four characters are stored. A dangerous step (AUTH-15): it hands out something that reaches
+/// Makes a client for the person who asks (the statements JulOS signs for its calls are for that person, docs/MCP.md): a name, an optional end date. The key (256 bits, prefix <c>ai_mcp_</c>) is returned ONCE; only its SHA-256 and its last four characters are stored. A dangerous step (AUTH-15): it hands out something that reaches
 /// beyond the app, so it needs the fresh proof. The history names the person, never the key. Permission <c>ai.write</c>.
 /// </summary>
 [NoTool("it hands out a key to the MCP door (step-up)")]
@@ -68,7 +68,7 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock) : Serv
         var id = Ids.New();
         try
         {
-            await c.Tx.ExecAsync("insert into mcp_clients (id, name, key_hash, key_hint, expires_at) values ($1, $2, $3, $4, $5)", c.Ct, id, c.In.Name.Trim(), AiRules.HashKey(key), AiRules.KeyHint(key), c.In.ExpiresAt);
+            await c.Tx.ExecAsync("insert into mcp_clients (id, name, key_hash, key_hint, expires_at, user_id) values ($1, $2, $3, $4, $5, $6)", c.Ct, id, c.In.Name.Trim(), AiRules.HashKey(key), AiRules.KeyHint(key), c.In.ExpiresAt, c.UserId);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "A client with this name exists."); }
         await audit.AddAsync(c.Caller.Name, "mcp.client.create", c.Client.Address, c.In.Name.Trim(), c.Ct);

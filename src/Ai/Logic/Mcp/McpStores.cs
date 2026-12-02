@@ -4,7 +4,8 @@ using Npgsql;
 
 namespace Ai;
 
-public sealed record McpClient(Guid Id, string Name, string KeyHint, bool Active, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt)
+/// <summary><see cref="UserId"/> is the person the client belongs to (the one who made it): JulOS signs its statements for that person (docs/MCP.md). None: the apps' tools stay hidden for the client.</summary>
+public sealed record McpClient(Guid Id, string Name, string KeyHint, bool Active, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, Guid? UserId = null)
 {
     public bool IsExpired(DateTimeOffset now) => ExpiresAt is { } e && e <= now;
 }
@@ -14,10 +15,21 @@ public sealed record McpCall(DateTimeOffset At, string Client, string Tool, stri
 /// <summary>The MCP clients at run time: find one by its key (every hash compared, the same time for a hit and a miss) and note its use. The services of the pages write their own rows in their own transactions.</summary>
 public sealed class McpClientStore(DataSources data, TimeProvider time)
 {
-    public const string Columns = "id, name, key_hint, active, expires_at, created_at, last_used_at";
+    public const string Columns = "id, name, key_hint, active, expires_at, created_at, last_used_at, user_id";
 
     public static McpClient Read(NpgsqlDataReader r, int o = 0) => new(r.GetGuid(o), r.GetString(o + 1), r.GetString(o + 2), r.GetBoolean(o + 3), r.IsDBNull(o + 4) ? null : r.GetFieldValue<DateTimeOffset>(o + 4),
-        r.GetFieldValue<DateTimeOffset>(o + 5), r.IsDBNull(o + 6) ? null : r.GetFieldValue<DateTimeOffset>(o + 6));
+        r.GetFieldValue<DateTimeOffset>(o + 5), r.IsDBNull(o + 6) ? null : r.GetFieldValue<DateTimeOffset>(o + 6), r.IsDBNull(o + 7) ? null : r.GetGuid(o + 7));
+
+    /// <summary>A client by its id (the worker of the requests that outlived their call finds it again), or null.</summary>
+    public async Task<McpClient?> FindAsync(Guid id, CancellationToken ct = default) =>
+        (await data.Read.QueryAsync($"select {Columns} from mcp_clients where id = $1", r => Read(r), ct, id)).FirstOrDefault();
+
+    /// <summary>
+    /// The hub <c>sub</c> of the person a client belongs to (JulOS signs a statement for that person): only while the person is active and linked to the hub, and only when it is a GUID (JulOS's <c>users.oidc_sub</c>); else null.
+    /// A person who signs in with a password and a code only has none, so the apps' tools stay hidden for their clients.
+    /// </summary>
+    public async Task<Guid?> PersonSubAsync(Guid userId, CancellationToken ct = default) =>
+        Guid.TryParse(await data.Read.ScalarAsync<string>("select hub_sub from users where id = $1 and state = 'active'", ct, userId), out var sub) ? sub : null;
 
     public async Task<McpClient?> FindByKeyAsync(string key, CancellationToken ct = default)
     {
@@ -45,16 +57,3 @@ public sealed class McpAuditStore(DataSources data)
     }
 }
 
-/// <summary>
-/// The source JulOS: what the base's asking half of connect made (table <c>app_connections</c>, read with the base's own statement): the connection of kind app that holds the right <c>tools</c>. Its key is sealed by the base and
-/// opened only by <see cref="AppConnections"/>; it leaves this class only to the call at JulOS. None while nothing is connected.
-/// </summary>
-public sealed class McpSourceStore(DataSources data, AppConnections connections)
-{
-    public async Task<ConnectionRow?> RowAsync(CancellationToken ct = default) =>
-        (await data.Read.QueryAsync(AppConnectionStore.ListSql, AppConnectionStore.Read, ct)).FirstOrDefault(r => r.Kind == ConnectionKind.App && r.Scopes.Contains(McpRules.JulosScope));
-
-    /// <summary>Where to call (the address JulOS names itself) and the key; null when JulOS is not connected.</summary>
-    public async Task<AppConnection?> GetAsync(CancellationToken ct = default) =>
-        await RowAsync(ct) is { } row ? await connections.GetAsync(row.Origin, ct) : null;
-}

@@ -4,8 +4,26 @@ using Ai.Integrations;
 
 namespace Ai;
 
-/// <summary>What JulOS answered to a tools call: the JSON-RPC <c>result</c> or <c>error</c> object as it came, passed through UNCHANGED (JulOS decides levels, shares and limits and writes its own history), or a failure to reach it.</summary>
-public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string Code, bool Reached);
+/// <summary>
+/// What a source answered to a tools call: the JSON-RPC <c>result</c> or <c>error</c> object as it came, passed through UNCHANGED (JulOS decides levels, shares and limits and writes its own history), or a failure to reach it.
+/// <see cref="Refused"/> is only for the tools of the apps: the code JulOS refused the statement with (<c>not_permitted</c>, ...); nothing was sent to the app then.
+/// </summary>
+public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string Code, bool Reached, string? Refused = null)
+{
+    /// <summary>The answer of a source from its body: the <c>result</c> or the <c>error</c> object, else "not reachable" (a body that is no JSON-RPC answer is none).</summary>
+    public static SourceReply FromBody(string text)
+    {
+        using var doc = JsonDocument.Parse(text);
+        var root = doc.RootElement;
+        var result = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var r) ? r.Clone() : (JsonElement?)null;
+        var error = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var e) ? e.Clone() : (JsonElement?)null;
+        if (result is null && error is null) return new SourceReply(null, null, "source_unavailable", false);
+        return new SourceReply(result, error, error is not null ? "source_error" : "ok", true);
+    }
+
+    public static SourceReply Unavailable => new(null, null, "source_unavailable", false);
+    public static SourceReply Refusal(string code) => new(null, null, code == "not_permitted" ? "not_permitted" : "source_error", false, code);
+}
 
 /// <summary>
 /// The source JulOS: <c>POST {julos}/api/tools/v1</c> with the key the connect made (kept sealed by the base) (<c>Authorization: Bearer</c>), the header <c>X-Tool-Client: &lt;id of the client here&gt;</c> and <c>X-Tool-Client-Name</c>, and a JSON-RPC body
@@ -33,12 +51,7 @@ public sealed class JulosSource(McpSourceStore store, ToolHttp http)
             var buffer = new char[McpRules.MaxBody * 4];
             using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct), Encoding.UTF8);
             var text = new string(buffer, 0, await reader.ReadBlockAsync(buffer, ct));
-            using var doc = JsonDocument.Parse(text);
-            var root = doc.RootElement;
-            var result = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var r) ? r.Clone() : (JsonElement?)null;
-            var error = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var e) ? e.Clone() : (JsonElement?)null;
-            if (result is null && error is null) return new SourceReply(null, null, "source_unavailable", false);
-            return new SourceReply(result, error, error is not null ? "source_error" : "ok", true);
+            return SourceReply.FromBody(text);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException) { return new SourceReply(null, null, "source_unavailable", false); }
     }
