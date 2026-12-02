@@ -54,9 +54,19 @@ public sealed class StatementTests
 
         public void Decide(Guid id, string state) { var p = Proposals[id]; p.State = state; var done = p.Changed; p.Changed = new(TaskCreationOptions.RunContinuationsAsynchronously); done.TrySetResult(); }
 
-        public async Task<Proposal> NextProposalAsync(int skip = 0)
+        /// <summary>The next proposal JulOS got. With <paramref name="env"/> it also waits until this app has written the row of that request (it does so right after JulOS answered), so a test never races the call.</summary>
+        public async Task<Proposal> NextProposalAsync(int skip = 0, Env? env = null)
         {
-            for (var i = 0; i < 400; i++) { var all = Proposals.Values.OrderBy(p => p.Seq).ToList(); if (all.Count > skip) return all[skip]; await Task.Delay(10, TestContext.Current.CancellationToken); }
+            for (var i = 0; i < 400; i++)
+            {
+                var all = Proposals.Values.OrderBy(p => p.Seq).ToList();
+                if (all.Count > skip)
+                {
+                    for (var j = 0; env is not null && j < 500 && await env.Scalar("select count(*) from mcp_approvals where id = $1", all[skip].Id) == 0; j++) await Task.Delay(10, TestContext.Current.CancellationToken);
+                    return all[skip];
+                }
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
             throw new TimeoutException("no proposal");
         }
 
@@ -363,7 +373,7 @@ public sealed class StatementTests
         var args = $$"""{"title":"{{Secret}}"}""";
         using var doc = JsonDocument.Parse(args);
         var task = apps.CallAsync(s.S.Client, app, "add_item", "notes_add_item", doc.RootElement, null, cts.Token);
-        var p = await world.NextProposalAsync();
+        var p = await world.NextProposalAsync(0, env);
         await cts.CancelAsync();                                                                     // the agent's call ends before the person answered
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
         Assert.True(p.Gone);
@@ -414,7 +424,7 @@ public sealed class StatementTests
         using var cts = new CancellationTokenSource();
         using var doc = JsonDocument.Parse("""{"title":"a"}""");
         var task = apps.CallAsync(s.S.Client, app, "add_item", "notes_add_item", doc.RootElement, null, cts.Token);
-        var p = await world.NextProposalAsync();
+        var p = await world.NextProposalAsync(0, env);
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
         await env.Ok(env.Svc<BlockMcpClient>(), s.S.Client.Id);
@@ -533,7 +543,7 @@ public sealed class StatementTests
     private static async Task<(Task<HttpResponseMessage> Call, Proposal Proposal)> WaitingWriteAsync(Setup s, string args = """{"title":"a"}""")
     {
         var call = Rpc(s, CallJson("notes_add_item", args));
-        return (call, await s.World.NextProposalAsync());
+        return (call, await s.World.NextProposalAsync(0, s.Env));
     }
 
     [Theory]
@@ -573,7 +583,7 @@ public sealed class StatementTests
         using var cts = new CancellationTokenSource();
         using var doc = JsonDocument.Parse("""{"title":"a"}""");
         var task = apps.CallAsync(s.S.Client, app, "add_item", "notes_add_item", doc.RootElement, null, cts.Token);
-        var p = await world.NextProposalAsync();
+        var p = await world.NextProposalAsync(0, env);
         var id = s.S.Client.Id;
         switch (what)
         {
