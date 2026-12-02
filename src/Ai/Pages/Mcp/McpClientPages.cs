@@ -128,33 +128,3 @@ public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient dele
     public override void Define(PageBody page) =>
         page.Title("mcp.delete_title").AddDialog(new Confirm("mcp.delete_title", "mcp.delete_text", "name", _client.Name, "common.delete", $"/mcp/{_client.Id}/delete", $"/mcp/{_client.Id}") { IconName = Ic.Trash });
 }
-
-/// <summary>
-/// The way back from JulOS ("Connect with JulOS"): takes the step (state, this session, once, 10 minutes), checks iss, exchanges the code and keeps the key sealed (<see cref="CompleteJulosLink"/>). STOPGAP until base 1.1's asking half (CODE-07, C-14).
-/// The exchange happens in Load because the browser arrives with a GET; it is protected by the state (not guessable, once, bound to the session).
-/// </summary>
-// Budget: the exchange calls JulOS (an Execute service; its own work is not counted, PERF-02).
-[Budget(Calls = 3, Trips = 3)]
-[Page(StartJulosLink.ReturnPath, "ai.write")]
-public sealed class McpSourceReturnPage(CompleteJulosLink complete) : Page
-{
-    private string? _problem;
-    private bool _ok;
-
-    public override async ValueTask Load(PageContext c)
-    {
-        // a value given twice counts as not given
-        string? One(string name) => c.Request.Query.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : null;
-        var done = await c.Run(complete, new JulosLinkReturn(One("state"), One("iss"), One("code"), One("error")));
-        if (!done.Ok) { c.Fail(done.Error!); return; }
-        _problem = done.Value;
-        _ok = done.Value is null;
-    }
-
-    public override void Define(PageBody page)
-    {
-        page.Title("mcp.source").Back("/mcp").Layout("narrow stack");
-        page.Add(new Card("mcp.source", _ok ? new Notice("ok", new T("mcp.linked_ok")) : new Notice("warn", new Text(_problem ?? "")),
-            new El(Tag.P, new LinkButton("/mcp", "mcp.back", ButtonKind.Primary)).Class("form-actions")));
-    }
-}

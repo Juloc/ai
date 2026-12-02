@@ -8,7 +8,7 @@ using static Ai.Tests.AiGatewayTests;
 
 namespace Ai.Tests;
 
-/// <summary>/api/system/apps: the owner's centre makes, changes and removes app entries with a key that has apps.manage and nothing else. Never a real provider; the fake one only.</summary>
+/// <summary>/api/system/apps: the owner's centre makes, changes and removes app entries with a key of connect (the base's granting half) that has the right apps.manage. Never a real provider; the fake one only.</summary>
 public sealed class SystemAppsTests
 {
     private static Task<HttpResponseMessage> Send(Env env, HttpMethod method, string url, string? key, object? body = null)
@@ -19,22 +19,32 @@ public sealed class SystemAppsTests
         return env.Http.SendAsync(req, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>A connected app as the base's connect would have made it (the row and the hash of its key), for the tests of the door.</summary>
+    internal static async Task<(Guid Id, string Key)> Connected(Env env, string name, params string[] scopes)
+    {
+        var key = ConnectRules.NewKey(); var id = Guid.NewGuid();
+        await env.Exec("insert into connected_apps (id, origin, name, return_uri, scopes, key_hash, linked_at) values ($1, $2, $3, 'https://x.example/back', $4, $5, now())", id, "https://" + name.ToLowerInvariant() + ".example", name, scopes, ConnectRules.Hash(key));
+        return (id, key);
+    }
+
     [Fact]
     public async Task Only_a_key_with_apps_manage_may_use_the_door_and_such_a_key_reaches_nothing_else()
     {
         await using var env = await Start();
-        var (_, manage) = await env.NewApp("Centre", scopes: ["apps.manage"]);
-        var (_, plain) = await env.NewApp("Notes");               // scope ai only
+        var (_, manage) = await Connected(env, "Centre", "apps.manage");
+        var (_, other) = await Connected(env, "Other", "tools");     // a key of connect without the right
+        var (_, plain) = await env.NewApp("Notes");                  // the key of an app entry (right ai) is no key here
 
         Assert.Equal("missing_key", await Code(await Send(env, HttpMethod.Post, "/api/system/apps", null, new { name = "X", allowed = new[] { "fake" } })));
         Assert.Equal("invalid_key", await Code(await Send(env, HttpMethod.Post, "/api/system/apps", "jos_ai_wrong", new { name = "X", allowed = new[] { "fake" } })));
-        var denied = await Send(env, HttpMethod.Post, "/api/system/apps", plain, new { name = "X", allowed = new[] { "fake" } });
+        var denied = await Send(env, HttpMethod.Post, "/api/system/apps", other, new { name = "X", allowed = new[] { "fake" } });
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Equal("scope_missing", await Code(denied));
+        Assert.Equal("invalid_key", await Code(await Send(env, HttpMethod.Post, "/api/system/apps", plain, new { name = "X", allowed = new[] { "fake" } })));
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where name = 'X'") + 1);
 
         // the managing key has no way to the AI calls
         var chat = await env.Chat(manage, "hi");
-        Assert.Equal(HttpStatusCode.Forbidden, chat.StatusCode); Assert.Equal("scope_missing", await Code(chat));
+        Assert.Equal(HttpStatusCode.Unauthorized, chat.StatusCode); Assert.Equal("invalid_key", await Code(chat));
         Assert.Equal(0, env.Fake.Calls);
     }
 
@@ -42,7 +52,7 @@ public sealed class SystemAppsTests
     public async Task The_centre_makes_changes_and_removes_an_entry_and_the_key_is_returned_once()
     {
         await using var env = await Start();
-        var (_, manage) = await env.NewApp("Centre", scopes: ["apps.manage"]);
+        var (_, manage) = await Connected(env, "Centre", "apps.manage");
 
         var created = await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "Recipes", allowed = new[] { "fake" }, dailyTokens = 1000 });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -69,28 +79,29 @@ public sealed class SystemAppsTests
     }
 
     [Fact]
-    public async Task There_is_no_escalation_an_entry_made_here_never_has_apps_manage_and_one_that_has_it_cannot_be_changed_or_removed()
+    public async Task There_is_no_escalation_and_a_revoked_key_or_a_locked_address_is_refused()
     {
         await using var env = await Start();
-        var (centreId, manage) = await env.NewApp("Centre", scopes: ["apps.manage"]);
-        var (otherId, _) = await env.NewApp("Other-centre", scopes: ["apps.manage", "notify"]);
+        var (centreId, manage) = await Connected(env, "Centre", "apps.manage");
 
+        // apps.manage is the right of a connection, never of an entry
         var grant = await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "Sneaky", allowed = new[] { "fake" }, scopes = new[] { "ai", "apps.manage" } });
         Assert.Equal(HttpStatusCode.BadRequest, grant.StatusCode);
         Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where name = 'Sneaky'"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where 'apps.manage' = any(scopes)"));
 
-        foreach (var target in new[] { centreId, otherId })
-        {
-            var change = await Send(env, HttpMethod.Put, $"/api/system/apps/{target}", manage, new { name = "Renamed", allowed = new[] { "fake" } });
-            Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode); Assert.Equal("forbidden_target", await Code(change));
-            var remove = await Send(env, HttpMethod.Delete, $"/api/system/apps/{target}", manage);
-            Assert.Equal(HttpStatusCode.Forbidden, remove.StatusCode); Assert.Equal("forbidden_target", await Code(remove));
-        }
-        Assert.Equal(2L, await env.Scalar("select count(*) from ai_apps where 'apps.manage' = any(scopes)"));
+        // the key is the base's: taking it back at the base's list (revoked_at) stops it at once
+        Assert.Equal(HttpStatusCode.Created, (await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "X", allowed = new[] { "fake" } })).StatusCode);
+        await env.Exec("update connected_apps set revoked_at = now() where id = $1", centreId);
+        Assert.Equal("invalid_key", await Code(await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "Y", allowed = new[] { "fake" } })));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where name = 'Y'"));
 
-        // a blocked managing key is refused like any other
-        await env.Ok(env.Svc<SetAppActive>(), new AppActive(centreId, false));
-        Assert.Equal("app_disabled", await Code(await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "X", allowed = new[] { "fake" } })));
+        // wrong keys are counted per address (by the base) and then refused with a lock; a right key is never locked out by the wrong keys of others
+        for (var i = 0; i < 30; i++) await Send(env, HttpMethod.Post, "/api/system/apps", "cak_wrong" + i, new { name = "Z", allowed = new[] { "fake" } });
+        var locked = await Send(env, HttpMethod.Post, "/api/system/apps", "cak_wrong-again", new { name = "Z", allowed = new[] { "fake" } });
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode); Assert.Equal("rate_limited", await Code(locked));
+        var (_, fresh) = await Connected(env, "Fresh", "apps.manage");
+        Assert.Equal(HttpStatusCode.Created, (await Send(env, HttpMethod.Post, "/api/system/apps", fresh, new { name = "Z", allowed = new[] { "fake" } })).StatusCode);
     }
 
     [Fact]

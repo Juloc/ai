@@ -26,6 +26,10 @@ public static class AiHost
         Migrations = [Migrations],
         Description = new Localized("The AI gateway of the family: provider keys, budgets and usage for every app.", "Das KI-Tor der Familie: Anbieter-Schlüssel, Budgets und Nutzung für jede App."),
         Icon = "spark",
+        // this app is itself the AI: the hub's AI pages and cards stay out (its own are the app's pages)
+        BaseApp = BasePageSet.All & ~BasePageSet.Ai,
+        // granting half of connect (CONTRACT-03): the owner's centre asks for a key that lets it make, change and remove app entries
+        Connect = new ConnectOptions { Scopes = [new(AiRules.ManageScope, "connect.scope.apps_manage")] },
         AccentHue = 270,                       // the same as --accent-hue in Assets/app.css (CONTRACT-02)
         // the menu: the overview, and the settings at the foot (and in the person menu)
         Places =
@@ -59,8 +63,7 @@ public static class AiHost
         app.UseBase();
         app.MapBase();
         app.MapMcp();           // /api/mcp/v1: the door for the owner's AI agents (A5)
-        app.MapConnect();       // /api/connect/token and /api/connect/me (STOPGAP until base 1.1, CODE-07)
-        app.MapSystemApps();    // /api/system/apps: the centre makes app entries (scope apps.manage)
+        app.MapSystemApps();    // /api/system/apps: the centre makes app entries (a key of connect with the right apps.manage)
         app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)
         // after a committed change of the settings or a provider: stop or wake what runs (AiApply)
         var apply = app.Services.GetRequiredService<AiApply>();

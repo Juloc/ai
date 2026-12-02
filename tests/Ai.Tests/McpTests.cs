@@ -1,3 +1,4 @@
+using Base.Data;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -23,7 +24,6 @@ public sealed class McpTests
         public readonly List<(string Method, string Path, string? Auth, string? Client, string? ClientName, string Body)> Calls = [];
         public string CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"hosts\":[]}"}],"isError":false}}""";
         public bool Down;
-        public string? ExpectedCode, ExpectedReturn, Challenge;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
@@ -33,13 +33,6 @@ public sealed class McpTests
                 req.Headers.TryGetValues("X-Tool-Client-Name", out var n) ? n.Single() : null, body));
             HttpResponseMessage Json(string s) => new(HttpStatusCode.OK) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
             var path = req.RequestUri.AbsolutePath;
-            if (path == "/api/connect/token")
-            {
-                using var d = JsonDocument.Parse(body);
-                var ok = d.RootElement.GetProperty("code").GetString() == ExpectedCode && d.RootElement.GetProperty("return").GetString() == ExpectedReturn && AppLinkRules.S256(d.RootElement.GetProperty("code_verifier").GetString()!) == Challenge;
-                return ok ? Json($$"""{"appId":"{{Guid.NewGuid()}}","scopes":["tools"],"key":"{{JulosKey}}","base":"https://julos.example","signin":null}""") : new(HttpStatusCode.BadRequest);
-            }
-            if (path == "/api/connect/me") return new(HttpStatusCode.NoContent);
             if (path != "/api/tools/v1" || req.Headers.Authorization?.ToString() != "Bearer " + JulosKey) return new(HttpStatusCode.Unauthorized);
             using var doc = JsonDocument.Parse(body);
             return doc.RootElement.GetProperty("method").GetString() == "tools/list"
@@ -48,15 +41,22 @@ public sealed class McpTests
         }
     }
 
+    /// <summary>JulOS connected as the base's asking half leaves it: a connection of kind app with the right tools and the key sealed by the base.</summary>
+    private static async Task Link(Env env, string origin = "https://julos.example", params string[] scopes)
+    {
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+    }
+
     private static async Task<(Env Env, FakeJulos Julos, Guid ClientId, string Key)> SetupAsync(bool enable = true, bool linked = true, string name = "Claude Code")
     {
         var env = await Start();
         var julos = new FakeJulos();
-        env.Svc<ToolHttp>().Create = (_, _) => new HttpClient(julos, disposeHandler: false);
+        env.Svc<ToolHttp>().Create = () => new HttpClient(julos, disposeHandler: false);
         if (enable) await env.Ok(env.Svc<EnableMcp>(), default);
         var made = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient(name, null));
         Assert.True(made.Ok, made.Error?.Code);
-        if (linked) await env.Svc<McpSourceStore>().SaveAsync("https://julos.example", null, false, false, JulosKey);
+        if (linked) await Link(env);
         return (env, julos, made.Value.Id, made.Value.Key);
     }
 
@@ -142,7 +142,7 @@ public sealed class McpTests
         Assert.False((await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("claude code", null))).Ok);       // names are unique
         Assert.False((await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Old", DateTimeOffset.UtcNow.AddDays(-1)))).Ok);   // an end date in the past
 
-        foreach (var s in new[] { env.Svc<CreateMcpClient>().Info, env.Svc<UnblockMcpClient>().Info, env.Svc<RekeyMcpClient>().Info, env.Svc<EnableMcp>().Info, env.Svc<StartJulosLink>().Info }) Assert.NotNull(s.StepUp);
+        foreach (var s in new[] { env.Svc<CreateMcpClient>().Info, env.Svc<UnblockMcpClient>().Info, env.Svc<RekeyMcpClient>().Info, env.Svc<EnableMcp>().Info }) Assert.NotNull(s.StepUp);
         foreach (var s in new[] { env.Svc<BlockMcpClient>().Info, env.Svc<DeleteMcpClient>().Info, env.Svc<DisableMcp>().Info }) Assert.Null(s.StepUp);
         await env.Ok(env.Svc<DeleteMcpClient>(), id);
         Assert.Equal("invalid_key", await RpcCode(await Rpc(env, fresh, List)));
@@ -198,85 +198,59 @@ public sealed class McpTests
         var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
         Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
         Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
-        await env.Svc<McpSourceStore>().SaveAsync("https://julos.example", null, false, false, JulosKey);
+        await Link(env);
         julos.Down = true;
         Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
         Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
         Assert.Contains("source_unavailable", await env.DumpAsync());
     }
 
-    // ---------------------------------------------------------------- Connect with JulOS (this app asks)
-
-    private static Task<Base.Core.Result<string>> StartLink(Env env, string url, string? inner = null, bool priv = false, string own = "https://ai.example") =>
-        env.Run(env.Svc<StartJulosLink>(), new JulosLinkStart(url, inner, priv, own));
+    // ---------------------------------------------------------------- the source JulOS (the base's connect)
 
     [Fact]
-    public async Task The_addresses_of_JulOS_follow_the_rules_of_the_back_channel_and_the_inner_http_rule()
+    public async Task The_source_is_the_connection_with_the_right_tools_and_nothing_else_is_used()
+    {
+        var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
+        await Link(env, "https://other.example", "things.read");                      // a connection of the base without the right tools
+        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(julos.Calls);
+        await Link(env);
+        Assert.Equal(2, (await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").GetArrayLength());
+        Assert.Equal("Bearer " + JulosKey, julos.Calls.Single().Auth);                 // the key as the base kept it sealed
+        var dump = await env.DumpAsync();
+        Assert.DoesNotContain(JulosKey, dump);                                          // never in clear text, never in the log
+        Assert.DoesNotContain(JulosKey, string.Join('\n', env.Log));
+    }
+
+    [Fact]
+    public async Task The_page_shows_the_source_and_leads_to_the_connect_page_of_the_base()
+    {
+        var (env, _, _, _) = await SetupAsync(linked: false); await using var _e = env;
+        var none = await env.Kit.Client.SendAsync(env.Kit.Get("/mcp", env.Admin), TestContext.Current.CancellationToken);
+        var html = await none.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("JulOS ist nicht verbunden", html); Assert.Contains("href=\"/settings/connect\"", html);
+        await Link(env);
+        html = await (await env.Kit.Client.SendAsync(env.Kit.Get("/mcp", env.Admin), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("Verbunden mit https://julos.example", html);
+    }
+
+    [Fact]
+    public void Plain_http_goes_only_to_this_machine_or_the_local_network_and_nothing_goes_to_link_local_or_metadata()
+    {
+        foreach (var ok in new[] { "172.31.0.9", "10.0.0.5", "192.168.1.5", "127.0.0.1" }) Assert.True(OutboundGuard.InnerAllowed(System.Net.IPAddress.Parse(ok)), ok);
+        foreach (var bad in new[] { "93.184.216.34", "8.8.8.8", "169.254.169.254", "0.0.0.0", "fd00:ec2::254", "fe80::1" }) Assert.False(OutboundGuard.InnerAllowed(System.Net.IPAddress.Parse(bad)), bad);
+        Assert.True(OutboundGuard.Allowed(System.Net.IPAddress.Parse("93.184.216.34")));        // https goes anywhere that is not forbidden
+        foreach (var bad in new[] { "169.254.169.254", "0.0.0.0", "224.0.0.1", "fd00:ec2::254", "fe80::1" }) Assert.False(OutboundGuard.Allowed(System.Net.IPAddress.Parse(bad)), bad);
+    }
+
+    [Fact]
+    public async Task The_app_offers_connect_with_the_right_apps_manage_and_leaves_the_AI_pages_of_the_base_out()
     {
         var (env, _, _, _) = await SetupAsync(); await using var _e = env;
-        foreach (var bad in new[] { "", "http://julos.example.com", "https://julos.example.com/path", "https://user:pw@julos.example.com", "https://169.254.169.254", "https://127.0.0.1", "https://localhost", "https://192.168.1.5", "javascript:alert(1)" })
-            Assert.False((await StartLink(env, bad)).Ok, bad);
-        Assert.True((await StartLink(env, "https://julos.example.com")).Ok);
-        Assert.True((await StartLink(env, "https://192.168.1.5", priv: true)).Ok);
-        foreach (var good in new[] { "http://10.0.0.5:8080", "http://172.18.0.3:8080", "http://julos:8080", "http://julos.local" }) Assert.True((await StartLink(env, "https://julos.example.com", good, priv: true)).Ok, good);
-        foreach (var bad in new[] { "http://julos:8080", "http://8.8.8.8", "http://169.254.169.254", "http://julos.example.com", "http://10.0.0.5/path" })
-            Assert.False((await StartLink(env, "https://julos.example.com", bad, priv: bad != "http://julos:8080")).Ok, bad);
-        Assert.False((await StartLink(env, "https://julos.example.com", "http://10.0.0.5", priv: false)).Ok);              // without the tick
-        Assert.True(OutboundGuard.InnerAllowed(System.Net.IPAddress.Parse("172.31.0.9"))); Assert.False(OutboundGuard.InnerAllowed(System.Net.IPAddress.Parse("93.184.216.34"))); Assert.False(OutboundGuard.InnerAllowed(System.Net.IPAddress.Parse("169.254.169.254")));
-    }
-
-    [Fact]
-    public async Task The_way_back_checks_state_session_and_iss_and_keeps_the_key_of_JulOS_only_sealed()
-    {
-        var (env, julos, _, _) = await SetupAsync(linked: false); await using var _e = env;
-        async Task<(string State, Uri Location)> Begin()
-        {
-            var r = await StartLink(env, "https://julos.example.com");
-            Assert.True(r.Ok);
-            var loc = new Uri(r.Value);
-            var q = System.Web.HttpUtility.ParseQueryString(loc.Query);
-            Assert.Equal("https://julos.example.com/connect", loc.GetLeftPart(UriPartial.Path)); Assert.Equal("tools", q["want"]); Assert.Equal("S256", q["code_challenge_method"]); Assert.Equal("https://ai.example/mcp/source/return", q["return"]);
-            julos.ExpectedCode = "code-" + Guid.NewGuid().ToString("N"); julos.ExpectedReturn = q["return"]; julos.Challenge = q["code_challenge"];
-            return (q["state"]!, loc);
-        }
-        Task<Base.Core.Result<string?>> Back(string? state, string? iss = "https://julos.example.com", string? code = null, string? error = null) =>
-            env.Run(env.Svc<CompleteJulosLink>(), new JulosLinkReturn(state, iss, code ?? julos.ExpectedCode, error));
-
-        var (state, _) = await Begin();
-        Assert.NotNull((await Back("made-up-state-0123456789012345")).Value);                             // a wrong state
-        Assert.NotNull((await Back(state, iss: "https://evil.example")).Value);                           // a wrong iss: nothing is exchanged ...
-        Assert.DoesNotContain(julos.Calls, c => c.Path == "/api/connect/token");
-        Assert.NotNull((await Back(state)).Value);                                                        // ... and the step was used up by the wrong try? no: the first wrong state did not take it, the wrong iss did
-        var (state2, _) = await Begin();
-        Assert.Null((await Back(state2)).Value);                                                          // the right way
-        Assert.Contains(julos.Calls, c => c.Path == "/api/connect/token");
-        var source = await env.Svc<McpSourceStore>().GetAsync();
-        Assert.Equal("https://julos.example.com", source!.Base);
-        Assert.Equal(JulosKey, await env.Svc<McpSourceStore>().KeyAsync());
-        var dump = await env.DumpAsync();
-        Assert.DoesNotContain(JulosKey, dump); Assert.DoesNotContain(JulosKey, string.Join('\n', env.Log)); Assert.Contains("mcp.source.link", dump);
-        Assert.NotNull((await Back(state2)).Value);                                                       // the same state a second time: nothing
-
-        // the step belongs to the session: another person's session cannot finish it
-        var (state3, _) = await Begin();
-        var (_, otherToken) = await env.Kit.AddPersonAsync("other", Base.Accounts.Roles.Admin);
-        await using var scope = env.Kit.App.Services.CreateAsyncScope();
-        var rs = scope.ServiceProvider.GetRequiredService<RequestScope>(); rs.Enter(); await rs.ResolveCallerAsync(otherToken, TestContext.Current.CancellationToken);
-        var stolen = await rs.Run(env.Svc<CompleteJulosLink>(), new JulosLinkReturn(state3, "https://julos.example.com", julos.ExpectedCode, null), TestContext.Current.CancellationToken);
-        Assert.NotNull(stolen.Value);
-        // cancelling at JulOS gives a plain message and keeps what was
-        var (state4, _) = await Begin();
-        Assert.Contains("cancelled", (await Back(state4, code: null, error: "access_denied")).Value);
-    }
-
-    [Fact]
-    public async Task Disconnecting_JulOS_asks_it_to_take_its_key_back_and_forgets_the_key()
-    {
-        var (env, julos, _, _) = await SetupAsync(); await using var _e = env;
-        Assert.True((await env.Run(env.Svc<ForgetJulos>(), default)).Value);
-        Assert.Contains(julos.Calls, c => c.Method == "DELETE" && c.Path == "/api/connect/me" && c.Auth == "Bearer " + JulosKey);
-        Assert.Null(await env.Svc<McpSourceStore>().GetAsync());
-        Assert.Null(await env.Svc<McpSourceStore>().KeyAsync());
+        var consent = await env.Kit.Client.SendAsync(env.Kit.Get("/connect?app=Centre&return=https%3A%2F%2Fcentre.example%2Fback&want=apps.manage&state=0123456789012345678901234567890123456789012&code_challenge=0123456789012345678901234567890123456789012&code_challenge_method=S256", env.Admin), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, consent.StatusCode);
+        Assert.Contains("App-Einträge hier anlegen", await consent.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(HttpStatusCode.NotFound, (await env.Kit.Client.SendAsync(env.Kit.Get("/settings/ai", env.Admin), TestContext.Current.CancellationToken)).StatusCode);   // BasePageSet.Ai is left out
     }
 
     [Fact]

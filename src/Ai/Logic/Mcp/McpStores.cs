@@ -10,7 +10,6 @@ public sealed record McpClient(Guid Id, string Name, string KeyHint, bool Active
 }
 
 public sealed record McpCall(DateTimeOffset At, string Client, string Tool, string Result);
-public sealed record McpSource(string Base, string? Inner, bool Private, bool Dev, DateTimeOffset LinkedAt);
 
 /// <summary>The MCP clients at run time: find one by its key (every hash compared, the same time for a hit and a miss) and note its use. The services of the pages write their own rows in their own transactions.</summary>
 public sealed class McpClientStore(DataSources data, TimeProvider time)
@@ -46,24 +45,16 @@ public sealed class McpAuditStore(DataSources data)
     }
 }
 
-/// <summary>The sources of tools (table mcp_sources). The key of JulOS is encrypted with the key store of the base and bound to the source; it leaves this class only to the call at JulOS.</summary>
-public sealed class McpSourceStore(DataSources data, SecretBox box)
+/// <summary>
+/// The source JulOS: what the base's asking half of connect made (table <c>app_connections</c>, read with the base's own statement): the connection of kind app that holds the right <c>tools</c>. Its key is sealed by the base and
+/// opened only by <see cref="AppConnections"/>; it leaves this class only to the call at JulOS. None while nothing is connected.
+/// </summary>
+public sealed class McpSourceStore(DataSources data, AppConnections connections)
 {
-    private static readonly Guid Bind = new("a5a5a5a5-5a5a-4a5a-8a5a-a5a5a5a5a5a5");
+    public async Task<ConnectionRow?> RowAsync(CancellationToken ct = default) =>
+        (await data.Read.QueryAsync(AppConnectionStore.ListSql, AppConnectionStore.Read, ct)).FirstOrDefault(r => r.Kind == ConnectionKind.App && r.Scopes.Contains(McpRules.JulosScope));
 
-    public static McpSource Read(NpgsqlDataReader r) => new(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetBoolean(2), r.GetBoolean(3), r.GetFieldValue<DateTimeOffset>(4));
-    public const string Sql = "select base, inner_url, private, dev, linked_at from mcp_sources where id = 'julos'";
-
-    public async Task<McpSource?> GetAsync(CancellationToken ct = default) => (await data.Read.QueryAsync(Sql, Read, ct)).FirstOrDefault();
-
-    public async Task<string?> KeyAsync(CancellationToken ct = default) =>
-        await data.Read.ScalarAsync<byte[]>("select sealed_key from mcp_sources where id = 'julos'", ct) is { } sealedKey ? box.Decrypt(sealedKey, Bind) : null;
-
-    public async Task SaveAsync(string baseUrl, string? inner, bool priv, bool dev, string key, CancellationToken ct = default) =>
-        await data.Write.ExecAsync("""
-            insert into mcp_sources (id, base, inner_url, private, dev, sealed_key, linked_at) values ('julos', $1, $2, $3, $4, $5, now())
-            on conflict (id) do update set base = excluded.base, inner_url = excluded.inner_url, private = excluded.private, dev = excluded.dev, sealed_key = excluded.sealed_key, linked_at = excluded.linked_at
-            """, ct, baseUrl, inner, priv, dev, box.Encrypt(key, Bind));
-
-    public async Task ForgetAsync(CancellationToken ct = default) => await data.Write.ExecAsync("delete from mcp_sources where id = 'julos'", ct);
+    /// <summary>Where to call (the address JulOS names itself) and the key; null when JulOS is not connected.</summary>
+    public async Task<AppConnection?> GetAsync(CancellationToken ct = default) =>
+        await RowAsync(ct) is { } row ? await connections.GetAsync(row.Origin, ct) : null;
 }

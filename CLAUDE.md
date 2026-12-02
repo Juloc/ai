@@ -1,6 +1,6 @@
 # AI: working rules
 
-Built on the shared base of the app family. base version: **1.0.3** (the copy in `base/`).
+Built on the shared base of the app family. base version: **1.1.0** (the copy in `base/`).
 
 0. **The owner's ground rules apply on top** (the agent rules: English, the three-part summary, approvals, nothing private, look versions up live, lessons). On the owner's machine they load by themselves from `~/.claude/CLAUDE.md`.
 1. **The rulebook is [base/RULES.md](base/RULES.md).** Every rule there applies here; cite the numbers (`AUTH-03`) in comments and reviews. A SHOULD rule that this app does not follow is written down with its reason in `docs/DECISIONS.md`. How a page, a service and a component are written: [base/GUIDE.md](base/GUIDE.md).
@@ -26,11 +26,9 @@ Built on the shared base of the app family. base version: **1.0.3** (the copy in
 | `src/Ai/Data/` | Records: parameters, inputs, rows. An input checks itself. |
 | `src/Ai/Logic/` | Writes and rules of more than one statement; a method takes a transaction (made when the app needs it). |
 | `src/Ai/Integrations/` | Outside systems: the providers (OpenAI, Anthropic, OpenRouter, the Codex bridge and its socket runner, the fake one for tests). |
-| `src/Ai/Gateway/` | The three ways of the contract for apps under `/api/ai/v1` (docs/GATEWAY.md). |
 | `src/Ai/Workers/` | Background work: the self-test of the Codex container. |
-| `src/Ai/Service/` | One class per operation (area, operation, permission). |
+| `src/Ai/Service/` | One class per operation (area, operation, permission), one folder per topic; the routes of the doors that are no pages sit with them (`Service/Gateway/` for `/api/ai/v1` (docs/GATEWAY.md), `Service/Apps/` for `/api/system/apps`, `Service/Mcp/` for `/api/mcp/v1`). |
 | `src/Ai/Pages/` | One class per page (`OverviewPage.cs`, with `OverviewPage.css` or `.js` beside it when it needs them). |
-| `src/Ai/Components/` | The app's own parts: stopgaps until the base has them (CODE-07), each with its `.css` and `.js` beside it. |
 | `src/Ai/Texts/` | `de.txt` and `en.txt`: every text a person reads. |
 | `src/Ai/Migrations/` | The app's numbered SQL scripts (`NNN_name.sql`). |
 | `src/Ai/Assets/` | `app.css`: the accent and what is special to this app. |

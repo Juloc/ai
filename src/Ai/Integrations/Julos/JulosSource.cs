@@ -4,15 +4,13 @@ using Ai.Integrations;
 
 namespace Ai;
 
-// STOPGAP until base 1.1's asking half (CODE-07, C-14) for the connection itself (Service/McpSourceServices.cs); this file is the TOOL side and stays.
-
 /// <summary>What JulOS answered to a tools call: the JSON-RPC <c>result</c> or <c>error</c> object as it came, passed through UNCHANGED (JulOS decides levels, shares and limits and writes its own history), or a failure to reach it.</summary>
 public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string Code, bool Reached);
 
 /// <summary>
-/// The source JulOS: <c>POST {julos}/api/tools/v1</c> with the key it gave (<c>Authorization: Bearer</c>), the header <c>X-Tool-Client: &lt;id of the client here&gt;</c> and <c>X-Tool-Client-Name</c>, and a JSON-RPC body
+/// The source JulOS: <c>POST {julos}/api/tools/v1</c> with the key the connect made (kept sealed by the base) (<c>Authorization: Bearer</c>), the header <c>X-Tool-Client: &lt;id of the client here&gt;</c> and <c>X-Tool-Client-Name</c>, and a JSON-RPC body
 /// (<c>tools/list</c>, <c>tools/call</c>). JulOS keeps every rule it has: this app never caches a permission and never decides one, it only routes and prefixes names (julos.host_status). The key never leaves this class
-/// except in the Authorization header to the address entered by the owner; it is never logged.
+/// except in the Authorization header to the address JulOS named itself when it was connected; it is never logged.
 /// </summary>
 public sealed class JulosSource(McpSourceStore store, ToolHttp http)
 {
@@ -21,10 +19,10 @@ public sealed class JulosSource(McpSourceStore store, ToolHttp http)
     private async Task<SourceReply> SendAsync(McpClient client, string body, CancellationToken ct)
     {
         var source = await store.GetAsync(ct);
-        var key = source is null ? null : await store.KeyAsync(ct);
-        if (source is null || key is null) return new SourceReply(null, null, "source_unavailable", false);
-        var url = (source.Inner ?? source.Base) + "/api/tools/v1";
-        using var client_ = http.Create(new OutboundPolicy(source.Private, source.Dev), source.Inner is not null && source.Inner.StartsWith("http://", StringComparison.OrdinalIgnoreCase));
+        if (source is null) return new SourceReply(null, null, "source_unavailable", false);
+        var key = source.Key;
+        var url = source.Base.TrimEnd('/') + "/api/tools/v1";
+        using var client_ = http.Create();
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
         request.Headers.TryAddWithoutValidation("X-Tool-Client", client.Id.ToString());

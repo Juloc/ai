@@ -23,11 +23,8 @@ public static class AiServices
         services.AddSingleton<McpAuditStore>();
         services.AddSingleton<McpSourceStore>();
         services.AddSingleton<ToolHttp>();
-        services.AddSingleton<McpLinkFlows>();
         services.AddSingleton<JulosSource>();
         services.AddSingleton(sp => new Ai.Gateway.McpAuthLimiter(sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<AppLinkStore>();
-        services.AddSingleton(sp => new Ai.Gateway.LinkAuthLimiter(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<GatewayAccess>();
         services.AddSingleton<AiUsageStore>();
         services.AddSingleton<AiAppStore>();

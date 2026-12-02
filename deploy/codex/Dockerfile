@@ -1,6 +1,6 @@
 # Codex im eigenen Container (docs/CODEX-SIDECAR.md): das Codex-Programm und das Tor (tools/codex-gate), sonst nichts. Ein eigener Benutzer, ein eigenes Volume
 # fuer die Anmeldung, kein Zugriff auf die Daten der App. Gebaut mit dem Kontext des Repositories: docker build -f deploy/codex/Dockerfile .
-# Version und Pruefsummen sind die in src/Ai/Integrations/CodexRelease.cs; ein Test (CodexSidecarTests) vergleicht beide Stellen.
+# Version und Pruefsummen sind die in src/Ai/Integrations/Codex/CodexRelease.cs; ein Test (CodexSidecarTests) vergleicht beide Stellen.
 FROM debian:13-slim
 
 ARG CODEX_VERSION=0.171.0

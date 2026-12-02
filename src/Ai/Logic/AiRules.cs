@@ -26,9 +26,10 @@ public static class AiRules
     public static readonly string[] Efforts = ["minimal", "low", "medium", "high", "xhigh"];
 
     /// <summary>Die Rechte eines Schluessels: ai (die KI-API), notify und bindings (beide noch ohne Weg: sie lassen sich speichern, tun aber nichts).</summary>
-    public static readonly string[] Scopes = ["ai", "notify", "bindings", ManageScope];
+    public static readonly string[] Scopes = ["ai", "notify", "bindings"];
 
     /// <summary>The scope of the key that lets JulOS (the owner's centre) make, change and remove app entries through /api/system/apps. Such a key has this scope ONLY and can reach nothing else.</summary>
+    /// <summary>The right of connect that lets the centre manage app entries (not a right of an app entry).</summary>
     public const string ManageScope = "apps.manage";
     public const string PersonHeader = "X-AI-Person";
 

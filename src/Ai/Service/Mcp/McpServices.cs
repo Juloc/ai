@@ -6,11 +6,11 @@ using Npgsql;
 
 namespace Ai;
 
-public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClient> Clients, McpSource? Source, IReadOnlyList<McpCall> Calls);
+public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClient> Clients, ConnectionRow? Source, IReadOnlyList<McpCall> Calls);
 public sealed record NewMcpClient(string Name, DateTimeOffset? ExpiresAt);
 public sealed record CreatedMcpClient(Guid Id, string Key);
 
-/// <summary>The switch, the clients, the source JulOS and the newest calls of the history: ONE batch (one trip). Permission <c>ai.read</c>. No key is read.</summary>
+/// <summary>The switch, the clients, the source JulOS (the base's connection with the right tools) and the newest calls of the history: ONE batch (one trip). Permission <c>ai.read</c>. No key is read.</summary>
 public sealed class ReadMcp : Service<None, McpOverview>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -20,10 +20,10 @@ public sealed class ReadMcp : Service<None, McpOverview>
         var batch = c.Sql.Batch();
         var enabled = batch.Add("select enabled from mcp_settings where id", r => r.GetBoolean(0));
         var clients = batch.Add($"select {McpClientStore.Columns} from mcp_clients order by lower(name) limit 200", r => McpClientStore.Read(r));
-        var source = batch.Add(McpSourceStore.Sql, McpSourceStore.Read);
+        var source = batch.Add(AppConnectionStore.ListSql, AppConnectionStore.Read);
         var calls = batch.Add("select at, client_name, tool, result from mcp_calls order by id desc limit 50", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)));
         await batch.RunAsync(c.Ct);
-        return new McpOverview(enabled.Items[0], clients.Items, source.Items.FirstOrDefault(), calls.Items);
+        return new McpOverview(enabled.Items[0], clients.Items, source.Items.FirstOrDefault(r => r.Kind == ConnectionKind.App && r.Scopes.Contains(McpRules.JulosScope)), calls.Items);
     }
 }
 

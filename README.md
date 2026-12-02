@@ -10,6 +10,7 @@ AI is the one place where the AI of your family of apps is set up: the provider 
 - **See what was used.** Usage per app and per person, without names leaving the apps.
 - **Sign in once.** People sign in through the central sign-in of the family; the own form stays for the day it is away.
 
+- **One door for your AI agents.** Claude Code and other agents get a key of their own and reach the tools of JulOS (hosts, terminals) through this door; JulOS keeps every rule it has.
 - **Fallback and reserve.** An app can fall back to another model when a provider is at its limit; a share of your ChatGPT plan stays yours.
 - **PDFs and pictures** for the apps you allow, where the provider takes them.
 

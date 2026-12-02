@@ -1,13 +1,15 @@
 using System.Text.Json;
+using Base.Accounts;
 using Base.Core;
 using Base.Service;
+using Base.Web;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Ai.Gateway;
 
 /// <summary>
-/// /api/system/apps: the owner's centre makes, changes and removes app entries. Access is the same as the gateway's (a bearer key, the lock after wrong keys, the rate), but the key must have the scope apps.manage and
-/// it reaches nothing else: a key with <c>ai</c> only gets 403 scope_missing here, and an apps.manage key gets 403 scope_missing at /api/ai/v1. Same error shape as the gateway. Bodies up to 16 KiB.
+/// /api/system/apps: the owner's centre makes, changes and removes app entries. The key is one of connect (the base's granting half, <see cref="ConnectedApps"/>: wrong keys are counted and locked per address, a revoked key stops
+/// at once) with the right apps.manage; a key of an app entry (right <c>ai</c>) is no key here, and a key of connect is no key at /api/ai/v1. Same error shape as the gateway. 60 calls a minute per connected app. Bodies up to 16 KiB.
 /// </summary>
 public static class SystemRoutes
 {
@@ -42,14 +44,14 @@ public static class SystemRoutes
         }, body: false));
     }
 
-    private static async Task Handle(HttpContext ctx, Func<AiApp, RequestScope, AppInput?, Task> way, bool body)
+    private static async Task Handle(HttpContext ctx, Func<string, RequestScope, AppInput?, Task> way, bool body)
     {
         Base.Service.SecurityHeaders.Apply(ctx);
         ctx.Response.Headers.CacheControl = "no-store";
-        var access = ctx.RequestServices.GetRequiredService<GatewayAccess>();
-        var (by, fail) = await access.AuthenticateAsync(ctx, AiRules.ManageScope);
-        if (fail is not null || by is null) { await GatewayAccess.WriteFail(ctx, fail!); return; }
-        if (access.RateLimited(by) is { } limited) { await GatewayAccess.WriteFail(ctx, limited); return; }
+        var apps = ctx.RequestServices.GetRequiredService<ConnectedApps>();
+        if (!await apps.PassAsync(ctx, AiRules.ManageScope)) { await GatewayAccess.WriteFail(ctx, await Refusal(ctx, apps)); return; }
+        var by = ConnectedApps.Current(ctx)!;
+        if (!ctx.RequestServices.GetRequiredService<RateLimit>().Allow("system-apps", by.Id.ToString(), 60, out _)) { await GatewayAccess.WriteFail(ctx, new AiFail(429, "rate_limited", "Zu viele Anfragen.", RetryAfter: 60)); return; }
         AppInput? input = null;
         if (body)
         {
@@ -67,7 +69,19 @@ public static class SystemRoutes
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
         scope.Enter();
         scope.MarkDoorPassed();
-        await way(by, scope, input);
+        await way(by.Name, scope, input);
+    }
+
+    /// <summary>Why the check refused, in the gateway's words: no key, a key that holds nothing, a key without the right, or a locked address.</summary>
+    private static async Task<AiFail> Refusal(HttpContext ctx, ConnectedApps apps)
+    {
+        var bearer = ConnectedApps.BearerOf(ctx.Request);
+        if (bearer is null) return new AiFail(401, "missing_key", "Es fehlt ein Schlüssel.");
+        if (await apps.FindAsync(bearer, ctx.RequestAborted) is not null) return new AiFail(403, "scope_missing", "Dieser Schlüssel hat dieses Recht nicht.");
+        var limiter = ctx.RequestServices.GetRequiredService<LoginLimiter>();
+        return limiter.Wait(ConnectedApps.LimitKey(ctx, "door:" + AiRules.ManageScope)) > TimeSpan.Zero
+            ? new AiFail(429, "rate_limited", "Zu viele Versuche, bitte später wieder versuchen.", RetryAfter: 60)
+            : new AiFail(401, "invalid_key", "Der Schlüssel gilt nicht.");
     }
 
     private static Task WriteView(HttpContext ctx, AiApp a, string? key)
