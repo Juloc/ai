@@ -34,6 +34,7 @@ public static class AiHost
             new("/providers", "nav.providers", "spark", "ai.read"),
             new("/apps", "nav.apps", "grid", "ai.read"),
             new("/usage", "nav.usage", "chart", "ai.read"),
+            new("/mcp", "nav.mcp", "key", "ai.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
         // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
@@ -57,6 +58,7 @@ public static class AiHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
+        app.MapMcp();           // /api/mcp/v1: the door for the owner's AI agents (A5)
         app.MapConnect();       // /api/connect/token and /api/connect/me (STOPGAP until base 1.1, CODE-07)
         app.MapSystemApps();    // /api/system/apps: the centre makes app entries (scope apps.manage)
         app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)

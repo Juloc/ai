@@ -18,6 +18,14 @@ public static class AiServices
         services.AddSingleton<ICodexRunner>(sp => new CodexSocketRunner(configuration[CodexSocketSetting] is { Length: > 0 } s ? s : "/run/codex/codex.sock", sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModelCatalog>();
+        services.AddSingleton<McpClientStore>();
+        services.AddSingleton<McpSettingsStore>();
+        services.AddSingleton<McpAuditStore>();
+        services.AddSingleton<McpSourceStore>();
+        services.AddSingleton<ToolHttp>();
+        services.AddSingleton<McpLinkFlows>();
+        services.AddSingleton<JulosSource>();
+        services.AddSingleton(sp => new Ai.Gateway.McpAuthLimiter(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<AppLinkStore>();
         services.AddSingleton(sp => new Ai.Gateway.LinkAuthLimiter(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<GatewayAccess>();
