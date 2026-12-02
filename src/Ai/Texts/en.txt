@@ -181,3 +181,6 @@ mcp.source_intro = The tools of JulOS (hosts, terminals) reach your clients thro
 mcp.source_none = JulOS is not connected. Open "Connect to another app", choose "Another app", type the address of JulOS and the right "tools", then allow it at JulOS.
 mcp.source_linked = Connected to {base}. To connect again or to disconnect, use "Connect to another app".
 mcp.connect_link = Connect to another app
+
+aitool.read_models.title = List the models
+aitool.read_models.text = Asks every provider that is on for its models, so a model name can be found. It changes nothing here.

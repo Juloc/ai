@@ -12,7 +12,7 @@ using static Ai.Tests.AiGatewayTests;
 namespace Ai.Tests;
 
 /// <summary>
-/// The MCP door (A5): the clients and their keys, /api/mcp/v1 (initialize, tools/list, tools/call, the switch, the lock, the rate, the history) and the source JulOS ("Connect with JulOS", this app asks), with a fake tool door of JulOS in memory.
+/// The MCP door (A5): the clients and their keys, /api/agents/v1 (initialize, tools/list, tools/call, the switch, the lock, the rate, the history) and the source JulOS ("Connect with JulOS", this app asks), with a fake tool door of JulOS in memory.
 /// </summary>
 public sealed class McpTests
 {
@@ -62,7 +62,7 @@ public sealed class McpTests
 
     private static Task<HttpResponseMessage> Rpc(Env env, string? key, string json)
     {
-        var req = new HttpRequestMessage(HttpMethod.Post, "/api/mcp/v1") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/agents/v1") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         return env.Http.SendAsync(req, TestContext.Current.CancellationToken);
     }
@@ -254,11 +254,23 @@ public sealed class McpTests
     }
 
     [Fact]
+    public async Task The_old_address_belongs_to_the_base_and_a_key_of_a_client_opens_nothing_there()
+    {
+        var (env, julos, _, key) = await SetupAsync(); await using var _e = env;
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/mcp/v1") { Content = new StringContent(List, Encoding.UTF8, "application/json") };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        var old = await env.Http.SendAsync(req, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);     // the base's token door: an ai_mcp_ key is no access token
+        Assert.DoesNotContain("julos.", await old.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(julos.Calls);
+    }
+
+    [Fact]
     public async Task The_door_is_on_the_list_of_addresses_the_app_maps()
     {
         var (env, _, _, _) = await SetupAsync(); await using var _e = env;
         var mapped = env.Kit.App.Services.GetRequiredService<IEnumerable<Microsoft.AspNetCore.Routing.EndpointDataSource>>().SelectMany(s => s.Endpoints)
-            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Where(e => e.RoutePattern.RawText!.StartsWith("/api/mcp", StringComparison.OrdinalIgnoreCase))
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Where(e => e.RoutePattern.RawText!.StartsWith("/api/agents", StringComparison.OrdinalIgnoreCase))
             .SelectMany(e => e.Metadata.OfType<Microsoft.AspNetCore.Routing.HttpMethodMetadata>().SelectMany(m => m.HttpMethods).Select(m => (m, e.RoutePattern.RawText!))).Order().ToArray();
         Assert.Equal(Ai.Gateway.McpRoutes.Declared.Order().ToArray(), mapped);
     }

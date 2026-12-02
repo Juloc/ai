@@ -20,7 +20,7 @@ public sealed class McpAuthLimiter(TimeProvider time)
 /// </summary>
 public static class McpRoutes
 {
-    public const string Path = "/api/mcp/v1";
+    public const string Path = "/api/agents/v1";
     public static readonly (string Method, string Path)[] Declared = [("POST", Path)];
     private static readonly string[] Versions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);

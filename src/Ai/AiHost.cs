@@ -62,7 +62,7 @@ public static class AiHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
-        app.MapMcp();           // /api/mcp/v1: the door for the owner's AI agents (A5)
+        app.MapMcp();           // /api/agents/v1: the door for the owner's AI agents (A5)
         app.MapSystemApps();    // /api/system/apps: the centre makes app entries (a key of connect with the right apps.manage)
         app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)
         // after a committed change of the settings or a provider: stop or wake what runs (AiApply)

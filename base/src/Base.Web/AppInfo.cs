@@ -109,6 +109,11 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// The key an app gets is checked by the app's own doors with <see cref="ConnectedApps"/> (SEC-07).
     /// </summary>
     public ConnectOptions? Connect { get; init; }
+
+    /// <summary>
+    /// The limits of the tool door <c>POST /api/mcp/v1</c> that every app has (TOOL-02, TOOL-05): the requests of a token a minute, the size of an answer and of a request, the tools of a page of the list. The defaults suit an app; a value out of range stops the start.
+    /// </summary>
+    public ToolDoorOptions Tools { get; init; } = new();
 }
 
 /// <summary>

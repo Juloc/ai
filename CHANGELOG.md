@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Moved to base 1.3.0 (a copy of the base's `dev`, until 1.3.0 is released).** **The door for your AI agents moved from `/api/mcp/v1` to `/api/agents/v1`:** base 1.3 serves its own tool door at `/api/mcp/v1` in every app, so the old address now answers as the base's door (401 `invalid_token` for an `ai_mcp_` key) and can not say "moved". Point your clients (Claude Code and others) at the new address. The three tools of this app have their texts for a model in `Texts/tools.en.txt`, and `ReadModels` (an execute) has its title and text for the page "AI tools".
 - Moved to base 1.2.0. Every service of the areas User and Admin now says `[Tool]` or `[NoTool("reason")]` (TOOL-01): only the overview, the usage and the model list are tools; everything with keys, apps, providers, the MCP door or a step-up is not. Blocks, deletes and the Codex sign-out say `Danger.Dangerous` (SVC-02).
 - "AI on" and "Turn on" run after the password confirmation with one press (the base's resume of a post after a proof).
 
