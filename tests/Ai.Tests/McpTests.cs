@@ -45,7 +45,17 @@ public sealed class McpTests
     private static async Task Link(Env env, string origin = "https://julos.example", params string[] scopes)
     {
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
-        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope, McpRules.StatementsScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        if (scopes.Length == 0) await SetHub(env, origin);          // JulOS is the hub's address, nothing else
+    }
+
+    /// <summary>The hub this app is switched on with: the address JulOS is recognised by.</summary>
+    internal static async Task SetHub(Env env, string origin)
+    {
+        var hub = env.Svc<Base.Web.HubSettingsStore>();
+        await hub.SaveAsync(origin, "ai", "throwaway-secret-0123456789abcdef", true, TestContext.Current.CancellationToken);
+        await hub.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(origin, hub.ActiveOrigin);
     }
 
     private static async Task<(Env Env, FakeJulos Julos, Guid ClientId, string Key)> SetupAsync(bool enable = true, bool linked = true, string name = "Claude Code")

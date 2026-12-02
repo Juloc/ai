@@ -38,7 +38,7 @@ public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore sett
 [Tool(Main = true)]
 public sealed class ReadModels(ModelCatalog catalog) : Service<None, ModelList>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.read");
+    public override ServiceInfo Info => new(Op.Read, "ai.read");
 
     protected override async ValueTask<Result<ModelList>> Run(Call<None> c) => await catalog.ListAsync(null, c.Ct);
 }

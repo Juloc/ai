@@ -13,8 +13,6 @@ public static partial class McpRules
     /// <summary>The right of the connect that lets this app call the tools of JulOS.</summary>
     public const string JulosScope = "tools";
     public const string JulosPrefix = "julos.";
-    /// <summary>The right JulOS gives the AI app's key for its statement doors (docs/MCP.md). Only JulOS grants it.</summary>
-    public const string StatementsScope = "statements";
     /// <summary>The tool of this door itself, for an agent that cannot hold a call open until the person answers (docs/MCP.md).</summary>
     public const string ApprovalWaitTool = "ai.approval_wait";
     public const int MaxToolName = 64, MaxSlug = 20, MaxWaitMinutes = 10;

@@ -181,6 +181,3 @@ mcp.source_intro = Die Werkzeuge von JulOS (Rechner, Terminals) erreichen Ihre C
 mcp.source_none = JulOS ist nicht verbunden. Öffnen Sie „Mit anderer App verbinden“, wählen Sie „Andere App“, tippen Sie die Adresse von JulOS und das Recht „tools“, und erlauben Sie es bei JulOS.
 mcp.source_linked = Verbunden mit {base}. Zum erneuten Verbinden oder Trennen dient „Mit anderer App verbinden“.
 mcp.connect_link = Mit anderer App verbinden
-
-aitool.read_models.title = Modelle auflisten
-aitool.read_models.text = Fragt jeden eingeschalteten Anbieter nach seinen Modellen, damit ein Modellname gefunden werden kann. Hier wird nichts geändert.
