@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## 0.1.0 (proposed, not released; the date is set at the release)
+## 0.1.0 (2026-12-02)
 
 The first release of the AI gateway of the family. Built on base 1.1.2.
 
