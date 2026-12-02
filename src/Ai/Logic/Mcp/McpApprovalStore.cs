@@ -16,10 +16,12 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     private static McpApproval Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetFieldValue<DateTimeOffset>(8));
 
     /// <summary>
-    /// A new row, or, for a request JulOS already knows (the same values asked again), only a beat of the heart while the row is still waiting: a row that is "gone", "taking" or "cancel" is NEVER set back to waiting (one runner has it, or it is being ended).
+    /// A new row, or, for a request JulOS already knows (the same values asked again: JulOS gives the same id and clears its <c>gone</c>), the row of this app mirrors JulOS: a "gone" row is set back to waiting (told_gone false) because a call waits for it
+    /// again, a waiting row only beats its heart. A row that is "taking" or "cancel" is NEVER touched (one runner has it, or it is being ended).
     /// </summary>
     public async Task AddAsync(Guid id, McpClient client, Guid userId, string appOrigin, string tool, CancellationToken ct) =>
-        await data.Write.ExecAsync("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool, heartbeat_at, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7, $7) on conflict (id) do update set heartbeat_at = $7, updated_at = $7 where mcp_approvals.state = 'waiting'",
+        await data.Write.ExecAsync("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool, heartbeat_at, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7, $7) " +
+            "on conflict (id) do update set state = 'waiting', told_gone = false, heartbeat_at = $7, updated_at = $7 where mcp_approvals.state in ('waiting', 'gone')",
             ct, id, client.Id, client.Name, userId, appOrigin, tool, time.GetUtcNow());
 
     public async Task<McpApproval?> GetAsync(Guid id, CancellationToken ct) =>

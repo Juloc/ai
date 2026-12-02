@@ -94,7 +94,7 @@ public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, None>
     }
 }
 
-/// <summary>Unblocks a client: a loosening, so a dangerous step (AUTH-15), and only for the client's own person. Permission <c>ai.write</c>.</summary>
+/// <summary>Unblocks a client: a loosening, so a dangerous step (AUTH-15), and only for the client's own person (an administrator for a client with none). Permission <c>ai.write</c>.</summary>
 [NoTool("it loosens the MCP door (step-up)")]
 public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 {
@@ -102,7 +102,7 @@ public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
-        var names = await c.Tx.QueryAsync("update mcp_clients set active = true where id = $1 and user_id = $2 returning name", r => r.GetString(0), c.Ct, c.In, c.UserId);          // only the client's own person: an administrator may block and delete, not loosen
+        var names = await c.Tx.QueryAsync("update mcp_clients set active = true where id = $1 and (user_id = $2 or (user_id is null and $3)) returning name", r => r.GetString(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);          // the client's own person, or an administrator for a client that has none (an administrator may otherwise only block and delete)
         if (names.Count != 1) return Error.NotFound();
         await audit.AddAsync(c.Caller.Name, "mcp.client.unblock", c.Client.Address, names[0], c.Ct);
         return new None();
@@ -120,7 +120,7 @@ public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
     protected override async ValueTask<Result<NewMcpKey>> Run(Call<Guid> c)
     {
         var key = McpRules.NewKey();
-        var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 and user_id = $4 returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key), c.UserId);          // only the client's own person
+        var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 and (user_id = $4 or (user_id is null and $5)) returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key), c.UserId, c.Caller.Role == Permissions.AdminRole);          // the own person, or an administrator for a client that has none
         if (names.Count != 1) return Error.NotFound();
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // the call that waits was made with the old key
         await audit.AddAsync(c.Caller.Name, "mcp.client.rekey", c.Client.Address, names[0], c.Ct);
@@ -172,3 +172,26 @@ public sealed class EnableMcp(AuditStore audit) : Service<None, None>
         return new None();
     }
 }
+
+public sealed record McpClientPerson(Guid ClientId, Guid UserId);
+
+/// <summary>
+/// Sets the person of a client that has none (a client made before the statements, docs/MCP.md): administrators only (a permission no role names), a fresh proof (the step-up), only while the client has no person (it is never moved to another person), and
+/// only to a person who is active and linked to the hub (otherwise JulOS could sign nothing for them). Nothing is guessed anywhere else. The history names the client and the person, never a key.
+/// </summary>
+[NoTool("it hands a client of the MCP door to a person (step-up, administrators only)")]
+public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPerson, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.admin") { StepUp = "ai.mcp" };
+
+    protected override async ValueTask<Result<None>> Run(Call<McpClientPerson> c)
+    {
+        var people = await c.Tx.QueryAsync("select name from users where id = $1 and state = 'active' and hub_sub is not null", r => r.GetString(0), c.Ct, c.In.UserId);
+        if (people.Count != 1) return Error.NotFound();          // the person must be active and linked to the hub
+        var names = await c.Tx.QueryAsync("update mcp_clients set user_id = $2 where id = $1 and user_id is null returning name", r => r.GetString(0), c.Ct, c.In.ClientId, c.In.UserId);
+        if (names.Count != 1) return Error.NotFound();          // not there, or it has a person already
+        await audit.AddAsync(c.Caller.Name, "mcp.client.person", c.Client.Address, names[0] + " -> " + people[0], c.Ct);
+        return new None();
+    }
+}
+

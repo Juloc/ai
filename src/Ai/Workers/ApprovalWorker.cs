@@ -68,7 +68,10 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         switch (state.Value!.State)
         {
             case "waiting": return;
-            case "approved": await RunAsync(row, who, ct); return;
+            case "approved":
+                if (!state.Value.Gone) return;          // JulOS says a call asked again and waits for it: that call runs it, not the worker
+                await RunAsync(row, who, ct);
+                return;
             default: await store.RemoveAsync(row.Id, ct); return;          // denied, expired, cancelled, used, failed: nothing more to do
         }
     }
@@ -85,7 +88,13 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             return;
         }
         var values = await julos.ValuesAsync(who, row.Id, none);
-        if (!values.Ok || values.Value!.Tool != row.Tool) { await store.RemoveAsync(row.Id, none); return; }
+        if (!values.Ok || values.Value!.Tool != row.Tool)
+        {
+            // never forgotten silently: JulOS is told why nothing ran (the request is then not left approved for nobody)
+            await julos.EndAsync(who, row.Id, values.Ok ? "tool_mismatch" : values.Code == "values_not_available" ? "values_not_available" : "values_unavailable", none);
+            await store.RemoveAsync(row.Id, none);
+            return;
+        }
         var shown = (await apps.AppsAsync(none)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
         SourceReply reply;
         try

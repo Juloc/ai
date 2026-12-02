@@ -110,7 +110,11 @@ public sealed class StatementTests
             }
             if (path == "/proposals")
             {
-                var p = new Proposal { Tool = Text("tool")!, Args = Raw("arguments"), Danger = Text("danger")!, Preview = Text("preview") ?? "" };
+                // like JulOS (ExistingAsync): the same values of the same client asked again while the request is waiting or approved give the SAME request and clear its "gone"
+                var tool = Text("tool")!; var arguments = Raw("arguments");
+                var have = Proposals.Values.FirstOrDefault(x => x.Tool == tool && x.Args == arguments && (x.State == "waiting" || x.State == "approved"));
+                if (have is not null) { have.Gone = false; return Json(HttpStatusCode.OK, $$"""{"proposal":"{{have.Id}}","state":"{{have.State}}","notified":"none"}"""); }
+                var p = new Proposal { Tool = tool, Args = arguments, Danger = Text("danger")!, Preview = Text("preview") ?? "" };
                 Proposals[p.Id] = p;
                 return Json(HttpStatusCode.Created, $$"""{"proposal":"{{p.Id}}","state":"waiting","notified":"none"}""");
             }
@@ -603,23 +607,187 @@ public sealed class StatementTests
     }
 
     [Fact]
-    public async Task A_row_someone_else_has_is_never_run_by_the_call_and_never_reset_to_waiting()
+    public async Task A_row_someone_else_has_is_never_run_by_the_call_and_a_taking_or_cancel_row_is_never_reset_to_waiting()
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var store = env.Svc<McpApprovalStore>();
         var (call, p) = await WaitingWriteAsync(s.S);
-        await env.Exec("update mcp_approvals set state = 'gone'");                                    // the worker has it (or took it over after a silence)
-        await env.Svc<McpApprovalStore>().AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
-        Assert.Equal("gone", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));          // asking again does not reset a row
-        await env.Exec("update mcp_approvals set state = 'taking'");
-        await env.Svc<McpApprovalStore>().AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
-        Assert.Equal("taking", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
-        await env.Exec("update mcp_approvals set state = 'gone'");
+        async Task<string> State() => (await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken))!;
+        // asking again for a request somebody has: a "taking" row and a "cancel" row stay as they are
+        foreach (var kept in new[] { "taking", "cancel" })
+        {
+            await env.Exec("update mcp_approvals set state = $1", kept);
+            await store.AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+            Assert.Equal(kept, await State());
+        }
+        Assert.False(await store.ClaimAsync(p.Id, TestContext.Current.CancellationToken));          // a cancelled row is never claimed to be run
+        Assert.Equal("cancel", await State());
+        // the worker has the row (it took it over after a silence): the call that is still waiting does not run it
+        await env.Exec("update mcp_approvals set state = 'gone', told_gone = true"); p.Gone = true;
         world.Decide(p.Id, "approved");
         Assert.Contains("approval_ended", ResultText(await J(await call)));                          // the call did not run it
         Assert.Empty(world.Written); Assert.Equal(0, p.Ends);                                         // and told JulOS nothing
         await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);         // the one who has the row runs it, once
         Assert.Single(world.Written);
         Assert.Equal(1, p.ValueTakes); Assert.Equal(1, p.Ends);
+    }
+
+    [Fact]
+    public async Task A_taking_row_survives_the_cancel_of_a_client_and_the_others_are_marked()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var store = env.Svc<McpApprovalStore>();
+        var ids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+        foreach (var id in ids) await store.AddAsync(id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+        await env.Exec("update mcp_approvals set state = 'gone' where id = $1", ids[1]);
+        await env.Exec("update mcp_approvals set state = 'taking' where id = $1", ids[2]);
+        await using (var tx = await Base.Data.SqlTx.BeginAsync(env.Svc<DataSources>().Write, TestContext.Current.CancellationToken))
+        {
+            await McpApprovalStore.CancelOfClientAsync(tx, s.S.Client.Id, TestContext.Current.CancellationToken);
+            await tx.CommitAsync(TestContext.Current.CancellationToken);
+        }
+        var states = await env.Kit.Data.QueryAsync("select id, state from mcp_approvals", r => (r.GetGuid(0), r.GetString(1)), TestContext.Current.CancellationToken);
+        Assert.Equal("cancel", states.Single(x => x.Item1 == ids[0]).Item2);
+        Assert.Equal("cancel", states.Single(x => x.Item1 == ids[1]).Item2);
+        Assert.Equal("taking", states.Single(x => x.Item1 == ids[2]).Item2);                           // being run: not touched
+    }
+
+    [Fact]
+    public async Task A_gone_request_asked_again_runs_in_the_new_call_once_and_not_through_the_worker()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var apps = env.Svc<AppSource>();
+        var app = (await apps.AppsAsync(TestContext.Current.CancellationToken)).Single();
+        using var cts = new CancellationTokenSource();
+        const string args = """{"title":"again"}""";
+        using var doc = JsonDocument.Parse(args);
+        var first = apps.CallAsync(s.S.Client, app, "add_item", "notes_add_item", doc.RootElement, null, cts.Token);
+        var p = await world.NextProposalAsync(0, env);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.True(p.Gone);
+        Assert.Equal("gone", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        // the agent asks again with the same values: JulOS gives the same request and clears "gone"; this app mirrors it
+        var second = Rpc(s.S, CallJson("notes_add_item", args));
+        for (var i = 0; i < 500 && p.Gone; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.False(p.Gone);
+        Assert.Single(world.Proposals);
+        for (var i = 0; i < 500 && await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken) != "waiting"; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Equal("waiting", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        Assert.False(await env.Kit.Data.ScalarAsync<bool>("select told_gone from mcp_approvals", TestContext.Current.CancellationToken));
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);          // not gone any more: the worker leaves it to the call
+        world.Decide(p.Id, "approved");
+        Assert.Contains("ok", ResultText(await J(await second)));
+        Assert.Equal([$"add_item {args}"], world.Written.ToArray());                                   // run once, by the new call
+        Assert.Equal(0, p.ValueTakes); Assert.Equal(1, p.Ends); Assert.Equal("ok", p.EndCode);
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Fact]
+    public async Task A_gone_request_that_was_approved_and_is_then_asked_again_runs_in_the_new_call_and_the_worker_leaves_it()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var apps = env.Svc<AppSource>();
+        var app = (await apps.AppsAsync(TestContext.Current.CancellationToken)).Single();
+        using var cts = new CancellationTokenSource();
+        const string args = """{"title":"later"}""";
+        using var doc = JsonDocument.Parse(args);
+        var first = apps.CallAsync(s.S.Client, app, "add_item", "notes_add_item", doc.RootElement, null, cts.Token);
+        var p = await world.NextProposalAsync(0, env);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        world.Decide(p.Id, "approved");                                                                // allowed while the agent was away, before the worker's turn
+        var second = Rpc(s.S, CallJson("notes_add_item", args));                                       // JulOS: same request, approved, gone cleared
+        Assert.Contains("ok", ResultText(await J(await second)));
+        Assert.Equal([$"add_item {args}"], world.Written.ToArray());
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written); Assert.Equal(0, p.ValueTakes); Assert.Equal(1, p.Ends);
+    }
+
+    [Fact]
+    public async Task A_worker_that_cannot_get_the_values_ends_the_request_with_a_code_and_never_forgets_it_silently()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var p = new Proposal { Tool = "add_item", Args = "{}", Danger = "routine", State = "approved", Gone = true, ValuesTaken = true };
+        world.Proposals[p.Id] = p;
+        await env.Svc<McpApprovalStore>().AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+        await env.Exec("update mcp_approvals set state = 'gone', told_gone = true");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("values_not_available", p.EndCode); Assert.Equal(1, p.Ends);
+        Assert.Empty(world.Written);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Theory]
+    [InlineData("expired")]
+    [InlineData("switch")]
+    [InlineData("hublink")]
+    [InlineData("blocked")]
+    public async Task The_worker_runs_nothing_for_an_approved_gone_request_when_the_client_the_door_or_the_hub_link_changed(string what)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var p = new Proposal { Tool = "add_item", Args = "{}", Danger = "routine", State = "approved", Gone = true };
+        world.Proposals[p.Id] = p;
+        await env.Svc<McpApprovalStore>().AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+        await env.Exec("update mcp_approvals set state = 'gone', told_gone = true");
+        switch (what)
+        {
+            case "expired": await env.Exec("update mcp_clients set expires_at = now() - interval '1 minute'"); break;
+            case "switch": await env.Exec("update mcp_settings set enabled = false"); break;
+            case "hublink": await env.Exec("update users set hub_sub = null"); break;
+            default: await env.Exec("update mcp_clients set active = false"); break;
+        }
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(world.Written); Assert.Equal(0, p.ValueTakes);
+        Assert.Equal("client_blocked", p.EndCode); Assert.Equal(1, p.Ends);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Fact]
+    public async Task Nothing_is_proposed_for_a_client_that_was_switched_off_meanwhile()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var apps = env.Svc<AppSource>();
+        var app = (await apps.AppsAsync(TestContext.Current.CancellationToken)).Single();
+        await env.Exec("update mcp_clients set active = false");                                       // between the refusal of the app and the proposal
+        using var doc = JsonDocument.Parse("""{"title":"a"}""");
+        var reply = await env.Svc<ApprovalFlow>().RunAsync(apps, s.S.Client, s.S.Client.UserId!.Value, Guid.NewGuid(), app, "add_item", "notes_add_item", doc.RootElement, new ApprovalRefusal("approval_needed", null), null, TestContext.Current.CancellationToken);
+        Assert.Contains("approval_ended", reply.Result!.Value.ToString());
+        Assert.Empty(world.Proposals);
+        Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/proposals"));
+    }
+
+    [Fact]
+    public async Task An_administrator_sets_the_person_of_a_client_that_has_none_only_once_only_for_a_linked_person_and_may_then_unblock_and_rekey_it()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var id = s.S.Client.Id; var mine = s.S.Client.UserId!.Value;
+        await env.Exec("update mcp_clients set user_id = null, active = false");                       // a client of before, blocked
+        async Task<Guid?> Person() => await env.Kit.Data.ScalarAsync<Guid?>("select user_id from mcp_clients", TestContext.Current.CancellationToken);
+        var (owner, ownerToken) = await env.Kit.AddPersonAsync("owner1", "owner");
+        var (unlinked, _) = await env.Kit.AddPersonAsync("admin3", Roles.Admin);
+        await env.Exec("update sessions set confirmed_at = now()");
+        var admin = env.Admin;
+        try
+        {
+            env.Admin = ownerToken;                                                                    // not an administrator: nothing of this
+            Assert.False((await env.Run(env.Svc<SetMcpClientPerson>(), new McpClientPerson(id, mine))).Ok);
+            Assert.False((await env.Run(env.Svc<UnblockMcpClient>(), id)).Ok);                         // an owner may not loosen a client with no person either
+            Assert.False((await env.Run(env.Svc<RekeyMcpClient>(), id)).Ok);
+            env.Admin = admin;
+            Assert.False((await env.Run(env.Svc<SetMcpClientPerson>(), new McpClientPerson(id, unlinked))).Ok);      // a person who is not linked to the hub
+            Assert.False((await env.Run(env.Svc<SetMcpClientPerson>(), new McpClientPerson(Guid.NewGuid(), mine))).Ok);
+            Assert.Null(await Person());
+            Assert.True((await env.Run(env.Svc<UnblockMcpClient>(), id)).Ok);                          // an administrator may unblock and re-key a client with no person
+            Assert.True((await env.Run(env.Svc<RekeyMcpClient>(), id)).Ok);
+            Assert.True((await env.Run(env.Svc<SetMcpClientPerson>(), new McpClientPerson(id, mine))).Ok);
+            Assert.Equal(mine, await Person());
+            Assert.False((await env.Run(env.Svc<SetMcpClientPerson>(), new McpClientPerson(id, mine))).Ok);          // never moved once it has a person
+            _ = owner;
+        }
+        finally { env.Admin = admin; }
     }
 
     [Fact]

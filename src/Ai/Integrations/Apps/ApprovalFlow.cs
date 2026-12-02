@@ -92,6 +92,12 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         var danger = refusal.Code == NeedsStepUp ? "dangerous" : await app.DangerOfAsync(who, sub, target.Origin, tool, ct);
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            // nothing is proposed for a client that was blocked, expired or switched off meanwhile, or whose person changed (the person would be asked for what cannot run)
+            if (await gate.CheckAsync(client.Id, user, CancellationToken.None) is null)
+            {
+                await Line(client.Name, shownName, "approval_ended");
+                return Said("approval_ended", "This access may not ask for it any more. Nothing was done.", "approval_ended");
+            }
             var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None);          // once started it is finished: the request is then known here, whatever the agent does
             if (!proposed.Ok) return proposed.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(proposed.Code!);
             var id = proposed.Value!.Id;
