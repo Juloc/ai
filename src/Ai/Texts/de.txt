@@ -181,5 +181,3 @@ mcp.source_intro = Die Werkzeuge von JulOS (Rechner, Terminals) erreichen Ihre C
 mcp.source_none = JulOS ist nicht verbunden. Öffnen Sie „Mit anderer App verbinden“, wählen Sie „Andere App“, tippen Sie die Adresse von JulOS und das Recht „tools“, und erlauben Sie es bei JulOS.
 mcp.source_linked = Verbunden mit {base}. Zum erneuten Verbinden oder Trennen dient „Mit anderer App verbinden“.
 mcp.connect_link = Mit anderer App verbinden
-# WORKAROUND für Base 1.1.0: der Menüpunkt von /settings/connect nennt den Text ask.title, den nur die Start-App hat (Fehler der Basis, dem Basis-Chef gemeldet). Zeile entfernen, wenn die Basis es behebt.
-ask.title = Mit anderer App verbinden

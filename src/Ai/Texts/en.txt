@@ -181,5 +181,3 @@ mcp.source_intro = The tools of JulOS (hosts, terminals) reach your clients thro
 mcp.source_none = JulOS is not connected. Open "Connect to another app", choose "Another app", type the address of JulOS and the right "tools", then allow it at JulOS.
 mcp.source_linked = Connected to {base}. To connect again or to disconnect, use "Connect to another app".
 mcp.connect_link = Connect to another app
-# WORKAROUND for base 1.1.0: the place of /settings/connect names the text ask.title, which only the start app has (base bug, reported to the base chief). Remove this line when the base fixes it.
-ask.title = Connect to another app
