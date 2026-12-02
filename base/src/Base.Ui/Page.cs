@@ -26,6 +26,22 @@ public sealed class PageAttribute : Attribute
     public bool PostOnly { get; init; }
 
     /// <summary>
+    /// A page that another site sends a person to (the consent page of connect, CONTRACT-03). The session cookie is <c>SameSite=Strict</c> (AUTH-02), so a visit that arrives from another site carries none even for a person who is signed in here;
+    /// asking them to sign in again would be wrong. With this, a visit without a session that may be such an arrival (<c>Sec-Fetch-Site</c> says <c>cross-site</c>, or the browser says nothing) is answered ONCE with a page of ours that moves on to
+    /// the same address (<see cref="GoOn"/>): that visit starts on our own site, so the cookie comes with it. The address carries <see cref="BounceMark"/>, so there is at most one bounce; a visit that still has no session goes to the sign-in page as any page does.
+    /// </summary>
+    public bool BounceCrossSite { get; init; }
+
+    /// <summary>
+    /// The page is never shown in a frame, not even by the connected hub of an app that is <c>Embeddable</c> (SEC-01): its answers carry <c>frame-ancestors 'none'</c> and <c>X-Frame-Options: DENY</c> whatever the app allows. For a page with a button that hands
+    /// out something (the consent page of connect, CONTRACT-03), where a frame is a way to click it unseen.
+    /// </summary>
+    public bool NeverFramed { get; init; }
+
+    /// <summary>The query field that marks a visit as already bounced once.</summary>
+    public const string BounceMark = "_bounced";
+
+    /// <summary>
     /// The fields of this page's form that are kept when a post is answered with "confirm it is you first" and shown again when the person comes back (AUTH-15). Nothing is kept unless it is named here: the page says on purpose which fields are
     /// plain text of the person's own (a name, a note, a host). A password, a control that shows no value (<c>NoEcho</c>) or a hidden field can never be named: the page fails when it is written.
     /// </summary>

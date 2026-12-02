@@ -130,6 +130,8 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
         {
             Result<TOut> result;
             if (caller is not null && !await gate.HoldsAsync(tx, caller, ct)) result = Error.Unauthorized();
+            // the proof of a step that spends it is used up here, in this transaction and before the service runs: an error of the service rolls it back, and a second call with the same proof finds none
+            else if (caller is not null && service.Info is { SpendsProof: true, StepUp: { } purpose } && !await gate.SpendProofAsync(tx, caller, ct)) result = StepUpRule.Needed(purpose);
             else result = await service.Execute(new Call<TIn>(input, caller, tx, ct, Client));
             if (result.Ok) { await tx.CommitAsync(ct); PublishWrite(service.GetType(), caller); }
             else await tx.RollbackAsync();

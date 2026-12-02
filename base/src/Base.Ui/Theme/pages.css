@@ -6,7 +6,7 @@
 /* ---------- the head of a phone ----------
  * 0.x let a script give the head its glass once the page had scrolled (.shell-head.scrolled). A page of the server has no such script, so the head would lie see-through over the page's text and the name of the app
  * stood on top of a row. The head is the flat surface with a hairline from the first byte, scrolled or not: tokens only, no script (PAGE-01). */
-.shell-head { background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: 0 1px 0 var(--line); }
+.shell-head { background: var(--surface); box-shadow: 0 1px 0 var(--line); }
 
 /* ---------- icons from the sprite ----------
  * An icon is <svg><use href="icons.svg#name">: the drawing lives in another document, which the page's rules (.icon .f, .icon.duo .f) cannot reach. The sprite
@@ -26,7 +26,7 @@
 @supports not selector(:popover-open) {
   .person, .person-button { display: none; }
   /* a phone: the last block of the page, above the room the bar needs */
-  .menu[popover] { position: static; inset: auto; display: block; width: auto; max-width: none; margin: var(--s5) var(--s3) calc(var(--tabs-h) + var(--s6)); }
+  .menu[popover] { position: static; inset: auto; display: block; width: auto; max-width: none; margin: var(--s5) var(--s3) calc(var(--pill-h) + var(--s6)); }
   /* wide: in the side column at its foot, scrolling if the window is low, so the page beside it keeps its width */
   @media (min-width: 900px) { .menu[popover] { position: fixed; inset: auto auto var(--s3) var(--s3); width: calc(var(--side-w) - var(--s3) * 2); margin: 0; max-height: calc(100dvh - 260px); overflow-y: auto; } }
 }
@@ -60,7 +60,7 @@
   .dialog.as-page.size-s { min-height: 0; margin-top: auto; margin-bottom: 0; padding-bottom: 0; border-top: 1px solid var(--line); border-radius: var(--r-xl) var(--r-xl) 0 0; }
   .dialog.as-page.size-s .dialog-foot { position: static; border-top-color: transparent; padding-bottom: calc(var(--s4) + env(safe-area-inset-bottom)); }
 }
-body:has(.dialog.as-page) .shell-tabs { display: none; }
+body:has(.dialog.as-page) :is(.dock, .dock-act) { display: none; }
 body:has(.dialog.as-page) .shell-main { padding-bottom: var(--s6); }
 
 /* ---------- a table of the server ----------
@@ -85,3 +85,8 @@ body:has(.dialog.as-page) .shell-main { padding-bottom: var(--s6); }
 
 /* ---------- small things ---------- */
 .pager { display: flex; margin-top: var(--s3); }
+
+/* ---------- connect: the consent page ----------
+ * The origin of the app that asks is the one thing to read first; the return address under it can be long and breaks anywhere. */
+.connect-origin { margin: 0; font-family: var(--font-head, inherit); font-size: 1.6rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; word-break: break-all; }
+.connect-return { overflow-wrap: anywhere; word-break: break-all; }

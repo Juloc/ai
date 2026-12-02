@@ -173,20 +173,32 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         return caller;
     }
 
+    /// <summary>The security headers of the answer (SEC-01). A page that is <see cref="PageAttribute.NeverFramed"/> drops the frame ancestor the middleware may have allowed, so it is never framed by anybody.</summary>
+    private void Headers(HttpContext ctx)
+    {
+        if (info.NeverFramed) ctx.Items.Remove(Base.Service.SecurityHeaders.FrameKey);
+        Base.Service.SecurityHeaders.Apply(ctx);
+    }
+
     // ---- GET ----
 
     public async Task GetAsync(HttpContext ctx)
     {
         if (isPart && IsFragment(ctx.Request)) { await FragmentAsync(ctx); return; }
         var t0 = Stopwatch.GetTimestamp();
-        Base.Service.SecurityHeaders.Apply(ctx);
+        Headers(ctx);
         var ct = ctx.RequestAborted;
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
         scope.Enter();
 
         // the shell: the caller, one trip; then the permission, in memory
         var caller = await ResolveAsync(ctx, scope);
-        if (caller is null && !info.IsPublic) { ToSignIn(ctx); return; }
+        if (caller is null && !info.IsPublic)
+        {
+            if (info.BounceCrossSite && await BounceAsync(ctx, scope, t0)) return;
+            ToSignIn(ctx, info.BounceCrossSite);
+            return;
+        }
         if (caller is not null && !info.IsPublic && !scope.Allows(info.Permission)) { await Plain(ctx, Error.Forbidden(), caller); return; }
         var t1 = Stopwatch.GetTimestamp();
 
@@ -266,7 +278,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
     public async Task PostAsync(HttpContext ctx)
     {
         var t0 = Stopwatch.GetTimestamp();
-        Base.Service.SecurityHeaders.Apply(ctx);
+        Headers(ctx);
         var request = ctx.Request;
         var ct = ctx.RequestAborted;
 
@@ -383,9 +395,15 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             Hint.Of(hint).Write(ref b);
             if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref, body.ActionList).Write(ref b);
             b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses);
-            foreach (var c in body.Children) c.Write(ref b);
+            // the action bars of the page do not stay in the page: the pill of the frame carries them (a phone: "+" and "⋯"; wide: the floating bar)
+            List<ActionBar>? bars = null;
+            foreach (var c in body.Children)
+            {
+                if (c is ActionBar bar) (bars ??= []).Add(bar);
+                else c.Write(ref b);
+            }
             b.Close(Tag.Div);
-            ShellFrame.End(ref b, shell, scope, caller, path, here, body.Badges);
+            ShellFrame.End(ref b, shell, scope, caller, path, here, body.Badges, bars);
         }
         else
         {
@@ -427,10 +445,30 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         return HintCookie.Decode(raw);
     }
 
-    private static void ToSignIn(HttpContext ctx)
+    /// <summary>
+    /// The one bounce of a page that another site sends people to (<see cref="PageAttribute.BounceCrossSite"/>): a visit without a session that may have arrived from another site, where the browser withheld the <c>SameSite=Strict</c> cookie, is answered with a
+    /// page that goes on to the same address, marked as bounced. That second request starts on our own site, so a signed-in person's cookie comes with it and they are not asked to sign in again. No bounce when the browser says the visit came from this site or
+    /// from nowhere (<c>same-origin</c>, <c>same-site</c>, <c>none</c>: the cookie would have come, so there really is no session) and none when it is the second request. True when answered.
+    /// </summary>
+    private async Task<bool> BounceAsync(HttpContext ctx, RequestScope scope, long t0)
+    {
+        var request = ctx.Request;
+        if (!HttpMethods.IsGet(request.Method) || request.Query.ContainsKey(PageAttribute.BounceMark)) return false;
+        if (request.Headers.TryGetValue("Sec-Fetch-Site", out var site) && site.ToString() is "same-origin" or "same-site" or "none") return false;
+        var here = RequestChecks.LocalOrNull(request.Path.ToUriComponent() + request.QueryString.ToUriComponent());
+        if (here is null) return false;
+        SetCounts(ctx, scope, 0, t0, Stopwatch.GetTimestamp());
+        await GoOn.WriteAsync(ctx, SetFor(ctx, null), here + (here.Contains('?') ? "&" : "?") + PageAttribute.BounceMark + "=1");
+        return true;
+    }
+
+    private static void ToSignIn(HttpContext ctx, bool dropBounceMark = false)
     {
         // where to come back to: this page and its query; only a path of this server (an odd request path is dropped, never passed on)
-        var next = RequestChecks.LocalOrNull(ctx.Request.Path.ToUriComponent() + ctx.Request.QueryString.ToUriComponent());
+        var query = ctx.Request.QueryString.ToUriComponent();
+        if (dropBounceMark && ctx.Request.Query.ContainsKey(PageAttribute.BounceMark))
+            query = QueryString.Create(ctx.Request.Query.Where(q => q.Key != PageAttribute.BounceMark)).ToUriComponent();
+        var next = RequestChecks.LocalOrNull(ctx.Request.Path.ToUriComponent() + query);
         ctx.Response.StatusCode = StatusCodes.Status303SeeOther;
         ctx.Response.Headers.Location = next is null ? "/sign-in" : "/sign-in?next=" + Uri.EscapeDataString(next);
         ctx.Response.Headers.CacheControl = "no-store";

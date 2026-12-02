@@ -35,11 +35,13 @@ my-app/
   base/                    the copy of the base: never edited (CODE-07)
   src/MyApp/
     MyAppHost.cs           the app's definition and the four calls
-    Data/                  records: parameters, inputs, rows; an input checks itself
+    Data/Items/            records: parameters, inputs, rows; an input checks itself
     Logic/                 writes and rules that are more than one statement; takes a Tx
-    Service/               one class per operation: the only door into the data
-    Pages/                 one class per page, with its .css and .js beside it when it needs them
+    Service/Items/         one class per operation: the only door into the data
+    Pages/Items/           one class per page, with its .css and .js beside it when it needs them
     Components/            the app's own parts (a stopgap until the base has them, CODE-07)
+    Integrations/          only when needed: code that talks to another system (the hub, another app, an outside service)
+    Workers/               only when needed: work without a request (background and timed jobs)
     Texts/de.txt en.txt    every text a person reads, in both languages
     Migrations/NNN_name.sql
     Assets/app.css         the colour of the app (one variable) and what is special to this app
@@ -48,6 +50,8 @@ my-app/
 ```
 
 Dependencies point one way: a page calls services; a service calls logic; nothing in `Pages/` or `Components/` touches the database. `base/` knows no app.
+
+**The layout (decision 330 D).** The top folders are the layers; inside a layer, one folder per topic (`Data/Items/`, `Service/Items/`, `Pages/Items/`). A layer that holds more than eight files directly in it, with no topic folder, is too flat: make the topic folders. Below that, keep the files flat; a topic folder for three or four files is fine too (the start app has them, so a new topic has a place to go). **The namespace follows the topic, not the folder path:** `namespace MyApp.Items;` in `Service/Items/ReadItems.cs`, `Pages/Items/ItemsPage.cs` and `Data/Items/ItemRow.cs` alike, so a topic is one namespace across its layers and moving a file between folders changes no `using`. `Integrations/` holds every `HttpClient` (the hub, another app, an outside service: they fail by the network, so they time out and are retried there, not in a service or a page); `Workers/` holds every `BackgroundService` and timed job (they run without a person, so they take their own scope and never a request's caller). An app that has neither kind of code has neither folder. `scripts/check-app.sh` **warns** about: a top folder that is none of the layers, `Integrations`, `Workers`, `Properties`, `bin`, `obj`; a layer folder with more than eight files and no topic folder; an `HttpClient` or `IHttpClientFactory` outside `Integrations/`; a `BackgroundService` or `IHostedService` outside `Workers/` (base's own parts under `base/` are not looked at). The warnings do not fail the check until base 1.2, so an app that is half moved is not red; **with base 1.2 they become findings.** The missing layer folders and a database touch in `Pages/` or `Components/` fail already.
 
 ### The four calls
 
@@ -94,7 +98,7 @@ A form is a `Form` of fields (`FormControl`, `FormSelect`, `FormCheck`, ...) tha
 What a post leaves the page with (read from the host): `PageResult.Redirect` leaves for another request, which loads as a visit. `PageResult.Again(error)` and `PageResult.From(error)` with fields (`ShowAgain`) render the same page object again with what was entered, and run `Load` once for it (after `Post`, never before it; a post does not load first), so a field that `Post` set stays set, and `Load` may overwrite it. `PageResult.Render()` runs **no** `Load`: the page is written as `Post` left it, so what the answer needs (a code to show once, the row just made) must be in the page's own fields, set by `Post`; nothing is kept for a later request. A page that answers a post with `Render` and reads its list in `Load` shows an empty list unless `Post` filled it.
 A page works without script (PAGE-01): links lead somewhere and forms can be sent. A file `ItemPage.css` or `ItemPage.js` beside the class is linked exactly when the page is shown; a script only improves a page that already works.
 
-**The look (B2, 1.0.2).** Flat surfaces and hairlines, dense rows, a filled accent for the main action, Inter and Space Grotesk bundled in the base (nothing is asked from another server). An app changes none of it except its colour (`--accent-color` or `--accent-hue`, COLOR-01); `--font` and `--font-head` are tokens, not something to set. A row button with the check icon (`RowKind.Main`, `Ic.Check`) is a tick box left of the title on a phone, `RowKind.Done` is the same box filled, for a done row. The main button of a row of buttons is the last one, at the right.
+**The look (Lavender crisp, 1.1).** A lavender gradient, frosted cards with accent lines, round buttons, Inter Tight bundled in the base (nothing is asked from another server), and on a phone one floating pill with the places, the "+" (the primary link of the page's `ActionBar`) and the "⋯" (its other actions). An app changes none of it except its colour (`--accent-color` or `--accent-hue`, COLOR-01); `--font` and `--font-head` are tokens, not something to set. A row button with the check icon (`RowKind.Main`, `Ic.Check`) is a round tick left of the title on a phone, `RowKind.Done` is the same ticked, for a done row. The main button of a row of buttons is the last one, at the right.
 
 Look at `/base/catalog` for the parts: `PageHead`, `Card`, `Table`, `Form`, `EmptyState`, `Pager`, `Badge`, `Capsule`, `Tabs`, `ActionBar`, `DialogCard`, `Confirm` and more. A permission a page names must exist in the table of roles; a role the table does not know has none.
 
@@ -184,7 +188,7 @@ A page that really needs more declares it, with the reason as a comment: `[Budge
 scripts/check-app.sh ../notes
 ```
 
-shows whether the app's copy of the base was edited there, how far it is behind the newest release of the base (loudly from three missed releases on), and the rules it can check from the files: no build step for the browser, no inline style or script, Texts complete in both languages, every error code with a text, the four calls, the time from a `TimeProvider`, Compose and Dockerfile, README, the layers (SVC-01: `Data/`, `Service/` and `Pages/`, and `Logic/` as soon as a rule needs more than one statement) and no SQL in a page (PAGE-02). All of these are findings; `base/tools/check.sh` also demands that the app has its `PageBudgetTests` (PERF-02).
+shows whether the app's copy of the base was edited there, how far it is behind the newest release of the base (loudly from three missed releases on), and the rules it can check from the files: no build step for the browser, no inline style or script, Texts complete in both languages, every error code with a text, the four calls, the time from a `TimeProvider`, Compose and Dockerfile, README, the layers (SVC-01: `Data/`, `Service/` and `Pages/`, and `Logic/` as soon as a rule needs more than one statement) and no SQL in a page (PAGE-02). All of these are findings, except the layout inside the project (topic folders, `Integrations/`, `Workers/`), which is a warning until base 1.2; `base/tools/check.sh` also demands that the app has its `PageBudgetTests` (PERF-02).
 
 ```bash
 scripts/sync-base.sh ../notes
@@ -230,6 +234,40 @@ An app that already owns a table called `schema_migrations` sets `MigrationTable
 ## The AI through the hub
 
 An app asks the AI of the hub in one line and gets the text or a fixed code (AI-01): `await ai.AskAsync(person, "tasks.sort", system, text)` (`HubAi`, registered by the base; the start app's question page shows it in a service and a page). The administrator pastes the hub's address and the app key on the connections page of the base (`/settings/connections`); when the AI lives in the system app `ai` at an address of its own (1.0.3), the card "AI at its own address" there takes that address and key instead, and while it is off the AI uses the hub's connection; each person switches the AI on in the account. Without a hub every AI feature says "not available" and everything else works. The prompts and reading the answer stay in the app. The plan and the hub's answers: [docs/AI-CLIENT.md](AI-CLIENT.md).
+
+## Let other apps connect (CONTRACT-03, 1.1)
+
+An app that other apps of the family may ask for a key (to call its own door, `BaseAppOptions.Doors`) offers *connect* instead of pasting keys: the person signs in once at this app, ticks what the other app may do, and the other app's server fetches its key with a one-time code. The base builds the whole granting half; the app declares its scopes and checks the key at its door.
+
+1. **Declare the scopes** in the options, each with the key of a text for the consent page (German and English, in the app's `Texts/`; a missing one stops the start):
+
+```csharp
+Connect = new ConnectOptions { Scopes = [new("things.read", "connect.scope.things_read"), new("things.write", "connect.scope.things_write")] },
+Doors = [new ApiDoor("/api/things", ctx => ctx.RequestServices.GetRequiredService<ConnectedApps>().PassAsync(ctx, "things.read"), 64 * 1024)],
+```
+
+2. **Check the key at the door** with `ConnectedApps` (registered by the base): `PassAsync(ctx, scope)` is the check of an `ApiDoor` (wrong keys are counted per address, a revoked key stops at once, and `ConnectedApps.Current(ctx)` names the app that passed); `CheckAsync(bearer, scope, ct, client)` is the same for code that has the key in hand (give it the address key of the caller and it counts and limits wrong keys too). A right key is never locked out by the wrong keys of others; the base lists the connected apps for the administrator at `/settings/connected-apps`, where a key can be taken back. A route under `/api/things/…` maps as any route under a door (SEC-07).
+3. **That is all.** The base maps `GET /connect` (the consent page: for the person with the permission of the settings, with a fresh proof, tickable scopes), `POST /api/connect/token` (the exchange) and `DELETE /api/connect/me` (the app unlinks itself); an app without `Connect` has none of them. The asking app sends the browser to `https://<this app>/connect?app=<name>&return=<url>&want=things.read&state=<random>&code_challenge=<S256 of its verifier>&code_challenge_method=S256`, and gets `return?code=…&state=…&iss=<this app's origin>` back; its server then posts `{code, code_verifier, return}` to the token door and keeps the key (it is shown once; this app keeps only a hash). The steps, the limits and the answers are CONTRACT-03.
+4. **Extras:** `ConnectOptions.Extra` may add fields to the answer of the exchange (a hub's sign-in client, say); it cannot change `appId`, `scopes`, `key` or `base`.
+5. **Two framework pieces you may use in your own steps:** `ServiceInfo.SpendsProof` on a `Write` service with a step-up (the proof is used up by the call, so one confirmation is one step), and `PageResult.GoOn(url)` for a post that goes on to another origin by a page that moves on (a 303 would be refused by `form-action 'self'`); use it only for an address the request itself checked. `[Page(..., BounceCrossSite = true)]` marks a page other sites send people to, so a signed-in person is not asked to sign in again after a cross-site arrival (the cookie is `SameSite=Strict`).
+
+The start app grants one demo scope behind the flag `--connect-demo` (off by default): `dotnet run --project samples/StartApp -- --connect-demo`.
+
+## Connect to the hub or to another app (CONTRACT-03, 1.1)
+
+Every app can ask the hub (JulOS) or another app of the family for a key instead of pasting one: open **Connect to another app** in the person menu (`/settings/connect`, for the permission of the settings), type the address, choose "The centre (JulOS)" or "Another app", tick what to ask for and press **Connect**. You go on to the other side, sign in there once and allow it; the app's server then fetches the key itself with a one-time code and you land back on the page with a line that says how it went. Nothing to build: the base maps the page, the way back (`/connect/back`) and the services. The return address the other side sees is always `https://<this app>/connect/back` (http only for this machine), so a granter that remembers it never sees it change; the app must be reached over https for this.
+
+- **The hub:** type the hub's public address exactly as it names itself (the answer must come from the address you typed; one hub at a time, unlink the old one first). Ask for "Signing in with the centre" and/or "The AI of the centre". The key and its address become the hub connection (`hub.api_url`, `hub.app_key`, the AI of the hub as before), the sign-in client becomes the central sign-in of the app (`hub.url`, `hub.client_id`, `hub.secret`, switched on), and an AI of its own address that the hub hands over becomes `ai.*`. The hub is told the addresses of the sign-in through the hub and the roles of the app; you do not enter them there.
+- **Another app:** name the rights it should give (the names the other app declared in its `ConnectOptions`, separated by commas). The key is stored sealed; read it in your code with `AppConnections`:
+
+```csharp
+var link = await connections.GetAsync("https://things.example", ct);       // AppConnections, registered by the base; null when this app is not connected there
+if (link is not null) { /* send link.Key, as Bearer, only to link.Base; link.Scopes says what it may do */ }
+```
+
+- **Disconnect** (`/settings/connect`, the link in the list): the other side is told to take the key back, then this app forgets it; what the connect made at the hub (the sign-in client, the AI connection) is removed too, but only if it is still as the connect made it. It needs a fresh proof like the connect itself. If the other side cannot be told, nothing is forgotten and the page offers "Forget without telling it".
+- **Errors are words, never the other side's text:** an expired link, a denial, an answer from another address than the one you asked, a refusal, an answer that is not valid, a side that cannot be reached; each is a sentence in the person's language and the form to start again is on the same page.
+- **For tests of your own app:** `new ConnectClient(handler)` takes a handler that reaches the other side in memory; register it before `AddBase` (it is `TryAdd`). `tests/Base.Tests/ConnectAskTests.cs` runs two hosts of the base against each other.
 
 ## The JSON door of a service, formats, counts in texts and the live channel (1.0, step 7d)
 

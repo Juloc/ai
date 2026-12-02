@@ -18,7 +18,7 @@ namespace Base.Web.Pages;
 [Budget(Calls = 3, Trips = 5)]
 [Page("/settings/connections", BasePermissions.Settings, MaxBody = 8192)]
 internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings saveHub, SetHubSecret setSecret, CheckHubSignIn checkHub, SaveAiAddress saveAi, SetAiKey setKey, CheckAiConnection checkAi, SaveAiOwnAddress saveOwn, SaveAiConnection saveOwnAll, RemoveAiOwnConnection removeOwn,
-    SaveInstallationSettings saveLevel, AppRoles roles, TimeProvider clock, ShellInfo? shell = null) : Page
+    SaveInstallationSettings saveLevel, AppRoles roles, TimeProvider clock, ShellInfo? shell = null, ShownPages? pages = null) : Page
 {
     public const string Address = "/settings/connections";
 
@@ -105,6 +105,12 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
     {
         if (form.Get("ai_own") != "1")
         {
+            // P-05: the switch is off while there is no own connection and something was typed: saving would drop it without a word. Say so and keep what was typed (not the key).
+            if (form.Get("own_url").Length > 0 || form.Get("own_inner_url").Length > 0 || form.Get("own_key").Length > 0)
+            {
+                var current = await c.Run(read, default);
+                if (current.Ok && current.Value.Own?.Url is null) return PageResult.Again(new Error(ErrorKind.Invalid, "own_switch_off", "Switch on \"The AI has its own address\" to save these."));
+            }
             var gone = await c.Run(removeOwn, default);
             return gone.Ok ? PageResult.Redirect(Address, "settings.saved") : PageResult.Again(gone.Error!);
         }
@@ -192,6 +198,8 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
             new EnterLine("hub.signed_out_address", _origin + HubPaths.SignedOut),
             new EnterLine("hub.logout_address", _origin + HubPaths.BackChannelLogout),
             new El(Tag.P, new RolesLine(roles)).Class("field-hint")));
+
+        if (pages is not null && !pages.Set.HasFlag(BasePageSet.Ai)) return;     // an app that is itself the AI gateway: no AI through the centre
 
         // ---- the hub for the AI ----
         var state = ai.Url is null ? new Notice("", new T("conn.state_none")) : !ai.KeySet ? new Notice("warn", new T("conn.state_no_key")) : new Notice("ok", new Say("conn.state_ready", ("host", ai.Host ?? "")));

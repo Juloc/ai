@@ -31,6 +31,6 @@ a.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
   b-days.selecting .day-item.sel > .day-row { cursor: pointer; }
 }
 /* an action bar that holds nothing but the select button is of no use without script */
-@media (scripting: none) { .action-bar:not(:has(> :not([data-select-for]))) { display: none; } }
+@media (scripting: none) { .action-bar:not(:has(> :not([data-select-for]))) { display: none; } .dock-act:not(:has(.dock-add, .dock-more > :not([data-select-for]))) { display: none; } }
 /* rows without a day: the label is a quiet word, there is no date to be "today" */
 .day.undated .day-label { color: var(--text-2); }

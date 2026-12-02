@@ -1,3 +1,4 @@
+using Base.Core;
 using Base.Ui;
 using Base.Web.Pages;
 
@@ -43,7 +44,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "Action bar", "The main step of a page or something that waits for a decision. On a phone it floats above the menu, on a wide screen it sits at the bottom of the content (here it is held in its box).", typeof(ActionBar))]
+    [Example("Frame", "Action bar", "The main step of a page or something that waits for a decision. On a phone it is folded into the pill (the first primary link is the plus, the other actions are in the three-dots menu), on a wide screen it floats at the bottom of the content (here it is held in its box).", typeof(ActionBar))]
     private static IComponent ActionBarExample()
     {
         // show
@@ -346,6 +347,26 @@ internal static partial class CatalogueExamples
         // show
         return new Confirm("catalog.confirm.off_title", "catalog.confirm.off_question", "name", "Groceries <weekly>", "catalog.confirm.off", "/base/catalog", "/base/catalog");
         // a delete names the bin: new Confirm(..., "common.delete", action, back) { IconName = Ic.Trash }
+        // end
+    }
+
+    [Example("Dialogs", "Confirm dialog", "The question before a step that cannot be undone, when the question is made of components (a device name is a text of the page, a person's name is data): the title, the question, an optional Problem that the logic refused (shown on top in words), a cancel link and the button that posts to the action. Muted is the quiet line of help text it uses.", typeof(ConfirmDialog), typeof(Muted))]
+    private static IComponent ConfirmDialogExample()
+    {
+        // show
+        return new ConfirmDialog("catalog.confirm.off_title",
+            [new Muted(new El(Tag.Strong, new Text("Groceries <weekly>"))), new Muted("catalog.confirm.off_question2")],
+            "catalog.confirm.off", "/base/catalog", "/base/catalog", danger: true, icon: "") { Id = "confirm-dialog-form" };
+        // end
+    }
+
+    [Example("Messages", "Problem notice", "What went wrong, in words, at the top of a form or a dialog: the text err.<code> of the error, else a general one; a lockout says how long to wait. Nothing at all when there is no error.", typeof(ProblemNotice))]
+    private static IComponent ProblemNoticeExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new ProblemNotice(new Error(ErrorKind.Unavailable, "ai_off", "The AI is off.")),
+            new ProblemNotice(null)).Class("stack");
         // end
     }
 

@@ -9,7 +9,7 @@ b-chart { display: block; }
 .ch-legend button.ch-key[aria-pressed="false"] .ch-swatch { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ch-c); }
 .ch-layer.ch-off { display: none; }
 .ch-swatch, .ch-layer { --ch-c: var(--accent); }
-.ch-layer { fill: var(--ch-c); }
+.ch-layer { fill: var(--ch-c); fill-opacity: 0.38; stroke: var(--ch-c); }     /* a tint with a crisp line in the series' own colour */
 .ch-swatch { background: var(--ch-c); }
 .ch-sok { --ch-c: var(--ok); } .ch-swarn { --ch-c: var(--warn); } .ch-sdanger { --ch-c: var(--danger); }
 .ch-sneutral { --ch-c: light-dark(var(--line-strong), var(--text-2)); }      /* neither good nor bad: a quiet grey that reads on both screens */     /* a series with a tone (a layer of errors is danger, whatever its place) */

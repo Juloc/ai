@@ -115,11 +115,16 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
 }
 
 /// <summary>
-/// The bar of actions above the menu on a phone and at the bottom of the content on a wide screen (<c>actionBar()</c> of 0.x): for the main step of a page ("New entry") or something that waits for a
-/// decision. The actions are buttons or links; the text and the icon are optional.
+/// The bar of actions of a page (<c>actionBar()</c> of 0.x): for the main step of a page ("New entry") or something that waits for a decision. The actions are buttons or links; the text and the icon are
+/// optional. On a wide screen it floats at the bottom of the content. On a phone (1.1, Lavender crisp) it has no bar of its own: a page put into the frame of a signed-in person hands it to the pill of the
+/// phone, where the first primary link becomes the "+" and every other action stands in the menu of the "⋯" (<see cref="ShellFrame"/>). Anywhere else it is written in place as before.
 /// </summary>
 public sealed class ActionBar(string? textKey, string? iconName, params IComponent[] actions) : IComponent
 {
+    internal string? TextKey => textKey;
+    internal string? IconName => iconName;
+    internal IReadOnlyList<IComponent> Actions => actions;
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("action-bar"u8); h.Class("float-bar"u8); h.Set(Attr.Role, "region"); h.AttrT(Attr.AriaLabel, textKey ?? "bar.actions");
@@ -134,6 +139,10 @@ public sealed class ActionBar(string? textKey, string? iconName, params ICompone
 public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : IComponent
 {
     public LinkButton(string href, string labelKey, bool primary = false) : this(href, labelKey, primary ? ButtonKind.Primary : ButtonKind.Quiet) { }
+
+    internal string Href => href;
+    internal string LabelKey => labelKey;
+    internal ButtonKind Kind => kind;
 
     public string? IconName { get; init; }
     public bool IconOnly { get; init; }

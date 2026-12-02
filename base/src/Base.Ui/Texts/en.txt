@@ -20,6 +20,7 @@ lang.en = English
 lang.system = System
 toast.region = Messages
 bar.actions = Actions
+bar.more = More
 table.actions = Actions
 
 # the settings every app has (the person's own appearance), the same words as the 0.x settings page
@@ -249,6 +250,7 @@ drop.size_m = {n} MB
 # the words for a failure that belongs to no field (a notice at the top of a form, FORM-02)
 err.too_many = Too many attempts. Please try again in {seconds} seconds.
 err.failed = Something went wrong. Please try again.
+err.timeout = The other side took too long to answer. Please try again.
 number.up = up
 number.down = down
 number.flat = unchanged
