@@ -61,9 +61,10 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             using var response = await h.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             var buffer = new char[McpRules.MaxBody * 4];
             using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct), Encoding.UTF8);
-            return SourceReply.FromBody(new string(buffer, 0, await reader.ReadBlockAsync(buffer, ct)));
+            var reply = SourceReply.FromBody(new string(buffer, 0, await reader.ReadBlockAsync(buffer, ct)));
+            return reply.Reached ? reply : SourceReply.NoAnswer;          // sent, and the answer is no JSON-RPC: not known what happened
         }
-        catch (Exception e) when (e is HttpRequestException or JsonException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested) { return SourceReply.Unavailable; }
+        catch (Exception e) when (e is HttpRequestException or JsonException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested) { return SourceReply.NoAnswer; }          // sent, and no answer came
     }
 
     private static string Request(string method, Action<Utf8JsonWriter>? writeParams)
@@ -167,7 +168,8 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         var app = (await AppsAsync(ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
         if (app is null) return SourceReply.Unavailable;
         var grant = await julos.StatementAsync(client, sub, app.Origin, tool, arguments, proposal, ct);
-        if (!grant.Ok) return grant.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(grant.Code!);
+        // JulOS gave no answer to the request for the approved statement: it may have used the approval up, so it is not known whether anything can have run. A clear refusal (a code) is clear.
+        if (!grant.Ok) return grant.Code == JulosCodes.Unavailable ? (proposal is not null ? SourceReply.NoAnswer : SourceReply.Unavailable) : SourceReply.Refusal(grant.Code!);
         var body = Request("tools/call", w =>
         {
             w.WriteString("name", tool);

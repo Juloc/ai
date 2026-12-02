@@ -27,6 +27,7 @@ public static class AiServices
         services.AddSingleton<JulosStatements>();
         services.AddSingleton<McpApprovalStore>();
         services.AddSingleton<ApprovalTiming>();
+        services.AddSingleton<McpRunGate>();
         services.AddSingleton<ApprovalFlow>();
         services.AddSingleton<AppSource>();
         services.AddSingleton<ApprovalWorker>();

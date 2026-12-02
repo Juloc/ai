@@ -6,9 +6,10 @@ namespace Ai;
 
 /// <summary>
 /// What a source answered to a tools call: the JSON-RPC <c>result</c> or <c>error</c> object as it came, passed through UNCHANGED (JulOS decides levels, shares and limits and writes its own history), or a failure to reach it.
-/// <see cref="Refused"/> is only for the tools of the apps: the code JulOS refused the statement with (<c>not_permitted</c>, ...); nothing was sent to the app then.
+/// <see cref="Refused"/> is only for the tools of the apps: the code JulOS refused the statement with (<c>not_permitted</c>, ...); nothing was sent to the app then. <see cref="Unclear"/>: the call WAS sent (or may have been) and no answer
+/// came that could be read, so it is not known whether the app did it; such a call is reported as unclear and never repeated.
 /// </summary>
-public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string Code, bool Reached, string? Refused = null)
+public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string Code, bool Reached, string? Refused = null, bool Unclear = false)
 {
     /// <summary>The answer of a source from its body: the <c>result</c> or the <c>error</c> object, else "not reachable" (a body that is no JSON-RPC answer is none).</summary>
     public static SourceReply FromBody(string text)
@@ -22,6 +23,7 @@ public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string
     }
 
     public static SourceReply Unavailable => new(null, null, "source_unavailable", false);
+    public static SourceReply NoAnswer => new(null, null, "source_unavailable", false, null, true);
     public static SourceReply Refusal(string code) => new(null, null, code == "not_permitted" ? "not_permitted" : "source_error", false, code);
 }
 

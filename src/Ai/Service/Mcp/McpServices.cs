@@ -88,12 +88,13 @@ public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, None>
     {
         var names = await c.Tx.QueryAsync("update mcp_clients set active = false where id = $1 returning name", r => r.GetString(0), c.Ct, c.In);
         if (names.Count != 1) return Error.NotFound();
+        await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // what the client waits for at JulOS is ended after the commit (ApprovalWorker.CancelAsync)
         await audit.AddAsync(c.Caller.Name, "mcp.client.block", c.Client.Address, names[0], c.Ct);
         return new None();
     }
 }
 
-/// <summary>Unblocks a client: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+/// <summary>Unblocks a client: a loosening, so a dangerous step (AUTH-15), and only for the client's own person. Permission <c>ai.write</c>.</summary>
 [NoTool("it loosens the MCP door (step-up)")]
 public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 {
@@ -101,7 +102,7 @@ public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
-        var names = await c.Tx.QueryAsync("update mcp_clients set active = true where id = $1 returning name", r => r.GetString(0), c.Ct, c.In);
+        var names = await c.Tx.QueryAsync("update mcp_clients set active = true where id = $1 and user_id = $2 returning name", r => r.GetString(0), c.Ct, c.In, c.UserId);          // only the client's own person: an administrator may block and delete, not loosen
         if (names.Count != 1) return Error.NotFound();
         await audit.AddAsync(c.Caller.Name, "mcp.client.unblock", c.Client.Address, names[0], c.Ct);
         return new None();
@@ -110,7 +111,7 @@ public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 
 public sealed record NewMcpKey(string Key);
 
-/// <summary>A new key for a client; the old one stops at once. Shown once. A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+/// <summary>A new key for a client (only for its own person); the old one stops at once and what the client waits for is cancelled. Shown once. A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
 [NoTool("it hands out a new key of the MCP door (step-up)")]
 public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 {
@@ -119,8 +120,9 @@ public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
     protected override async ValueTask<Result<NewMcpKey>> Run(Call<Guid> c)
     {
         var key = McpRules.NewKey();
-        var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key));
+        var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 and user_id = $4 returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key), c.UserId);          // only the client's own person
         if (names.Count != 1) return Error.NotFound();
+        await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // the call that waits was made with the old key
         await audit.AddAsync(c.Caller.Name, "mcp.client.rekey", c.Client.Address, names[0], c.Ct);
         return new NewMcpKey(key);
     }
@@ -136,6 +138,7 @@ public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, None>
     {
         var names = await c.Tx.QueryAsync("delete from mcp_clients where id = $1 returning name", r => r.GetString(0), c.Ct, c.In);
         if (names.Count != 1) return Error.NotFound();
+        await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);
         await audit.AddAsync(c.Caller.Name, "mcp.client.delete", c.Client.Address, names[0], c.Ct);
         return new None();
     }
@@ -150,6 +153,7 @@ public sealed class DisableMcp(AuditStore audit) : Service<None, None>
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
         await c.Tx.ExecAsync("update mcp_settings set enabled = false where id", c.Ct);
+        await McpApprovalStore.CancelOfClientAsync(c.Tx, null, c.Ct);          // every open request of every client
         await audit.AddAsync(c.Caller.Name, "mcp.disable", c.Client.Address, null, c.Ct);
         return new None();
     }

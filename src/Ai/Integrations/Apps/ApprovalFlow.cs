@@ -38,7 +38,7 @@ public sealed record ApprovalRefusal(string Code, string? Preview);
 /// A dangerous tool that was proposed as routine is refused by the app with <c>step_up_needed</c> after the approval; the request is then proposed again as dangerous (once), so the person approves it with the second factor. The agent never sees the values of
 /// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>.
 /// </summary>
-public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
+public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
 {
     public const string NeedsApproval = "approval_needed", NeedsStepUp = "step_up_needed";
     private const int MaxPreview = 4000;
@@ -116,16 +116,38 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 return Said(denied ? "approval_denied" : "approval_ended", denied ? "The person did not allow this. Nothing was done." : "The request ended without an approval (" + state.State + "). Nothing was done.", denied ? "approval_denied" : "approval_ended");
             }
 
-            // the person allowed it: from here the call is not cut short by the agent going away (a write must not be half done), and nothing is repeated
-            var reply = await app.CallOnceAsync(who, sub, target.Origin, tool, arguments, id, CancellationToken.None);
-            var again = attempt == 0 && ApprovalFlow.RefusalOf(reply) is { Code: NeedsStepUp } step ? step : null;
-            await julos.EndAsync(who, id, again is not null ? "step_up_needed" : EndCode(reply), CancellationToken.None);
-            await store.RemoveAsync(id, CancellationToken.None);
-            if (again is null)
+            // the person allowed it. ONE runner only: the call takes the row (waiting to taking) before it does anything; when the worker, a cancel or another call has it, nothing is run here and JulOS is not told anything
+            if (!await store.ClaimAsync(id, CancellationToken.None)) { await Line(client.Name, shownName, "approval_ended"); return Said("approval_ended", "The request was handled elsewhere. Nothing was done here.", "approval_ended"); }
+            // the person allowed it some time ago: the client, the person and the switch of the door are looked at again NOW; when anything changed the request is ended at JulOS and nothing is run
+            if (await gate.CheckAsync(client.Id, user, CancellationToken.None) is not { } now)
             {
-                await Line(client.Name, shownName, "approval_done");
-                return new SourceReply(reply.Result, reply.Error, "approval_done", reply.Reached, reply.Refused);
+                await julos.EndAsync(who, id, "client_blocked", CancellationToken.None);
+                await store.RemoveAsync(id, CancellationToken.None);
+                await Line(client.Name, shownName, "approval_ended");
+                return Said("approval_ended", "This access may not run it any more. Nothing was done.", "approval_ended");
             }
+            // from here the call is not cut short by the agent going away (a write must not be half done), and nothing is repeated
+            SourceReply reply;
+            var unclear = false;
+            try { reply = await app.CallOnceAsync(who, now.Sub, target.Origin, tool, arguments, id, CancellationToken.None); unclear = reply.Unclear; }
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: a call after the approval failed ({Type})", e.GetType().Name); reply = SourceReply.NoAnswer; unclear = true; }
+            if (reply.Refused == "approval_not_usable")
+            {
+                // someone else used the approval (the worker, another call): not ours to end or to report as done
+                try { await store.RemoveAsync(id, CancellationToken.None); await Line(client.Name, shownName, "approval_ended"); } catch (Exception e) when (e is Npgsql.NpgsqlException) { log.LogError(e, "Approvals: the row could not be removed"); }
+                return Said("approval_ended", "The request was handled elsewhere. Nothing was done here.", "approval_ended");
+            }
+            var again = !unclear && attempt == 0 && ApprovalFlow.RefusalOf(reply) is { Code: NeedsStepUp } step ? step : null;
+            // what happens now must never turn a write that was done into a failure: the bookkeeping may fail, the answer is the answer of the app
+            try
+            {
+                await julos.EndAsync(who, id, again is not null ? "step_up_needed" : unclear ? "unclear" : EndCode(reply), CancellationToken.None);
+                await store.RemoveAsync(id, CancellationToken.None);
+                if (again is null) await Line(client.Name, shownName, unclear ? "approval_unclear" : "approval_done");
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogError("Approvals: the end of a request could not be written ({Type})", e.GetType().Name); }
+            if (unclear) return Said("approval_unclear", "It is not known whether the change was made (no answer came). It was not repeated: look at the app before you try again.", "approval_unclear");
+            if (again is null) return new SourceReply(reply.Result, reply.Error, "approval_done", reply.Reached, reply.Refused);
             danger = "dangerous"; refusal = again;
             await Line(client.Name, shownName, "approval_waiting");       // asked again, with the second factor this time
         }

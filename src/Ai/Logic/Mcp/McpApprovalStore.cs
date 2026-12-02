@@ -15,8 +15,11 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
 
     private static McpApproval Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetFieldValue<DateTimeOffset>(8));
 
+    /// <summary>
+    /// A new row, or, for a request JulOS already knows (the same values asked again), only a beat of the heart while the row is still waiting: a row that is "gone", "taking" or "cancel" is NEVER set back to waiting (one runner has it, or it is being ended).
+    /// </summary>
     public async Task AddAsync(Guid id, McpClient client, Guid userId, string appOrigin, string tool, CancellationToken ct) =>
-        await data.Write.ExecAsync("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool, heartbeat_at, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7, $7) on conflict (id) do update set state = 'waiting', told_gone = false, heartbeat_at = $7, updated_at = $7",
+        await data.Write.ExecAsync("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool, heartbeat_at, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7, $7) on conflict (id) do update set heartbeat_at = $7, updated_at = $7 where mcp_approvals.state = 'waiting'",
             ct, id, client.Id, client.Name, userId, appOrigin, tool, time.GetUtcNow());
 
     public async Task<McpApproval?> GetAsync(Guid id, CancellationToken ct) =>
@@ -43,6 +46,17 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
 
     public async Task<IReadOnlyList<McpApproval>> GoneAsync(int limit, CancellationToken ct) =>
         await data.Write.QueryAsync($"select {Columns} from mcp_approvals where state = 'gone' order by created_at limit $1", Read, ct, limit);
+
+    /// <summary>The call takes its own approved request: ONE conditional update waiting to taking. False when the worker, a cancel or another call has it: then nothing is run.</summary>
+    public async Task<bool> ClaimAsync(Guid id, CancellationToken ct) =>
+        await data.Write.ExecAsync("update mcp_approvals set state = 'taking', updated_at = $2 where id = $1 and state = 'waiting'", ct, id, time.GetUtcNow()) == 1;
+
+    /// <summary>The open requests of a client (every client when null) are marked to be cancelled at JulOS: its door was shut (blocked, deleted, re-keyed, switched off). A request being run ("taking") is not touched.</summary>
+    public static async Task CancelOfClientAsync(Base.Data.SqlTx tx, Guid? clientId, CancellationToken ct) =>
+        await tx.ExecAsync("update mcp_approvals set state = 'cancel', updated_at = now() where state in ('waiting', 'gone') and ($1::uuid is null or client_id = $1)", ct, clientId);
+
+    public async Task<IReadOnlyList<McpApproval>> CancelledAsync(int limit, CancellationToken ct) =>
+        await data.Write.QueryAsync($"select {Columns} from mcp_approvals where state = 'cancel' order by created_at limit $1", Read, ct, limit);
 
     /// <summary>The worker takes a "gone" request: ONE conditional update, so only one taker ever gets true (the values at JulOS can be taken once, too).</summary>
     public async Task<bool> TakeAsync(Guid id, CancellationToken ct) =>
