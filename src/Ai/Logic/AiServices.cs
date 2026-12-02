@@ -24,6 +24,13 @@ public static class AiServices
         services.AddSingleton<McpSourceStore>();
         services.AddSingleton<ToolHttp>();
         services.AddSingleton<JulosSource>();
+        services.AddSingleton<JulosStatements>();
+        services.AddSingleton<McpApprovalStore>();
+        services.AddSingleton<ApprovalTiming>();
+        services.AddSingleton<ApprovalFlow>();
+        services.AddSingleton<AppSource>();
+        services.AddSingleton<ApprovalWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<ApprovalWorker>());
         services.AddSingleton(sp => new Ai.Gateway.McpAuthLimiter(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<GatewayAccess>();
         services.AddSingleton<AiUsageStore>();

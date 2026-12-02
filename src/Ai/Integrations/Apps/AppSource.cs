@@ -1,0 +1,212 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Base.Accounts;
+
+namespace Ai.Integrations;
+
+/// <summary>An app that offers its tools through this door: its connection (the address, the key the base keeps) and the prefix its tools carry (<c>notes_</c>).</summary>
+public sealed record AppRef(ConnectionRow Row, string Prefix)
+{
+    public string Origin => Row.Origin;
+}
+
+/// <summary>What the tools of all apps came to: the tools (names already prefixed) and the apps that could not be listed, with the code (an app JulOS refused with <c>not_permitted</c> is HIDDEN: its tools are simply not there).</summary>
+public sealed record AppListing(IReadOnlyList<JsonElement> Tools, IReadOnlyList<(string App, string Code)> Skipped);
+
+/// <summary>The part of the call that runs one call to an app, for the approval flow and the worker.</summary>
+public interface IAppCaller
+{
+    /// <summary>One call of the tool <paramref name="tool"/> with a fresh statement for exactly these arguments (<paramref name="proposal"/>: the approved request to use up), and the call of the app with it. Nothing is repeated.</summary>
+    Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct);
+
+    /// <summary>What the app says about the tool in its list: danger (<c>dangerous</c> when it marks it destructive, else <c>routine</c>), best effort.</summary>
+    Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct);
+}
+
+/// <summary>
+/// The tools of the other apps of the family, through this door (docs/MCP.md): an app that offers connect with the right <c>tools</c> has its base tool door at <c>POST {app}/api/mcp/v1</c>. This app never lets the agent in as a person by itself: for every
+/// <c>initialize</c>, <c>tools/list</c> and <c>tools/call</c> it asks JulOS for a FRESH statement for exactly the params or arguments it is about to send (<see cref="JulosStatements"/>) and sends the app <c>Authorization: Bearer &lt;key of the connect&gt;</c> and
+/// <c>X-Hub-Statement</c>. JulOS decides the mode (read, approved, freed) and whether the person's client may use the app at all; the app decides what the mode allows. This class only carries, prefixes the names and hides.
+/// <list type="bullet">
+/// <item><b>Names:</b> <c>&lt;app&gt;_&lt;tool&gt;</c>, at most 64 characters (<see cref="McpRules.Prefixes"/>); a tool name that does not fit is left out.</item>
+/// <item><b>Hidden:</b> an app JulOS answers <c>not_permitted</c> for (the person's client has level none there) does not appear in <c>tools/list</c>, and a call to it is refused <c>not_permitted</c>.</item>
+/// <item><b>Never cached, never repeated:</b> no statement, no list, no answer is kept; a call is sent once, also after an unclear failure.</item>
+/// </list>
+/// The refusals of the base's tool door (<c>approval_needed</c>, <c>step_up_needed</c>) start the approval flow (<see cref="ApprovalFlow"/>).
+/// </summary>
+public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpClientStore clients, ToolHttp http, ApprovalFlow flow, ILogger<AppSource> log) : IAppCaller
+{
+    public const string DoorPath = "/api/mcp/v1";
+    private const int MaxPages = 10;
+
+    public async Task<IReadOnlyList<AppRef>> AppsAsync(CancellationToken ct)
+    {
+        var rows = await store.AppsAsync(ct);
+        var prefixes = McpRules.Prefixes(rows.Select(r => r.Origin));
+        return [.. rows.Select(r => new AppRef(r, prefixes[r.Origin]))];
+    }
+
+    // ---- one request to an app ----
+
+    private async Task<SourceReply> PostAsync(AppRef app, StatementGrant grant, string body, CancellationToken ct)
+    {
+        if (await store.GetAsync(app.Row, ct) is not { } conn) return SourceReply.Unavailable;
+        using var h = http.Create();
+        using var request = new HttpRequestMessage(HttpMethod.Post, conn.Base.TrimEnd('/') + DoorPath) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", conn.Key);
+        request.Headers.TryAddWithoutValidation("X-Hub-Statement", grant.Jwt);
+        try
+        {
+            using var response = await h.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            var buffer = new char[McpRules.MaxBody * 4];
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct), Encoding.UTF8);
+            return SourceReply.FromBody(new string(buffer, 0, await reader.ReadBlockAsync(buffer, ct)));
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested) { return SourceReply.Unavailable; }
+    }
+
+    private static string Request(string method, Action<Utf8JsonWriter>? writeParams)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject(); w.WriteString("jsonrpc", "2.0"); w.WriteNumber("id", 1); w.WriteString("method", method);
+            if (writeParams is not null) { w.WritePropertyName("params"); w.WriteStartObject(); writeParams(w); w.WriteEndObject(); }
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    /// <summary>
+    /// The method <paramref name="method"/> (<c>initialize</c>, <c>tools/list</c>) with its params: the statement names the method as the tool and the params as the arguments (<c>{}</c> when there are none, on both sides), the app gets the very same text.
+    /// </summary>
+    private async Task<SourceReply> MethodAsync(ToolClient client, Guid sub, AppRef app, string method, JsonElement parameters, CancellationToken ct)
+    {
+        var grant = await julos.StatementAsync(client, sub, app.Origin, method, parameters, null, ct);
+        if (!grant.Ok) return grant.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(grant.Code!);
+        return await PostAsync(app, grant.Value!, Request(method, w => ParamsBody(w, parameters)), ct);
+    }
+
+    private static void ParamsBody(Utf8JsonWriter w, JsonElement parameters)
+    {
+        if (parameters.ValueKind == JsonValueKind.Object) foreach (var p in parameters.EnumerateObject()) p.WriteTo(w);
+    }
+
+    /// <summary>The params of <c>tools/list</c>: none, or the cursor of the page before.</summary>
+    private static JsonDocument CursorParams(string? cursor)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms)) { w.WriteStartObject(); if (cursor is not null) w.WriteString("cursor", cursor); w.WriteEndObject(); }
+        return JsonDocument.Parse(ms.ToArray());
+    }
+
+    /// <summary><c>initialize</c> of an app, with a statement of its own (the base's door needs none to answer, a connect key without a statement is refused).</summary>
+    public async Task<SourceReply> InitializeAsync(McpClient client, AppRef app, CancellationToken ct)
+    {
+        if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return SourceReply.Refusal(JulosCodes.NotPermitted);
+        using var p = JsonDocument.Parse("""{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ai","version":"1"}}""");
+        return await MethodAsync(ToolClient.Of(client), sub, app, "initialize", p.RootElement.Clone(), ct);
+    }
+
+    // ---- tools/list ----
+
+    /// <summary>The tools of every app, names prefixed. Every page of every app has its own statement. An app that cannot be asked is named in <see cref="AppListing.Skipped"/> and has no tools in the list.</summary>
+    public async Task<AppListing> ListAsync(McpClient client, CancellationToken ct)
+    {
+        var apps = await AppsAsync(ct);
+        if (apps.Count == 0) return new([], []);
+        if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return new([], [.. apps.Select(a => (a.Origin, JulosCodes.NotPermitted))]);
+        var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, ct)));
+        return new([.. one.SelectMany(o => o.Tools)], [.. one.Where(o => o.Code is not null).Select(o => (o.App, o.Code!))]);
+    }
+
+    private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, CancellationToken ct)
+    {
+        var tools = new List<JsonElement>();
+        string? cursor = null;
+        for (var page = 0; page < MaxPages; page++)
+        {
+            using var p = CursorParams(cursor);
+            var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
+            if (reply.Refused is not null) return (app.Origin, [], reply.Refused);
+            if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (app.Origin, tools, reply.Reached ? "source_error" : reply.Code);
+            foreach (var t in list.EnumerateArray())
+                if (Prefixed(t, app.Prefix) is { } shown) tools.Add(shown);
+            cursor = result.TryGetProperty("nextCursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            if (cursor is null) break;
+        }
+        return (app.Origin, tools, null);
+    }
+
+    /// <summary>The tool as the agent sees it: the name behind the prefix, everything else as the app said it; null for a tool whose name does not fit.</summary>
+    private static JsonElement? Prefixed(JsonElement tool, string prefix)
+    {
+        if (tool.ValueKind != JsonValueKind.Object || !tool.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || McpRules.PrefixedName(prefix, n.GetString()) is not { } shown) return null;
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            foreach (var p in tool.EnumerateObject()) { if (p.NameEquals("name")) w.WriteString("name", shown); else p.WriteTo(w); }
+            w.WriteEndObject();
+        }
+        return JsonDocument.Parse(ms.ToArray()).RootElement.Clone();
+    }
+
+    // ---- tools/call ----
+
+    /// <summary>The app a prefixed name belongs to, with the tool's own name; null when no connected app has this prefix.</summary>
+    public async Task<(AppRef App, string Tool)?> ResolveAsync(string? name, CancellationToken ct)
+    {
+        if (McpRules.SplitAppTool(name) is not { } split) return null;
+        return (await AppsAsync(ct)).FirstOrDefault(a => a.Prefix == split.Prefix) is { } app ? (app, split.Tool) : null;
+    }
+
+    public async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct)
+    {
+        var app = (await AppsAsync(ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
+        if (app is null) return SourceReply.Unavailable;
+        var grant = await julos.StatementAsync(client, sub, app.Origin, tool, arguments, proposal, ct);
+        if (!grant.Ok) return grant.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(grant.Code!);
+        var body = Request("tools/call", w =>
+        {
+            w.WriteString("name", tool);
+            w.WritePropertyName("arguments"); JulosStatements.WriteArguments(w, arguments);
+        });
+        return await PostAsync(app, grant.Value!, body, ct);
+    }
+
+    /// <summary>
+    /// The call of an agent: one call with a fresh statement. When the app asks for the person's approval (<c>approval_needed</c>, <c>step_up_needed</c>) the call goes on in <see cref="ApprovalFlow"/>: the request waits for the person INSIDE this call.
+    /// </summary>
+    public async Task<SourceReply> CallAsync(McpClient client, AppRef app, string tool, string shownName, JsonElement arguments, IMcpProgress? progress, CancellationToken ct)
+    {
+        if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return SourceReply.Refusal(JulosCodes.NotPermitted);
+        var first = await CallOnceAsync(ToolClient.Of(client), sub, app.Origin, tool, arguments, null, ct);
+        if (ApprovalFlow.RefusalOf(first) is not { } refusal) return first;
+        return await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, progress, ct);
+    }
+
+    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
+    {
+        try
+        {
+            var app = (await AppsAsync(ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
+            if (app is null) return "routine";
+            string? cursor = null;
+            for (var page = 0; page < MaxPages; page++)
+            {
+                using var p = CursorParams(cursor);
+                var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
+                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return "routine";
+                foreach (var t in list.EnumerateArray())
+                    if (t.ValueKind == JsonValueKind.Object && t.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == tool)
+                        return t.TryGetProperty("annotations", out var a) && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("destructiveHint", out var d) && d.ValueKind == JsonValueKind.True ? "dangerous" : "routine";
+                cursor = result.TryGetProperty("nextCursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                if (cursor is null) break;
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Apps: the danger of a tool could not be read ({Type})", e.GetType().Name); }
+        return "routine";          // a wrong "routine" is caught by the app (step_up_needed) and asked again as dangerous
+    }
+}

@@ -1,0 +1,225 @@
+using System.Text.Json;
+
+namespace Ai.Integrations;
+
+/// <summary>Where a long call tells the agent it is still alive (MCP progress notifications). Null when the client sent no progress token or cannot read a stream.</summary>
+public interface IMcpProgress
+{
+    ValueTask ReportAsync(string message, CancellationToken ct);
+}
+
+/// <summary>The times of the waiting (the tests make them short). <see cref="PollSeconds"/> is the long poll at JulOS (25 at most), <see cref="Gap"/> the pause when JulOS answered at once without a change, <see cref="ProgressEvery"/> how often the agent hears
+/// from the call (at least every 60 seconds, MCP progress), <see cref="Silent"/> how long a waiting request may go without its call's heartbeat before it counts as gone (the app restarted), <see cref="GiveUpAfter"/> how long JulOS may be unreachable inside a wait.</summary>
+public sealed class ApprovalTiming
+{
+    public int PollSeconds { get; set; } = 25;
+    public TimeSpan Gap { get; set; } = TimeSpan.FromSeconds(1);
+    public TimeSpan ProgressEvery { get; set; } = TimeSpan.FromSeconds(20);
+    public TimeSpan Silent { get; set; } = TimeSpan.FromSeconds(90);
+    public TimeSpan GiveUpAfter { get; set; } = TimeSpan.FromMinutes(5);
+    public TimeSpan WorkerEvery { get; set; } = TimeSpan.FromSeconds(15);
+    public TimeSpan TakingStale { get; set; } = TimeSpan.FromMinutes(20);
+}
+
+/// <summary>
+/// What the base's tool door answered when it refused a write: <see cref="Code"/> <c>approval_needed</c> or <c>step_up_needed</c> and what the app said it would do (<see cref="Preview"/>, text, relayed and unchecked).
+/// </summary>
+public sealed record ApprovalRefusal(string Code, string? Preview);
+
+/// <summary>
+/// The approval of a write by a person (JulOS docs/TOOL-STATEMENTS.md, part 6; docs/MCP.md). The base's tool door refused a write with <c>approval_needed</c> (or <c>step_up_needed</c>); now this app
+/// <list type="number">
+/// <item>asks JulOS to propose the request to the person (<see cref="JulosStatements.ProposeAsync"/>: JulOS hashes and seals the values; this app keeps none) and writes <c>approval_waiting</c>;</item>
+/// <item>WAITS INSIDE THE CALL until the person answers (a long poll of at most 25 seconds at a time; there is no time limit of its own: a waiting request never expires), telling the agent with a progress notice at least every 60 seconds;</item>
+/// <item>on <b>Allow</b> asks for the statement for the approved request with the SAME arguments, calls the app (once; never again after an unclear failure) and tells JulOS the end (<c>end</c>) with a short code, never an answer;</item>
+/// <item>on <b>Deny</b> (or any other end) answers the agent that nothing was done;</item>
+/// <item>when the agent's call ends first (stopped, closed, timed out) says <c>gone</c> to JulOS: <see cref="ApprovalWorker"/> then runs the request when the person allows it later.</item>
+/// </list>
+/// A dangerous tool that was proposed as routine is refused by the app with <c>step_up_needed</c> after the approval; the request is then proposed again as dangerous (once), so the person approves it with the second factor. The agent never sees the values of
+/// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>.
+/// </summary>
+public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
+{
+    public const string NeedsApproval = "approval_needed", NeedsStepUp = "step_up_needed";
+    private const int MaxPreview = 4000;
+
+    /// <summary>Whether the app's answer is the refusal that asks for a person (a tool result with <c>isError</c>, whose text is JSON with <c>error</c> <c>approval_needed</c> or <c>step_up_needed</c>), and its preview. Pure.</summary>
+    public static ApprovalRefusal? RefusalOf(SourceReply reply)
+    {
+        if (reply is not { Reached: true, Result: { ValueKind: JsonValueKind.Object } result } || !result.TryGetProperty("isError", out var ie) || ie.ValueKind != JsonValueKind.True) return null;
+        if (!result.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array || content.GetArrayLength() == 0) return null;
+        var first = content[0];
+        if (first.ValueKind != JsonValueKind.Object || !first.TryGetProperty("text", out var t) || t.ValueKind != JsonValueKind.String) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(t.GetString()!);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("error", out var e) || e.ValueKind != JsonValueKind.String || e.GetString() is not { } code || code is not (NeedsApproval or NeedsStepUp)) return null;
+            var preview = doc.RootElement.TryGetProperty("preview", out var p) ? p.GetRawText() : null;
+            return new ApprovalRefusal(code, preview is { Length: > MaxPreview } ? preview[..MaxPreview] : preview);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>A tool result that says an error to the agent in the shape the base's door uses: <c>isError</c> and a JSON text with <c>error</c> and <c>message</c>.</summary>
+    public static SourceReply Said(string code, string message, string resultCode)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            using var text = new MemoryStream();
+            using (var tw = new Utf8JsonWriter(text)) { tw.WriteStartObject(); tw.WriteString("error", code); tw.WriteString("message", message); tw.WriteEndObject(); }
+            w.WriteStartObject();
+            w.WriteStartArray("content"); w.WriteStartObject(); w.WriteString("type", "text"); w.WriteString("text", System.Text.Encoding.UTF8.GetString(text.ToArray())); w.WriteEndObject(); w.WriteEndArray();
+            w.WriteBoolean("isError", true);
+            w.WriteEndObject();
+        }
+        return new SourceReply(JsonDocument.Parse(ms.ToArray()).RootElement.Clone(), null, resultCode, true);
+    }
+
+    private static string EndCode(SourceReply r) => !r.Reached ? "source_unavailable" : r.Error is not null ? "source_error" : r.Result is { } x && x.ValueKind == JsonValueKind.Object && x.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
+
+    private async Task Line(string client, string tool, string code)
+    {
+        try { await audit.AddAsync(client, tool, code, CancellationToken.None); }
+        catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogError(e, "Approvals: the history could not be written"); }
+    }
+
+    // ---- inside the agent's call ----
+
+    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, IMcpProgress? progress, CancellationToken ct)
+    {
+        var who = ToolClient.Of(client);
+        var danger = refusal.Code == NeedsStepUp ? "dangerous" : await app.DangerOfAsync(who, sub, target.Origin, tool, ct);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None);          // once started it is finished: the request is then known here, whatever the agent does
+            if (!proposed.Ok) return proposed.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(proposed.Code!);
+            var id = proposed.Value!.Id;
+            await store.AddAsync(id, client, user, target.Origin, tool, CancellationToken.None);
+            await Line(client.Name, shownName, "approval_waiting");
+
+            ProposalState? state;
+            try { state = await WaitAsync(who, id, progress, ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // the agent stopped waiting: the request is "gone" and a later Allow still runs it (the worker). Nothing else is done here, and the agent is not there to hear it.
+                await GoneAsync(who, id);
+                await Line(client.Name, shownName, "approval_gone");
+                throw;
+            }
+            if (state is null) { await GoneAsync(who, id); await Line(client.Name, shownName, "approval_gone"); return SourceReply.Unavailable; }          // JulOS was away too long: the request stays, the worker looks after it
+            if (state.State != "approved")
+            {
+                await store.RemoveAsync(id, CancellationToken.None);
+                var denied = state.State == "denied";
+                await Line(client.Name, shownName, denied ? "approval_denied" : "approval_ended");
+                return Said(denied ? "approval_denied" : "approval_ended", denied ? "The person did not allow this. Nothing was done." : "The request ended without an approval (" + state.State + "). Nothing was done.", denied ? "approval_denied" : "approval_ended");
+            }
+
+            // the person allowed it: from here the call is not cut short by the agent going away (a write must not be half done), and nothing is repeated
+            var reply = await app.CallOnceAsync(who, sub, target.Origin, tool, arguments, id, CancellationToken.None);
+            var again = attempt == 0 && ApprovalFlow.RefusalOf(reply) is { Code: NeedsStepUp } step ? step : null;
+            await julos.EndAsync(who, id, again is not null ? "step_up_needed" : EndCode(reply), CancellationToken.None);
+            await store.RemoveAsync(id, CancellationToken.None);
+            if (again is null)
+            {
+                await Line(client.Name, shownName, "approval_done");
+                return new SourceReply(reply.Result, reply.Error, "approval_done", reply.Reached, reply.Refused);
+            }
+            danger = "dangerous"; refusal = again;
+            await Line(client.Name, shownName, "approval_waiting");       // asked again, with the second factor this time
+        }
+        return Said("approval_ended", "The request could not be approved. Nothing was done.", "approval_ended");
+    }
+
+    /// <summary>
+    /// Waits until the person answered: long polls of JulOS, a progress notice and the heartbeat at every turn. Null when JulOS could not be reached for <see cref="ApprovalTiming.GiveUpAfter"/> in a row (the request stays; the worker finds it again).
+    /// The state is the answer of JulOS: <c>approved</c> or one that ended it. Cancelled: the call of the agent ended.
+    /// </summary>
+    private async Task<ProposalState?> WaitAsync(ToolClient who, Guid id, IMcpProgress? progress, CancellationToken ct)
+    {
+        var lastReport = time.GetUtcNow();
+        DateTimeOffset? failingSince = null;
+        var turn = 0;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var started = time.GetUtcNow();
+            var answer = await julos.StateAsync(who, id, timing.PollSeconds, ct);
+            await store.BeatAsync(id, CancellationToken.None);
+            if (answer.Ok)
+            {
+                failingSince = null;
+                if (answer.Value!.State != "waiting") return answer.Value;
+            }
+            else
+            {
+                if (answer.Status == 404) return new ProposalState("cancelled", false, null);          // JulOS does not know it any more
+                failingSince ??= started;
+                if (time.GetUtcNow() - failingSince > timing.GiveUpAfter) return null;
+            }
+            if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery)
+            {
+                lastReport = time.GetUtcNow();
+                await progress.ReportAsync($"Waiting for the person to answer request {id} ({++turn})", ct);
+            }
+            if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, ct);          // JulOS answered at once: never hammer it
+        }
+    }
+
+    /// <summary>Marks the request gone and tells JulOS (best effort: a worker tells it later when this fails).</summary>
+    private async Task GoneAsync(ToolClient who, Guid id)
+    {
+        await store.MarkGoneAsync(id, CancellationToken.None);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            if ((await julos.GoneAsync(who, id, limit.Token)).Ok) await store.ToldGoneAsync(id, CancellationToken.None);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    // ---- ai.approval_wait ----
+
+    /// <summary>
+    /// The tool of this door for an agent that cannot hold a call open: waits up to <paramref name="minutes"/> (1 to 10) for the request and says its state. <paramref name="id"/> is a request of this client (JulOS answers for the own client only; another
+    /// one is "unknown"); without an id the newest open request of the client. The answer never holds a value or the app's answer: only the state.
+    /// </summary>
+    public async Task<SourceReply> WaitToolAsync(McpClient client, string? id, int minutes, IMcpProgress? progress, CancellationToken ct)
+    {
+        var who = ToolClient.Of(client);
+        Guid request;
+        if (id is null) { if (await store.NewestOfClientAsync(client.Id, ct) is not { } newest) return Said("unknown_request", "This client has no open request.", "ok"); request = newest.Id; }
+        else if (!Guid.TryParse(id, out request)) return Said("invalid_arguments", "id is not a request id.", "ok");
+        var until = time.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, McpRules.MaxWaitMinutes));
+        var lastReport = time.GetUtcNow();
+        var turn = 0;
+        while (true)
+        {
+            var started = time.GetUtcNow();
+            var left = (int)Math.Clamp((until - started).TotalSeconds, 0, timing.PollSeconds);
+            var answer = await julos.StateAsync(who, request, left, ct);
+            if (!answer.Ok && answer.Status == 404) return Said("unknown_request", "JulOS does not know this request for this client.", "ok");
+            if (answer.Ok && (answer.Value!.State != "waiting" || time.GetUtcNow() >= until))
+                return Text($$"""{"id":"{{request}}","state":"{{Safe(answer.Value.State)}}","gone":{{(answer.Value.Gone ? "true" : "false")}}}""");
+            if (!answer.Ok && time.GetUtcNow() >= until) return Said("source_unavailable", "JulOS could not be reached.", "source_unavailable");
+            if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery) { lastReport = time.GetUtcNow(); await progress.ReportAsync($"Waiting for the person to answer request {request} ({++turn})", ct); }
+            if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, ct);
+        }
+    }
+
+    private static string Safe(string state) => new([.. state.Where(c => char.IsAsciiLetterOrDigit(c) || c == '_').Take(32)]);
+
+    private static SourceReply Text(string json)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteStartArray("content"); w.WriteStartObject(); w.WriteString("type", "text"); w.WriteString("text", json); w.WriteEndObject(); w.WriteEndArray();
+            w.WriteBoolean("isError", false);
+            w.WriteEndObject();
+        }
+        return new SourceReply(JsonDocument.Parse(ms.ToArray()).RootElement.Clone(), null, "ok", true);
+    }
+}
