@@ -11,6 +11,7 @@ public sealed record NewMcpClient(string Name, DateTimeOffset? ExpiresAt);
 public sealed record CreatedMcpClient(Guid Id, string Key);
 
 /// <summary>The switch, the clients, the source JulOS (the base's connection with the right tools) and the newest calls of the history: ONE batch (one trip). Permission <c>ai.read</c>. No key is read.</summary>
+[NoTool("it shows the state and the clients of the MCP door, which is the door the AI itself comes in by")]
 public sealed class ReadMcp : Service<None, McpOverview>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -30,6 +31,7 @@ public sealed class ReadMcp : Service<None, McpOverview>
 public sealed record McpClientView(McpClient Client, IReadOnlyList<McpCall> Calls);
 
 /// <summary>One client with its newest calls. Permission <c>ai.read</c>.</summary>
+[NoTool("it shows a client of the MCP door with its key hint")]
 public sealed class ReadMcpClient : Service<Guid, McpClientView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -47,6 +49,7 @@ public sealed class ReadMcpClient : Service<Guid, McpClientView>
 /// Makes a client: a name, an optional end date. The key (256 bits, prefix <c>ai_mcp_</c>) is returned ONCE; only its SHA-256 and its last four characters are stored. A dangerous step (AUTH-15): it hands out something that reaches
 /// beyond the app, so it needs the fresh proof. The history names the person, never the key. Permission <c>ai.write</c>.
 /// </summary>
+[NoTool("it hands out a key to the MCP door (step-up)")]
 public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock) : Service<NewMcpClient, CreatedMcpClient>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
@@ -76,9 +79,10 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock) : Serv
 public sealed record McpActive(Guid Id, bool Active);
 
 /// <summary>Blocks a client at once (narrowing: no proof). Unblocking is <see cref="UnblockMcpClient"/>. Permission <c>ai.write</c>.</summary>
+[NoTool("it cuts a client off the MCP door; a person decides that")]
 public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
@@ -90,6 +94,7 @@ public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, None>
 }
 
 /// <summary>Unblocks a client: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it loosens the MCP door (step-up)")]
 public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
@@ -106,6 +111,7 @@ public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 public sealed record NewMcpKey(string Key);
 
 /// <summary>A new key for a client; the old one stops at once. Shown once. A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it hands out a new key of the MCP door (step-up)")]
 public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
@@ -121,9 +127,10 @@ public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 }
 
 /// <summary>Deletes a client (narrowing: no proof); its lines stay in the history by name. Permission <c>ai.write</c>.</summary>
+[NoTool("it deletes a client of the MCP door for good")]
 public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
@@ -135,6 +142,7 @@ public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, None>
 }
 
 /// <summary>Switches the door OFF (narrowing: no proof). On is <see cref="EnableMcp"/>. Permission <c>ai.write</c>.</summary>
+[NoTool("it switches the MCP door itself off")]
 public sealed class DisableMcp(AuditStore audit) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -148,6 +156,7 @@ public sealed class DisableMcp(AuditStore audit) : Service<None, None>
 }
 
 /// <summary>Switches the door ON: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it opens the MCP door (step-up)")]
 public sealed class EnableMcp(AuditStore audit) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };

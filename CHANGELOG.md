@@ -2,6 +2,11 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- Moved to base 1.2.0. Every service of the areas User and Admin now says `[Tool]` or `[NoTool("reason")]` (TOOL-01): only the overview, the usage and the model list are tools; everything with keys, apps, providers, the MCP door or a step-up is not. Blocks, deletes and the Codex sign-out say `Danger.Dangerous` (SVC-02).
+- "AI on" and "Turn on" run after the password confirmation with one press (the base's resume of a post after a proof).
+
 ## 0.1.0 (2026-12-02)
 
 The first release of the AI gateway of the family. Built on base 1.1.2.

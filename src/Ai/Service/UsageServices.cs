@@ -11,6 +11,7 @@ public sealed record UsageView(IReadOnlyList<UsageRow> Rows, IReadOnlyList<Perso
 public sealed record PersonLimits(long? DayTokens, long? MonthTokens);
 
 /// <summary>The usage of the last <c>days</c> (1 to 400) per day, app, provider and model, and the usage per person across all apps (the first 8 characters of the label only), with the limits per person. ONE batch. Permission <c>ai.read</c>.</summary>
+[Tool(Main = true)]
 public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -35,6 +36,7 @@ public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
 }
 
 /// <summary>The limits of tokens per person and day and month across all apps; 0 or empty is no limit; the limit per day may not be larger than the one per month. Permission <c>ai.write</c>.</summary>
+[NoTool("it changes what a person may spend")]
 public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");

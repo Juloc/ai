@@ -55,6 +55,7 @@ public static class AppRules
 }
 
 /// <summary>The apps with their usage today and this month: ONE statement. Permission <c>ai.read</c>.</summary>
+[NoTool("it lists the apps with their key hints")]
 public sealed class ReadApps(TimeProvider time) : Service<None, IReadOnlyList<AppRow>>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -72,6 +73,7 @@ public sealed class ReadApps(TimeProvider time) : Service<None, IReadOnlyList<Ap
 }
 
 /// <summary>One app. Permission <c>ai.read</c>; null result is a 404.</summary>
+[NoTool("it shows an app with its key hint and its rights")]
 public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -91,6 +93,7 @@ public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
 /// Makes an app with a key. The key is returned ONCE (only its SHA-256 and its last four characters are stored). A dangerous step (AUTH-15): it hands out something that reaches beyond the app. Permission <c>ai.write</c>;
 /// the event goes to the security history without the key.
 /// </summary>
+[NoTool("it hands out an app key (step-up)")]
 public sealed class CreateApp(AuditStore audit, ProviderRegistry registry) : Service<AppInput, CreatedApp>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
@@ -147,6 +150,7 @@ internal static class AppWrites
 }
 
 /// <summary>Changes name, allowed models, limits, scopes, files, the category and the fallback of an app, but only what does not LOOSEN anything (see <see cref="AppRules.Widens"/>); a loosening is refused with <c>widening_needs_proof</c>. Permission <c>ai.write</c>.</summary>
+[NoTool("it changes the rights, models and limits of an app")]
 public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -155,6 +159,7 @@ public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Ser
 }
 
 /// <summary>The same change when it loosens something: a dangerous step (AUTH-15), it runs only with a proof of the last five minutes. Permission <c>ai.write</c>.</summary>
+[NoTool("it loosens an app (step-up)")]
 public sealed class WidenApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
@@ -163,14 +168,16 @@ public sealed class WidenApp(AuditStore audit, ProviderRegistry registry) : Serv
 }
 
 /// <summary>Blocks an app at once (narrowing: no proof); unblocking it loosens and is <see cref="UnblockApp"/>. Permission <c>ai.write</c>.</summary>
+[NoTool("it blocks an app")]
 public sealed class SetAppActive(AuditStore audit) : Service<AppActive, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<AppActive> c) => c.In.Active ? AppRules.NeedsProof : await AppActiveWrite.Run(c, audit);
 }
 
 /// <summary>Unblocks an app: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it loosens an app (step-up)")]
 public sealed class UnblockApp(AuditStore audit) : Service<AppActive, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
@@ -190,6 +197,7 @@ internal static class AppActiveWrite
 }
 
 /// <summary>A new key for an app; the old one stops working at once. Shown once. A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it hands out a new app key (step-up)")]
 public sealed class RotateAppKey(AuditStore audit) : Service<Guid, NewKey>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
@@ -205,6 +213,7 @@ public sealed class RotateAppKey(AuditStore audit) : Service<Guid, NewKey>
 }
 
 /// <summary>Deletes an app with its usage (the rows go with it). A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it deletes an app (step-up)")]
 public sealed class DeleteApp(AuditStore audit) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };

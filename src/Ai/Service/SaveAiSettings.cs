@@ -37,6 +37,7 @@ internal static class AiSettingsWrite
 /// The switch of the whole AI, the default model and the reserve. Only what does not LOOSEN: switching the AI on or raising the reserve mark is <see cref="WidenAiSettings"/>. Permission <c>ai.write</c>.
 /// What the new state does (stop the Codex bridge when the AI is off, ask for a self-test when it is on) happens after the commit (<see cref="AiApply"/>).
 /// </summary>
+[NoTool("it changes the switch and the default model of the whole AI")]
 public sealed class SaveAiSettings(AuditStore audit, ProviderRegistry registry) : Service<AiSettingsInput, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -45,6 +46,7 @@ public sealed class SaveAiSettings(AuditStore audit, ProviderRegistry registry) 
 }
 
 /// <summary>The same when it loosens (the AI on, a higher reserve): a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it switches the AI on or raises the reserve (step-up)")]
 public sealed class WidenAiSettings(AuditStore audit, ProviderRegistry registry) : Service<AiSettingsInput, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.switch" };

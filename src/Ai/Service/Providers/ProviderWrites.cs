@@ -15,6 +15,7 @@ public static class ProviderRules
 }
 
 /// <summary>Turns a provider OFF (narrowing: no proof); turning one ON loosens and is <see cref="EnableProvider"/>. Permission <c>ai.write</c>. The Codex bridge stops after the commit (<see cref="AiApply"/>).</summary>
+[NoTool("it changes which providers carry traffic and cost")]
 public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -23,6 +24,7 @@ public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitc
 }
 
 /// <summary>Turns a provider ON: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+[NoTool("it turns a provider on (step-up)")]
 public sealed class EnableProvider(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.provider" };
@@ -44,6 +46,7 @@ internal static class ProviderSwitchWrite
 /// Stores the API key of OpenAI, Anthropic or OpenRouter, encrypted with the key store of the base and bound to its provider (<see cref="ProviderStore.Seal"/>). The key is never shown again and never written to the history, only the event.
 /// A dangerous step (AUTH-15): it runs only while the person confirmed it is them in the last five minutes. The Codex bridge has no key: it signs in with a ChatGPT account.
 /// </summary>
+[NoTool("it stores a provider key (secret, step-up)")]
 public sealed class SetProviderKey(SecretBox box, AuditStore audit) : Service<ProviderKey, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.key" };
@@ -66,6 +69,7 @@ public sealed class SetProviderKey(SecretBox box, AuditStore audit) : Service<Pr
 }
 
 /// <summary>Removes the stored key of OpenAI, Anthropic or OpenRouter. A dangerous step like setting one (AUTH-15).</summary>
+[NoTool("it removes a provider key (step-up)")]
 public sealed class ClearProviderKey(AuditStore audit) : Service<string, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.key" };

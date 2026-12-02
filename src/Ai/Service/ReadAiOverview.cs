@@ -8,6 +8,7 @@ namespace Ai;
 /// The switch, the default model, the providers and the Codex bridge: ONE batch of three statements (one trip). The state of a device sign-in and the version of the container come from memory (what the bridge last saw);
 /// nothing asks the provider or the container here, that is what "Test" is for. Permission <c>ai.read</c>; no key is read, only whether one is stored.
 /// </summary>
+[Tool(Main = true)]
 public sealed class ReadAiOverview(ProviderRegistry registry, TimeProvider time) : Service<None, AiOverview>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");

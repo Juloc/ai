@@ -10,6 +10,7 @@ namespace Ai;
 // and they are exempt from the trip budget for the same reason (PERF-01, PERF-02). The statements they need run in the stores of Logic/, on connections of their own.
 
 /// <summary>Tries a provider: asks its state and lists its models. Changes nothing. Ten tries a minute and person. Permission <c>ai.write</c> (it uses the provider's quota and the key).</summary>
+[NoTool("it uses the key and the quota of a provider")]
 public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore settings, RateLimit limit) : Service<string, ProviderTest>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.write");
@@ -34,6 +35,7 @@ public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore sett
 }
 
 /// <summary>The models of every provider that is on, for the models page. Live (kept for a minute); a provider that does not answer is named. Permission <c>ai.read</c>.</summary>
+[Tool(Main = true)]
 public sealed class ReadModels(ModelCatalog catalog) : Service<None, ModelList>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.read");
@@ -42,6 +44,7 @@ public sealed class ReadModels(ModelCatalog catalog) : Service<None, ModelList>
 }
 
 /// <summary>Starts the device sign-in of the Codex bridge (a running one is reused): the page then shows the address and the code, the person signs in in their own browser. No password goes through this app. Permission <c>ai.write</c>.</summary>
+[NoTool("it starts the sign-in of a ChatGPT account (a credential flow)")]
 public sealed class CodexStartLogin(ProviderRegistry registry, AiSettingsStore settings, ProviderStore providers, AuditStore audit, RateLimit limit) : Service<None, CodexLoginState>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.write");
@@ -62,6 +65,7 @@ public sealed class CodexStartLogin(ProviderRegistry registry, AiSettingsStore s
 }
 
 /// <summary>Cancels a running device sign-in. Permission <c>ai.write</c>.</summary>
+[NoTool("it works on the sign-in of a ChatGPT account (a credential flow)")]
 public sealed class CodexCancelLogin(ProviderRegistry registry, AuditStore audit) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.write");
@@ -75,9 +79,10 @@ public sealed class CodexCancelLogin(ProviderRegistry registry, AuditStore audit
 }
 
 /// <summary>Signs the ChatGPT account out of the Codex bridge (the sign-in lives in the container's own volume). Permission <c>ai.write</c>.</summary>
+[NoTool("it signs the ChatGPT account out of the bridge")]
 public sealed class CodexLogout(ProviderRegistry registry, AuditStore audit) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.write");
+    public override ServiceInfo Info => new(Op.Execute, "ai.write") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -88,6 +93,7 @@ public sealed class CodexLogout(ProviderRegistry registry, AuditStore audit) : S
 }
 
 /// <summary>Runs the self-test of the Codex container now (it also runs when the bridge is switched on and once a day). Six a minute. The result is stored and counted by the gateway. Permission <c>ai.write</c>.</summary>
+[NoTool("it spends the quota of the ChatGPT account on a test")]
 public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore audit, RateLimit limit) : Service<None, CodexSelfTestResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.write");
@@ -102,6 +108,7 @@ public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore 
 }
 
 /// <summary>The plan windows of the ChatGPT account and the reserve mark, for the Codex card (Execute: it asks the container, only while the bridge runs). Permission <c>ai.read</c>.</summary>
+[NoTool("it asks the Codex container, which is not a plain read")]
 public sealed class ReadCodexReserve(CodexReserve reserve) : Service<None, ReserveState>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.read");
