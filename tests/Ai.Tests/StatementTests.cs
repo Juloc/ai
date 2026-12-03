@@ -321,6 +321,8 @@ public sealed class StatementTests
         var history = await env.Kit.Data.QueryAsync("select tool || ':' || result from mcp_calls order by id", r => r.GetString(0), TestContext.Current.CancellationToken);
         Assert.Contains("notes_add_item:approval_waiting", history);
         Assert.Contains("notes_add_item:approval_done", history);
+        Assert.Single(history, h => h == "notes_add_item:approval_done");                // one line per outcome (it was written twice: by the flow and by the door)
+        Assert.Single(history, h => h == "notes_add_item:approval_waiting");
         AssertNoModeChosen(world);
     }
 
@@ -336,7 +338,7 @@ public sealed class StatementTests
         Assert.Empty(world.Written);
         Assert.Equal(1, world.App.Count(c => c.Body.Contains("tools/call")));          // only the first, refused call reached the app
         var history = await env.Kit.Data.QueryAsync("select tool || ':' || result from mcp_calls order by id", r => r.GetString(0), TestContext.Current.CancellationToken);
-        Assert.Contains("notes_add_item:approval_waiting", history); Assert.Contains("notes_add_item:approval_denied", history);
+        Assert.Contains("notes_add_item:approval_waiting", history); Assert.Single(history, h => h == "notes_add_item:approval_denied");
         // a value is in no table, in no line of the log: this app only carries it, JulOS keeps it
         Assert.DoesNotContain(Secret, await env.DumpAsync());
         Assert.DoesNotContain(Secret, string.Join('\n', env.Log));

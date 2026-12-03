@@ -219,7 +219,9 @@ public static class McpRoutes
                     var resultCode = reply.Code.StartsWith("approval_", StringComparison.Ordinal) || reply.Refused is not null ? reply.Code
                         : !reply.Reached ? "source_unavailable" : reply.Error is not null ? "source_error" : reply.Result is { } rr && rr.ValueKind == JsonValueKind.Object && rr.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
                     // without a line in the history no data leaves this door
-                    if (!await Audit(shown, resultCode)) { await Error(ctx, 200, id, -32603, "internal_error", "Der Verlauf konnte nicht geschrieben werden."); return; }
+                    // the approval flow writes its own lines (approval_done, approval_denied, approval_ended, approval_unclear) where they happen, also for the worker that runs after the agent left: writing them here again made every outcome appear twice
+                    var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
+                    if (!flowWroteIt && !await Audit(shown, resultCode)) { await Error(ctx, 200, id, -32603, "internal_error", "Der Verlauf konnte nicht geschrieben werden."); return; }
                     if (reply.Refused is { } refused) { await Error(ctx, 200, id, -32603, refused, refused == "not_permitted" ? "Dieser Zugang darf diese App nicht benutzen." : "JulOS hat den Aufruf nicht freigegeben."); return; }
                     if (!reply.Reached) { await Error(ctx, 200, id, -32603, "source_unavailable", "Die Quelle ist nicht erreichbar."); return; }
                     await Write(ctx, 200, w =>

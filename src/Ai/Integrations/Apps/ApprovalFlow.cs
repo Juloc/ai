@@ -157,6 +157,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             danger = "dangerous"; refusal = again;
             await Line(client.Name, shownName, "approval_waiting");       // asked again, with the second factor this time
         }
+        await Line(client.Name, shownName, "approval_ended");
         return Said("approval_ended", "The request could not be approved. Nothing was done.", "approval_ended");
     }
 
