@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## 0.2.0 (2026-12-03)
 
 - **Fixed: every outcome of an approval was written twice to the history** (`approval_done`, `approval_denied`, `approval_ended`, `approval_unclear`): the approval flow and the door both wrote the line. The flow writes it (also for the worker that runs after the agent left); the door skips it.
 
