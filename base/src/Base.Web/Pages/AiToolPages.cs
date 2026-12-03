@@ -140,7 +140,7 @@ internal sealed class AiActivityPage(ReadToolActivity read, ClaimToolUndo claim,
         new("aiact.col.result", static (ref Html h, ToolActivityRow r) =>
         {
             if (r.Undone) { Badge.Write(ref h, "aiact.undone", "accent"); return; }
-            h.Open(Tag.Span); h.Class("badge"u8); h.Class(ResultKind(r.Result));
+            h.Open(Tag.Span); h.Class("badge"u8); h.Class(Badge.ClassOf(ResultKind(r.Result)));
             if (!h.TryT("aiact.result." + r.Result)) h.Text(r.Result);
             h.Close(Tag.Span);
             if (r.Mode == AiToolState.DoAndTell) { h.Open(Tag.Div); h.Class("muted"u8); h.T("aiact.did_and_told"); h.Close(Tag.Div); }

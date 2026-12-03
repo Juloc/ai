@@ -59,7 +59,7 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// <summary>What the app is, in a sentence people read (English required, German expected). The app's name when not given.</summary>
     public Localized? Description { get; init; }
 
-    /// <summary>The icon of the app: a name from the icon file of the base (<c>Base.Ui/Icons/icons.svg</c>).</summary>
+    /// <summary>The icon of the app: a name from the icon file of the base (<c>Base.Ui/Kit/icons.svg</c>).</summary>
     public string Icon { get; init; } = "grid";
 
     /// <summary>
