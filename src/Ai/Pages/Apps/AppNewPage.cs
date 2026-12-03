@@ -33,8 +33,7 @@ public sealed class AppNewPage(CreateApp create) : Page
                 new El(Tag.Div, new LinkButton("/apps/" + made.Id, "apps.key_done", ButtonKind.Primary)).Class("form-actions")));
             return;
         }
-        page.Add(new Card("apps.new",
-            new ProblemNotice(Form.Problem),
-            new Form("/apps/new", [.. AppForm.Fields(Form, null), new El(Tag.Div, new Button("apps.create")).Class("form-actions")])));
+        page.Add(new ProblemNotice(Form.Problem));
+        page.Add(new Form("/apps/new", [.. AppForm.Cards(Form, null), new El(Tag.Div, new Button("apps.create")).Class("form-actions")]));
     }
 }

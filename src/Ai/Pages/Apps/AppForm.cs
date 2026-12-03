@@ -20,16 +20,25 @@ internal static class AppForm
         return new AppInput(form.Get("name").Trim(), allowed, Limit("daily"), Limit("monthly"), rate, form.Get("files") == "1", [.. CheckList.Read(form, "scopes", ScopeRows)], form.Get("sensitive") == "1", form.Get("fallback").Trim());
     }
 
-    public static IComponent[] Fields(FormState form, AiApp? a) =>
-    [
-        new FormControl("name", "apps.name", form, maxLength: AiRules.MaxNameLength, start: a?.Name ?? "").Required().Hints("off").Raw(),
-        new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Hint("apps.allowed_hint").Hints("off").Raw(),
-        new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
-        new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a?.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
-        new FormControl("rate", "apps.rate", form, ControlKind.Number, start: (a?.RatePerMinute ?? 30).ToString()).Range("1", AiRules.MaxRatePerMinute.ToString()),
-        new FormSwitch("files", "apps.files", form, a?.AllowFiles ?? false, "apps.files_hint"),
-        new CheckList("scopes", "apps.scopes", form, [.. ScopeRows.Select(r => r with { On = a?.Scopes.Contains(r.Value) ?? r.Value == "ai" })]),
-        new FormSwitch("sensitive", "apps.sensitive", form, a?.Sensitive ?? false, "apps.sensitive_hint"),
-        new FormControl("fallback", "apps.fallback", form, maxLength: 200, start: a?.FallbackModel ?? "").Hint("apps.fallback_hint").Hints("off").Raw(),
-    ];
+    /// <summary>The cards of the form, in the order of the design: the name, the budget, the models (the allowed ones as chips, then the list to change), then the switches and what the key may do.</summary>
+    public static IComponent[] Cards(FormState form, AiApp? a)
+    {
+        var models = new List<IComponent>();
+        if (a is { Allowed.Length: > 0 }) models.Add(new ChipRow([.. a.Allowed.Select(m => new ChipLink("/models", m)), new ChipLink("/models", null, "apps.add_model", add: true)]));
+        models.Add(new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Hint("apps.allowed_hint").Hints("off").Raw());
+        models.Add(new FormControl("fallback", "apps.fallback", form, maxLength: 200, start: a?.FallbackModel ?? "").Hint("apps.fallback_hint").Hints("off").Raw());
+        return
+        [
+            new Card(null, new FormControl("name", "apps.name", form, maxLength: AiRules.MaxNameLength, start: a?.Name ?? "").Required().Hints("off").Raw()),
+            new Card("apps.budget",
+                new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
+                new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a?.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
+                new FormControl("rate", "apps.rate", form, ControlKind.Number, start: (a?.RatePerMinute ?? 30).ToString()).Range("1", AiRules.MaxRatePerMinute.ToString())),
+            new Card("apps.models", [.. models]),
+            new Card(null,
+                new FormSwitch("files", "apps.files", form, a?.AllowFiles ?? false, "apps.files_hint"),
+                new FormSwitch("sensitive", "apps.sensitive", form, a?.Sensitive ?? false, "apps.sensitive_hint"),
+                new CheckList("scopes", "apps.scopes", form, [.. ScopeRows.Select(r => r with { On = a?.Scopes.Contains(r.Value) ?? r.Value == "ai" })])),
+        ];
+    }
 }

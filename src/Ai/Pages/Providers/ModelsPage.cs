@@ -10,13 +10,6 @@ public sealed class ModelsPage(ReadModels read) : Page
 {
     private ModelList _list = new([], [], null);
 
-    private static readonly Column<ModelView>[] Columns =
-    [
-        new("models.col.id", static (ref Html h, ModelView r) => h.Text(r.Id)),
-        new("models.col.name", static (ref Html h, ModelView r) => h.Text(r.Name)) { From = ColumnFrom.M },
-        new("models.col.tags", static (ref Html h, ModelView r) => { if (r.Default) Badge.Write(ref h, "models.default", "ok"); if (r.Free) Badge.Write(ref h, "models.free", "neutral"); }),
-    ];
-
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, default);
@@ -26,8 +19,10 @@ public sealed class ModelsPage(ReadModels read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("models.title").Back("/providers");
+        page.Title("models.title").Back("/providers").Layout("columns");
         if (_list.Unavailable.Count > 0) page.Add(new Notice("warn", new Say("models.unavailable", ("list", string.Join(", ", _list.Unavailable)))));
-        page.Add(new Card("models.title", new Table<ModelView>(_list.Models, Columns, "models.empty")));
+        if (_list.Models.Count == 0) { page.Add(new EmptyState("spark", "models.title", "models.empty")); return; }
+        page.Add(new ListCard(null, new RowList([.. _list.Models.Select(m => new ListRow(new Lead("spark"), new Text(m.Id), m.Name.Length > 0 && m.Name != m.Id ? new Sub(new Text(m.Name)) : null, null,
+            m.Default ? new Badge("models.default", "ok") : new Text(""), m.Free ? new Badge("models.free", "wait") : new Text("")))])));
     }
 }

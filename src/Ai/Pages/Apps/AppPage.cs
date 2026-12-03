@@ -65,20 +65,14 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
         page.TitleOf(a.Name).Back("/apps").Layout("narrow stack");
         if (_newKey is not null)
             page.Add(new Card("apps.key_title", new Muted("apps.key_once"), new CopyText(_newKey, "apps.key_copy")));
-        page.Add(new Card("apps.key_card",
-            new Notice(a.Active ? "ok" : "warn", new T(a.Active ? "apps.active" : "apps.blocked")),
-            new El(Tag.P, new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
-            new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
-            _canWrite ? new Form("/apps/" + a.Id,
-                new HiddenField("do", a.Active ? "block" : "unblock"),
-                new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary),
-                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger)).Class("form-actions")) : new Text(""),
-            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline)).Class("form-actions")) : new Text("")));
-        page.Add(new Card("apps.entry",
-            new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
-            _canWrite
-                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save")).Class("form-actions")])
-                : new El(Tag.P, new T("apps.read_only")).Class("muted")));
+        page.Add(new El(Tag.P, new Badge(a.Active ? "apps.active" : "apps.blocked", a.Active ? "ok" : "no"), new Text(" "), new Say("apps.key_hint", ("hint", a.KeyHint)), new Text(" "), new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"));
+        if (!_canWrite) { page.Add(new El(Tag.P, new T("apps.read_only")).Class("muted")); return; }
+        page.Add(new Form("/apps/" + a.Id, new ChipRow(
+            new ChipButton(a.Active ? "apps.block" : "apps.unblock", "do", a.Active ? "block" : "unblock"),
+            new ChipButton("apps.new_key", "do", "key", Ic.Key))));
+        page.Add(new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null));
+        page.Add(new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Cards(Form, a), new El(Tag.Div, new Button("common.save")).Class("form-actions")]));
+        page.Add(new DelRow("/apps/" + a.Id + "/delete", "apps.delete_row", "apps.delete_row_sub"));
     }
 }
 

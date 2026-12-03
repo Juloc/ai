@@ -36,12 +36,12 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
                 new El(Tag.Div, new LinkButton("/mcp/" + made.Id, "apps.key_done", ButtonKind.Primary)).Class("form-actions")));
             return;
         }
-        page.Add(new Card("mcp.new",
-            new ProblemNotice(Form.Problem),
-            new Form("/mcp/new",
+        page.Add(new ProblemNotice(Form.Problem));
+        page.Add(new Form("/mcp/new",
+            new Card(null,
                 new FormControl("name", "mcp.name", Form, maxLength: McpRules.MaxNameLength).Required().Hints("off").Raw(),
-                new FormControl("expires", "mcp.expires", Form, ControlKind.Date).Hint("mcp.expires_hint"),
-                new El(Tag.Div, new Button("mcp.create")).Class("form-actions"))));
+                new FormControl("expires", "mcp.expires", Form, ControlKind.Date).Hint("mcp.expires_hint")),
+            new El(Tag.Div, new Button("mcp.create")).Class("form-actions")));
     }
 }
 
@@ -52,13 +52,6 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
     private McpClientView _view = null!;
     private bool _canWrite;
     private string? _newKey;
-
-    private static readonly Column<McpCall>[] CallColumns =
-    [
-        new("mcp.col.at", static (ref Html h, McpCall r) => h.At(r.At)),
-        new("mcp.col.tool", static (ref Html h, McpCall r) => h.Text(r.Tool)),
-        new("mcp.col.result", static (ref Html h, McpCall r) => h.Text(r.Result)),
-    ];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -95,14 +88,14 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         var k = _view.Client;
         page.TitleOf(k.Name).Back("/mcp").Layout("narrow stack");
         if (_newKey is not null) page.Add(new Card("mcp.key_title", new Muted("mcp.key_once"), new CopyText(_newKey, "apps.key_copy")));
-        page.Add(new Card("mcp.client_card",
-            new Notice(k.Active ? "ok" : "warn", new T(k.Active ? "apps.active" : "apps.blocked")),
-            new El(Tag.P, new Say("apps.key_hint", ("hint", k.KeyHint))).Class("muted"),
-            new El(Tag.P, k.ExpiresAt is { } e ? new Say("mcp.ends", ("when", e.ToString("yyyy-MM-dd"))) : new T("mcp.no_end")).Class("muted"),
-            _canWrite ? new Form("/mcp/" + k.Id, new HiddenField("do", k.Active ? "block" : "unblock"),
-                new El(Tag.Div, new Button(k.Active ? "apps.block" : "apps.unblock", k.Active ? ButtonKind.Outline : ButtonKind.Primary), new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger)).Class("form-actions")) : new Text(""),
-            _canWrite ? new Form("/mcp/" + k.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline)).Class("form-actions")) : new Text("")));
-        page.Add(new Card("mcp.calls", new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty")));
+        page.Add(new El(Tag.P, new Badge(k.Active ? "apps.active" : "apps.blocked", k.Active ? "ok" : "no"), new Text(" "), new Say("apps.key_hint", ("hint", k.KeyHint)), new Text(" "),
+            k.ExpiresAt is { } e ? new Say("mcp.ends", ("when", e.ToString("yyyy-MM-dd"))) : new T("mcp.no_end")).Class("muted"));
+        if (_canWrite)
+            page.Add(new Form("/mcp/" + k.Id, new ChipRow(
+                new ChipButton(k.Active ? "apps.block" : "apps.unblock", "do", k.Active ? "block" : "unblock"),
+                new ChipButton("apps.new_key", "do", "key", Ic.Key))));
+        page.Add(_view.Calls.Count == 0 ? new Card("mcp.calls", new Muted("mcp.calls_empty")) : new ListCard("mcp.calls", new RowList([.. _view.Calls.Select(McpPage.CallRow)])));
+        if (_canWrite) page.Add(new DelRow("/mcp/" + k.Id + "/delete", "mcp.delete_row", "mcp.delete_row_sub"));
     }
 }
 

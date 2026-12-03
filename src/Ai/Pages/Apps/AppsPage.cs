@@ -2,20 +2,12 @@ using Base.Ui;
 
 namespace Ai.Apps;
 
-/// <summary>The apps that use the gateway: name, state, what the key may do, and what they used today and this month against their budgets. The key itself is never here (only its last four characters on the app's page).</summary>
+/// <summary>The apps that use the gateway: name, state and what they used today against their daily budget, as rows; the last row makes a new app. The key itself is never here (only its last four characters on the app's page).</summary>
 [Page("/apps", "ai.read")]
 public sealed class AppsPage(ReadApps read) : Page
 {
     private IReadOnlyList<AppRow> _apps = [];
     private bool _canWrite;
-
-    private static readonly Column<AppRow>[] Columns =
-    [
-        new("apps.col.name", static (ref Html h, AppRow r) => h.Text(r.App.Name)) { Link = static (ref Html h, AppRow r) => h.SetUrl(Attr.Href, "/apps/", r.App.Id) },
-        new("apps.col.state", static (ref Html h, AppRow r) => Badge.Write(ref h, r.App.Active ? "apps.active" : "apps.blocked", r.App.Active ? "ok" : "neutral")),
-        new("apps.col.day", static (ref Html h, AppRow r) => { h.Num(r.DayUsed, 0); if (r.App.DailyTokens is { } d) { h.Text(" / "); h.Num(d, 0); } }) { From = ColumnFrom.M },
-        new("apps.col.month", static (ref Html h, AppRow r) => { h.Num(r.MonthUsed, 0); if (r.App.MonthlyTokens is { } m) { h.Text(" / "); h.Num(m, 0); } }) { From = ColumnFrom.M },
-    ];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -27,8 +19,24 @@ public sealed class AppsPage(ReadApps read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("apps.title").Sub("apps.sub");
-        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "apps.new", ButtonKind.Primary)));
-        page.Add(new Card("apps.title", new Table<AppRow>(_apps, Columns, "apps.empty")));
+        page.Title("apps.title").Layout("columns");
+        if (_apps.Count == 0 && !_canWrite) { page.Add(new EmptyState("grid", "apps.title", "apps.empty")); return; }
+        var rows = _apps.Select(Row).ToList();
+        if (_canWrite) rows.Add(new AddRow("/apps/new", "apps.new"));
+        page.Add(new ListCard(null, new RowList([.. rows])));
+    }
+
+    private static IComponent Row(AppRow r)
+    {
+        var a = r.App;
+        IComponent sub;
+        if (!a.Active) sub = new Seq(new Meter(0, 100) { Bare = true, LabelText = a.Name }, new Sub(new T("apps.blocked_line")));
+        else if (a.DailyTokens is { } limit and > 0)
+        {
+            var share = (int)Math.Min(100, r.DayUsed * 100 / limit);
+            sub = new Seq(new Meter(share, 100) { Bare = true, LabelText = a.Name, Tone = share >= 80 ? "warn" : "" }, new Sub(new Say("apps.share_today", ("percent", share.ToString()))));
+        }
+        else sub = new Sub(new Say("apps.tokens_today", ("n", r.DayUsed.ToString())));
+        return new ListRow(new Lead("grid"), new Text(a.Name), sub, "/apps/" + a.Id, new Badge(a.Active ? "apps.active" : "apps.blocked", a.Active ? "ok" : "no"));
     }
 }

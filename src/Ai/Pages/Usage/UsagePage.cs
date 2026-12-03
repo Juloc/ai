@@ -2,29 +2,12 @@ using Base.Ui;
 
 namespace Ai.Usage;
 
-/// <summary>What was used: per day, app, provider and model, and per person across all apps (only the first 8 characters of a label are ever shown), with the limits per person. Counters only, never a text.</summary>
+/// <summary>What was used: the tokens of the last 7 days as bars, per app, and per person across all apps (only the first 8 characters of a label are ever shown), with the limits per person. Counters only, never a text.</summary>
 [Page("/usage", "ai.read", MaxBody = 4096)]
-public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
+public sealed class UsagePage(ReadUsage read, SavePersonLimits save, TimeProvider time) : Page
 {
     private UsageView _view = new([], [], null, null);
     private bool _canWrite;
-
-    private static readonly Column<UsageRow>[] Columns =
-    [
-        new("usage.col.day", static (ref Html h, UsageRow r) => h.ShortDate(r.Day)),
-        new("usage.col.app", static (ref Html h, UsageRow r) => h.Text(r.App)),
-        new("usage.col.model", static (ref Html h, UsageRow r) => h.Text(r.Provider + "/" + r.Model)) { From = ColumnFrom.M },
-        new("usage.col.requests", static (ref Html h, UsageRow r) => h.Num(r.Requests, 0)),
-        new("usage.col.tokens", static (ref Html h, UsageRow r) => h.Num(r.TokensIn + r.TokensOut, 0)),
-    ];
-
-    private static readonly Column<PersonUsage>[] PersonColumns =
-    [
-        new("usage.col.person", static (ref Html h, PersonUsage r) => h.Text(r.Label + "…")),
-        new("usage.col.requests", static (ref Html h, PersonUsage r) => h.Num(r.Requests, 0)),
-        new("usage.col.today", static (ref Html h, PersonUsage r) => h.Num(r.TokensToday, 0)),
-        new("usage.col.month", static (ref Html h, PersonUsage r) => h.Num(r.TokensMonth, 0)),
-    ];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -44,9 +27,15 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("usage.title").Sub("usage.sub");
-        page.Add(new Card("usage.days", new Table<UsageRow>(_view.Rows, Columns, "usage.empty")));
-        page.Add(new Card("usage.persons", new Muted("usage.persons_hint"), new Table<PersonUsage>(_view.Persons, PersonColumns, "usage.persons_empty")));
+        page.Title("usage.title").Layout("columns");
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var days = Enumerable.Range(0, 7).Select(i => today.AddDays(i - 6)).Select(d => (Day: d, Value: _view.Rows.Where(r => r.Day == d).Sum(r => r.TokensIn + r.TokensOut))).ToList();
+        page.Add(new Card("usage.days", new Bars(days)));
+        var perApp = _view.Rows.GroupBy(r => r.App).Select(g => (App: g.Key, Calls: g.Sum(r => r.Requests), Tokens: g.Sum(r => r.TokensIn + r.TokensOut))).OrderByDescending(a => a.Tokens).ToList();
+        page.Add(perApp.Count == 0 ? new Card("usage.apps", new Muted("usage.empty"))
+            : new ListCard("usage.apps", new RowList([.. perApp.Select(a => new ListRow(new Lead("grid"), new Text(a.App), new Sub(new Say("usage.calls", ("n", a.Calls.ToString()))), null, new El(Tag.B, new Num(a.Tokens))))])));
+        page.Add(_view.Persons.Count == 0 ? new Card("usage.persons", new Muted("usage.persons_empty"))
+            : new ListCard("usage.persons", new RowList([.. _view.Persons.Select(p => new ListRow(new Lead("user"), new Text(p.Label + "…"), new Sub(new Say("usage.person_line", ("calls", p.Requests.ToString()), ("today", p.TokensToday.ToString()))), null, new El(Tag.B, new Num(p.TokensMonth))))])));
         if (_canWrite)
             page.Add(new Card("usage.limits", new Muted("usage.limits_hint"),
                 new Form("/usage",
@@ -54,4 +43,10 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
                     new FormControl("month", "usage.limit_month", Form, ControlKind.Number, start: _view.PersonMonthTokens?.ToString() ?? ""),
                     new El(Tag.Div, new Button("common.save")).Class("form-actions"))));
     }
+}
+
+/// <summary>A number in the person's language (a count of tokens): the Kit writer, for a place that takes a part.</summary>
+internal sealed class Num(long value) : IComponent
+{
+    public void Write(ref Html h) => h.Num(value, 0);
 }

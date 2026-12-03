@@ -7,7 +7,7 @@ using Base.Web.Settings;
 namespace Ai.Providers;
 
 /// <summary>
-/// The settings of the AI: the switch and the default model, and one card per provider: switch, key (stored encrypted, never shown again), test; for the Codex bridge the ChatGPT device sign-in and the self-test of its container.
+/// The settings of the AI: a card with the switch, the default model and the reserve, and one card per provider: its switch, key (stored encrypted, never shown again), test; for the Codex bridge the ChatGPT device sign-in and the self-test of its container.
 /// Plain forms to this page; which button was pressed is the field <c>do</c>. "Test", the sign-in and the self-test call another program, so their results stand on the page as the post left it. Saving a key is a step with a
 /// step-up (AUTH-15): the pipeline leads to the confirm page and back.
 /// </summary>
@@ -103,71 +103,73 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
 
     public override void Define(PageBody page)
     {
-        page.Title("providers.title").Layout("narrow stack");
-        page.Add(new Card("providers.general",
-            new Muted("providers.general_hint"),
+        page.Title("providers.title").Layout("columns");
+        page.Add(new Card(null,
             new ProblemNotice(Form.Value("do") == "settings" ? Form.Problem : null),
             new Form("/providers",
                 new HiddenField("do", "settings"),
                 new FormSwitch("enabled", "providers.enabled", Form, _view.Settings.Enabled, "providers.enabled_hint"),
                 new FormControl("model", "providers.model", Form, maxLength: 200, start: _view.Settings.DefaultModel ?? "").Hint("providers.model_hint").Hints("off").Raw(),
-                new FormControl("reserve", "providers.reserve", Form, ControlKind.Number, start: _view.Settings.CodexReservePercent.ToString()).Hint("providers.reserve_hint").Range("0", "100"),
+                new FormSlider("reserve", "providers.reserve", Form, 0, 100, _view.Settings.CodexReservePercent),
+                new El(Tag.P, new T("providers.reserve_hint")).Class("muted"),
                 _canWrite ? new El(Tag.Div, new Button("common.save")).Class("form-actions") : new Text(""))));
         foreach (var p in _view.Providers) if (p.Id != "codex" && p.Id != AiRules.FakeId) page.Add(KeyCard(p));
         page.Add(CodexCard());
-        page.Add(new El(Tag.P, new El(Tag.A, new T("providers.models_link")).Set(Attr.Href, "/models")).Class("muted"));
+        page.Add(new ListCard(null, new RowList(new ListRow(new Lead("list"), new T("providers.models_row"), new Sub(new T("providers.models_link")), "/models"))));
     }
+
+    /// <summary>The head of a provider's card: its lead, its name, what it is, and its switch (a button of its own form, so it works without script).</summary>
+    private IComponent Head(ProviderView p, string subKey) => _canWrite
+        ? new SwitchRow("/providers", new T("provider.short." + p.Id), new T(subKey), p.Enabled, "enabled", p.Enabled ? "0" : "1", "providers.on", new Lead("plug"), new HiddenField("do", "switch"), new HiddenField("provider", p.Id))
+        : new RowList(new ListRow(new Lead("plug"), new T("provider.short." + p.Id), new Sub(new T(subKey)), null, new Badge(p.Enabled ? "overview.on" : "overview.off", p.Enabled ? "ok" : "no")));
 
     private IComponent KeyCard(ProviderView p)
     {
-        IComponent result = new Text("");
-        if (_tested is { } t && t.Id == p.Id) result = t.Result.Ok ? new Notice("ok", new Say("providers.test_ok", ("n", t.Result.Models.ToString()))) : new Notice("warn", new Say("providers.test_failed", ("code", t.Result.Code ?? "?")));
-        else if (_testFailed is { } f && f.Id == p.Id) result = new ProblemNotice(f.Error);
-        var items = new List<IComponent>
-        {
-            new Muted("providers.key_intro"),
-            p.Trusted ? new Text("") : new Notice("warn", new T("providers.untrusted")),
-            new Notice(p.KeySet ? "ok" : "", new T(p.KeySet ? "providers.key_set" : "providers.key_none")),
-            result,
-        };
-        if (!_canWrite) return new Card("provider." + p.Id, [.. items]);
-        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", p.Id), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save")).Class("form-actions")));
-        items.Add(new Form("/providers", new HiddenField("do", "key"), new HiddenField("provider", p.Id),
+        var items = new List<IComponent> { Head(p, p.KeySet ? "providers.key_set" : "providers.key_none") };
+        if (!p.Trusted) items.Add(new QuietLine("globe", new T("providers.untrusted_short")));
+        if (_tested is { } t && t.Id == p.Id) items.Add(t.Result.Ok ? new Notice("ok", new Say("providers.test_ok", ("n", t.Result.Models.ToString()))) : new Notice("warn", new Say("providers.test_failed", ("code", t.Result.Code ?? "?"))));
+        else if (_testFailed is { } f && f.Id == p.Id) items.Add(new ProblemNotice(f.Error));
+        if (!_canWrite) return new Card(null, [.. items]);
+        items.Add(new Form("/providers", new HiddenField("provider", p.Id),
             new FormControl("key", "providers.key", Form, ControlKind.Password, maxLength: 300).Hint(p.KeySet ? "providers.key_kept" : "providers.key_hint").Hints("off").NoEcho(),
-            new El(Tag.Div,
-                new Button("providers.key_save"),
-                new Button("providers.test", ButtonKind.Outline) { Name = "do", Value = "test" },
-                p.KeySet ? new Button("providers.key_clear", ButtonKind.QuietDanger) { Name = "do", Value = "key-clear" } : new Text("")).Class("form-actions").Class("reverse")));
-        return new Card("provider." + p.Id, [.. items]);
+            new ChipRow(
+                new ChipButton("providers.key_save", "do", "key"),
+                new ChipButton("providers.test", "do", "test"),
+                p.KeySet ? new ChipButton("providers.key_clear", "do", "key-clear") : new Text(""))));
+        return new Card(null, [.. items]);
     }
 
     private IComponent CodexCard()
     {
         var p = _view.Providers.First(x => x.Id == "codex");
         var codex = _view.Codex;
-        var items = new List<IComponent> { new Muted("providers.codex_intro") };
+        var items = new List<IComponent> { Head(p, "providers.codex_sub") };
         if (_testFailed is { Id: "codex" } f) items.Add(new ProblemNotice(f.Error));
         items.Add(new Notice(codex.SidecarReachable ? "ok" : "warn", codex.SidecarReachable ? new Say("providers.codex_container", ("version", codex.SidecarVersion ?? "?")) : new T("providers.codex_unreachable")));
         var last = _selfTested ?? codex.SelfTest;
         items.Add(last is null ? new Notice("", new T("providers.selftest_none")) : last.Ok ? new Notice("ok", new T("providers.selftest_green")) : new Notice("warn", new Say("providers.selftest_red", ("failed", string.Join(", ", last.Failed)))));
         if (_reserve is { Plan: { } plan } rs)
         {
-            foreach (var w in plan.Windows) items.Add(new Notice(w.UsedPercent >= rs.Percent ? "warn" : "ok", new Say("providers.plan_window", ("used", Math.Round(w.UsedPercent).ToString("0")), ("mark", rs.Percent.ToString()), ("minutes", (w.Minutes ?? 0).ToString()))));
+            foreach (var w in plan.Windows)
+            {
+                var used = (int)Math.Clamp(Math.Round(w.UsedPercent), 0, 100);
+                items.Add(new Meter(used, 100) { Bare = true, LabelKey = "providers.window_label", Tone = used >= rs.Percent ? "warn" : "" });
+                items.Add(new El(Tag.P, new Say("providers.plan_window", ("used", used.ToString()), ("mark", rs.Percent.ToString()), ("minutes", (w.Minutes ?? 0).ToString()))).Class("muted"));
+            }
             if (rs.StopUntil is not null) items.Add(new Notice("warn", new T("providers.reserve_active")));
         }
         var login = codex.Login;
         if (login.State is "starting" or "waiting")
             items.Add(new Notice("", login.Url is null ? new T("providers.login_starting") : new Say("providers.login_waiting", ("url", login.Url), ("code", login.Code ?? "?"))));
         else if (login.State is "failed" or "expired" or "cancelled") items.Add(new Notice("warn", new Say("providers.login_ended", ("state", login.State))));
-        if (!_canWrite) return new Card("provider.codex", [.. items]);
-        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", "codex"), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save")).Class("form-actions")));
+        if (!_canWrite) return new Card(null, [.. items]);
         items.Add(new Form("/providers", new HiddenField("provider", "codex"),
-            new El(Tag.Div,
-                new Button("providers.login") { Name = "do", Value = "codex-login" },
-                new Button("providers.selftest", ButtonKind.Outline) { Name = "do", Value = "codex-selftest" },
-                new Button("providers.test", ButtonKind.Outline) { Name = "do", Value = "test" },
-                login.State is "starting" or "waiting" ? new Button("providers.login_cancel", ButtonKind.Quiet) { Name = "do", Value = "codex-cancel" } : new Text(""),
-                new Button("providers.logout", ButtonKind.QuietDanger) { Name = "do", Value = "codex-logout" }).Class("form-actions").Class("reverse")));
-        return new Card("provider.codex", [.. items]);
+            new ChipRow(
+                new ChipButton("providers.selftest", "do", "codex-selftest"),
+                new ChipButton("providers.test", "do", "test"),
+                new ChipButton("providers.login", "do", "codex-login"),
+                login.State is "starting" or "waiting" ? new ChipButton("providers.login_cancel", "do", "codex-cancel") : new Text(""),
+                new ChipButton("providers.logout", "do", "codex-logout"))));
+        return new Card(null, [.. items]);
     }
 }
