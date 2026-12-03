@@ -12,7 +12,7 @@ using static Ai.Tests.AiGatewayTests;
 namespace Ai.Tests;
 
 /// <summary>
-/// The MCP door (A5): the clients and their keys, /api/mcp/v1 (initialize, tools/list, tools/call, the switch, the lock, the rate, the history) and the source JulOS ("Connect with JulOS", this app asks), with a fake tool door of JulOS in memory.
+/// The MCP door (A5): the clients and their keys, /api/agents/v1 (initialize, tools/list, tools/call, the switch, the lock, the rate, the history) and the source JulOS ("Connect with JulOS", this app asks), with a fake tool door of JulOS in memory.
 /// </summary>
 public sealed class McpTests
 {
@@ -46,6 +46,16 @@ public sealed class McpTests
     {
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
         await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        if (scopes.Length == 0) await SetHub(env, origin);          // JulOS is the hub's address, nothing else
+    }
+
+    /// <summary>The hub this app is switched on with: the address JulOS is recognised by.</summary>
+    internal static async Task SetHub(Env env, string origin)
+    {
+        var hub = env.Svc<Base.Web.HubSettingsStore>();
+        await hub.SaveAsync(origin, "ai", "throwaway-secret-0123456789abcdef", true, TestContext.Current.CancellationToken);
+        await hub.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(origin, hub.ActiveOrigin);
     }
 
     private static async Task<(Env Env, FakeJulos Julos, Guid ClientId, string Key)> SetupAsync(bool enable = true, bool linked = true, string name = "Claude Code")
@@ -62,13 +72,15 @@ public sealed class McpTests
 
     private static Task<HttpResponseMessage> Rpc(Env env, string? key, string json)
     {
-        var req = new HttpRequestMessage(HttpMethod.Post, "/api/mcp/v1") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/agents/v1") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         return env.Http.SendAsync(req, TestContext.Current.CancellationToken);
     }
 
     private static async Task<JsonElement> J(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
     private static async Task<string> RpcCode(HttpResponseMessage r) => (await J(r)).GetProperty("error").GetProperty("data").GetProperty("code").GetString()!;
+    /// <summary>The tools of a list without the one this door has itself (ai.approval_wait).</summary>
+    private static List<JsonElement> OwnTools(JsonElement list) => [.. list.GetProperty("result").GetProperty("tools").EnumerateArray().Where(t => t.GetProperty("name").GetString() != McpRules.ApprovalWaitTool)];
     private const string List = """{"jsonrpc":"2.0","id":7,"method":"tools/list"}""";
 
     [Fact]
@@ -155,7 +167,7 @@ public sealed class McpTests
         var (env, julos, id, key) = await SetupAsync(name: "Claude Code ü"); await using var _e = env;
         var list = await J(await Rpc(env, key, List));
         var names = list.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
-        Assert.Equal(["julos.hosts_list", "julos.host_status"], names);
+        Assert.Equal(["julos.hosts_list", "julos.host_status", McpRules.ApprovalWaitTool], names);          // the tool of this door itself is always there
         Assert.Equal("List the hosts.", list.GetProperty("result").GetProperty("tools")[0].GetProperty("description").GetString());   // everything but the name is as JulOS sent it
         var call = julos.Calls.Single();
         Assert.Equal("/api/tools/v1", call.Path); Assert.Equal("Bearer " + JulosKey, call.Auth);
@@ -196,11 +208,11 @@ public sealed class McpTests
     public async Task When_JulOS_is_not_linked_or_not_reachable_the_list_is_empty_and_a_call_says_so()
     {
         var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
-        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
         await Link(env);
         julos.Down = true;
-        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
         Assert.Contains("source_unavailable", await env.DumpAsync());
     }
@@ -212,10 +224,10 @@ public sealed class McpTests
     {
         var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
         await Link(env, "https://other.example", "things.read");                      // a connection of the base without the right tools
-        Assert.Empty((await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").EnumerateArray());
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Empty(julos.Calls);
         await Link(env);
-        Assert.Equal(2, (await J(await Rpc(env, key, List))).GetProperty("result").GetProperty("tools").GetArrayLength());
+        Assert.Equal(2, OwnTools(await J(await Rpc(env, key, List))).Count);
         Assert.Equal("Bearer " + JulosKey, julos.Calls.Single().Auth);                 // the key as the base kept it sealed
         var dump = await env.DumpAsync();
         Assert.DoesNotContain(JulosKey, dump);                                          // never in clear text, never in the log
@@ -254,11 +266,23 @@ public sealed class McpTests
     }
 
     [Fact]
+    public async Task The_old_address_belongs_to_the_base_and_a_key_of_a_client_opens_nothing_there()
+    {
+        var (env, julos, _, key) = await SetupAsync(); await using var _e = env;
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/mcp/v1") { Content = new StringContent(List, Encoding.UTF8, "application/json") };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        var old = await env.Http.SendAsync(req, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);     // the base's token door: an ai_mcp_ key is no access token
+        Assert.DoesNotContain("julos.", await old.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(julos.Calls);
+    }
+
+    [Fact]
     public async Task The_door_is_on_the_list_of_addresses_the_app_maps()
     {
         var (env, _, _, _) = await SetupAsync(); await using var _e = env;
         var mapped = env.Kit.App.Services.GetRequiredService<IEnumerable<Microsoft.AspNetCore.Routing.EndpointDataSource>>().SelectMany(s => s.Endpoints)
-            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Where(e => e.RoutePattern.RawText!.StartsWith("/api/mcp", StringComparison.OrdinalIgnoreCase))
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Where(e => e.RoutePattern.RawText!.StartsWith("/api/agents", StringComparison.OrdinalIgnoreCase))
             .SelectMany(e => e.Metadata.OfType<Microsoft.AspNetCore.Routing.HttpMethodMetadata>().SelectMany(m => m.HttpMethods).Select(m => (m, e.RoutePattern.RawText!))).Order().ToArray();
         Assert.Equal(Ai.Gateway.McpRoutes.Declared.Order().ToArray(), mapped);
     }

@@ -62,7 +62,7 @@ public static class AiHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
-        app.MapMcp();           // /api/mcp/v1: the door for the owner's AI agents (A5)
+        app.MapMcp();           // /api/agents/v1: the door for the owner's AI agents (A5)
         app.MapSystemApps();    // /api/system/apps: the centre makes app entries (a key of connect with the right apps.manage)
         app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)
         // after a committed change of the settings or a provider: stop or wake what runs (AiApply)
@@ -70,6 +70,12 @@ public static class AiHost
         app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
         {
             if (done.Service == typeof(SaveAiSettings) || done.Service == typeof(WidenAiSettings) || done.Service == typeof(SetProviderEnabled) || done.Service == typeof(EnableProvider)) _ = apply.RunAsync();
+        });
+        // a door that was shut (a client blocked, deleted or re-keyed, the MCP door switched off): what its client waits for is ended at JulOS at once (the worker does it again every turn)
+        var approvals = app.Services.GetRequiredService<ApprovalWorker>();
+        app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
+        {
+            if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient) || done.Service == typeof(RekeyMcpClient) || done.Service == typeof(DisableMcp)) _ = approvals.CancelAsync(CancellationToken.None);
         });
         return app;
     }
