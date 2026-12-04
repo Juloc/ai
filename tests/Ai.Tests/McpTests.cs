@@ -42,10 +42,18 @@ public sealed class McpTests
     }
 
     /// <summary>JulOS connected as the base's asking half leaves it: a connection of kind app with the right tools and the key sealed by the base.</summary>
+    /// <summary>A connection of kind app as the base's asking half would have stored it (the base's store takes a transaction since the key-keep change).</summary>
+    internal static async Task SaveConnection(Env env, string origin, string name, string key, string[] scopes, Guid admin)
+    {
+        await using var tx = await Base.Data.SqlTx.BeginAsync(env.Kit.Data, TestContext.Current.CancellationToken);
+        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(tx, origin, Base.Accounts.ConnectionKind.App, name, origin, key, scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        await tx.CommitAsync(TestContext.Current.CancellationToken);
+    }
+
     private static async Task Link(Env env, string origin = "https://julos.example", params string[] scopes)
     {
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
-        await env.Svc<Base.Accounts.AppConnectionStore>().SaveAsync(origin, Base.Accounts.ConnectionKind.App, "JulOS", origin, JulosKey, scopes.Length == 0 ? [McpRules.JulosScope] : scopes, null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        await SaveConnection(env, origin, "JulOS", JulosKey, scopes.Length == 0 ? [McpRules.JulosScope] : scopes, admin);
         if (scopes.Length == 0) await SetHub(env, origin);          // JulOS is the hub's address, nothing else
     }
 

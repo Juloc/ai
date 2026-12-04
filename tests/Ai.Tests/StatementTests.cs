@@ -198,9 +198,9 @@ public sealed class StatementTests
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
         if (person) await env.Exec("update users set hub_sub = $1 where id = $2", Person, admin);
         var links = env.Svc<AppConnectionStore>();
-        await links.SaveAsync(Julos, ConnectionKind.App, "JulOS", Julos, JulosKey, [McpRules.JulosScope], null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        await McpTests.SaveConnection(env, Julos, "JulOS", JulosKey, [McpRules.JulosScope], admin);
         await McpTests.SetHub(env, Julos);
-        await links.SaveAsync(Notes, ConnectionKind.App, "Notes", Notes, NotesKey, [McpRules.JulosScope], null, null, null, null, null, null, admin, TestContext.Current.CancellationToken);
+        await McpTests.SaveConnection(env, Notes, "Notes", NotesKey, [McpRules.JulosScope], admin);
         var made = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Claude Code", null));
         Assert.True(made.Ok, made.Error?.Code);
         var client = await env.Svc<McpClientStore>().FindAsync(made.Value.Id, TestContext.Current.CancellationToken);
