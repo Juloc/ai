@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- **Apps can connect to the AI directly (scope i).** On the consent page of /connect the owner can now allow "Use the AI of this app": the connecting app gets a key for the AI calls with the usual defaults (30 calls a minute, trusted providers only), shown once. Unlinking the app, or taking its key back, ends that key at once. Moved to the base's dev (connect keeps the key on a reconnect).
+
 ## 0.2.0 (2026-12-03)
 
 - **Fixed: every outcome of an approval was written twice to the history** (`approval_done`, `approval_denied`, `approval_ended`, `approval_unclear`): the approval flow and the door both wrote the line. The flow writes it (also for the worker that runs after the agent left); the door skips it.
