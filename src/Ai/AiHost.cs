@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Base.Accounts;
 using Base.Core;
 using Base.Data;
@@ -61,7 +62,7 @@ public static class AiHost
         var o = options is null ? Options : options(Options);
         // the answer of a connect that was granted "ai" carries a gateway key: the hook needs the database, which exists only after the build
         ConnectAiKeys? keys = null;
-        if (o.Connect is { } connect) o = o with { Connect = connect with { ExtraFor = (granted, keyMade) => keys?.ExtraFor(granted, keyMade) } };
+        if (o.Connect is { } connect) o = o with { Connect = connect with { ExtraForAsync = (granted, keyMade, ct) => keys is null ? ValueTask.FromResult<IReadOnlyDictionary<string, JsonNode?>?>(null) : keys.ExtraForAsync(granted, keyMade, ct), OnChanged = (tx, granted, _, after, ct) => ConnectAiKeys.EndAsync(tx, granted, after, ct) } };
         builder.AddBase(o);
         var app = builder.Build();
         keys = app.Services.GetRequiredService<ConnectAiKeys>();

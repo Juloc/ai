@@ -167,7 +167,7 @@ public sealed class ConnectAiTests
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(recipes.AiKey, "hi")).StatusCode);                              // the others are untouched
 
         // taken back by the administrator (the revoke of the list of connected apps)
-        await env.Exec("update connected_apps set revoked_at = now(), key_hash = null where name = 'Recipes'");
+        await env.Ok(env.Svc<RevokeConnectedApp>(), await env.Kit.Data.ScalarAsync<Guid>("select id from connected_apps where name = 'Recipes'", TestContext.Current.CancellationToken));
         Assert.Equal("invalid_key", await Code(await env.Chat(recipes.AiKey, "hi")));
 
         // a new connect key that holds only other rights (newKey=1) takes the right ai away, and the gateway key with it
@@ -256,6 +256,25 @@ public sealed class ConnectAiTests
         Assert.Equal(HttpStatusCode.NoContent, (await env.Http.SendAsync(gone, TestContext.Current.CancellationToken)).StatusCode);
         var back = await Connect(env, "Notes", ["ai"]);
         Assert.NotNull(back.AiKey);
+    }
+
+    [Fact]
+    public async Task A_failure_of_the_hook_inside_the_unlink_undoes_the_unlink()
+    {
+        await using var env = await Start();
+        var linked = await Connect(env, "Notes", ["ai"]);
+        await OpenToFake(env, "Notes");
+        // makes the hook's statement fail (it blocks the entry and empties the hint): the base must roll the whole unlink back
+        await env.Exec("alter table ai_apps add constraint boom check (active or key_hint <> '')");
+        var gone = new HttpRequestMessage(HttpMethod.Delete, "/api/connect/me"); gone.Headers.Authorization = new AuthenticationHeaderValue("Bearer", linked.Key);
+        Assert.NotEqual(HttpStatusCode.NoContent, (await env.Http.SendAsync(gone, TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(1L, await env.Scalar("select count(*) from connected_apps where revoked_at is null and name = 'Notes'"));
+        Assert.Equal(HttpStatusCode.OK, (await env.Chat(linked.AiKey, "hi")).StatusCode);        // key and entry are as they were
+
+        await env.Exec("alter table ai_apps drop constraint boom");
+        var again = new HttpRequestMessage(HttpMethod.Delete, "/api/connect/me"); again.Headers.Authorization = new AuthenticationHeaderValue("Bearer", linked.Key);
+        Assert.Equal(HttpStatusCode.NoContent, (await env.Http.SendAsync(again, TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal("invalid_key", await Code(await env.Chat(linked.AiKey, "hi")));
     }
 
     [Fact]
