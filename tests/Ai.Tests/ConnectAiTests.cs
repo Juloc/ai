@@ -274,4 +274,21 @@ public sealed class ConnectAiTests
         Assert.NotNull(again.AiKey);
         Assert.Equal(3L, await env.Scalar("select count(*) from ai_apps"));
     }
+
+    [Fact]
+    public async Task An_owner_write_of_active_clears_the_mark_of_the_connection()
+    {
+        await using var env = await Start();
+        var first = await Connect(env, "Notes", ["ai"]);
+        var gone = new HttpRequestMessage(HttpMethod.Delete, "/api/connect/me"); gone.Headers.Authorization = new AuthenticationHeaderValue("Bearer", first.Key);
+        Assert.Equal(HttpStatusCode.NoContent, (await env.Http.SendAsync(gone, TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where ended_by_connect and not active"));      // ended by the connection
+        var id = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps", TestContext.Current.CancellationToken);
+        await env.Ok(env.Svc<UnblockApp>(), new AppActive(id, true));
+        await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, false));            // the owner blocks it again, on purpose
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where ended_by_connect"));
+        var again = await Connect(env, "Notes", ["ai"]);
+        Assert.False(again.HasAi);
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where active"));
+    }
 }
