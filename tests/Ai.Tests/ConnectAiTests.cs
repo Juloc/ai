@@ -19,19 +19,22 @@ public sealed class ConnectAiTests
     private static readonly ConnectedApp Held = new(Guid.NewGuid(), "https://notes.example", "Notes", "https://notes.example/back", ["ai"], DateTimeOffset.UtcNow, null, null, Public);
 
     [Fact]
-    public void The_decision_gives_a_key_only_for_a_live_connection_that_holds_the_right_and_keeps_only_what_exists()
+    public void The_decision_gives_a_key_only_for_a_live_connection_that_holds_the_right_and_keeps_only_what_is_usable()
     {
-        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: true, entryExists: false));
-        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: true, entryExists: true));         // a fresh connect key: a fresh gateway key, never the old one
-        Assert.Equal(ConnectAiAnswer.Kept, ConnectAiKeys.Decide(Held, keyMade: false, entryExists: true));
-        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: false, entryExists: false));       // nothing to keep: the asker gets one
-        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { Scopes = ["apps.manage", "tools"] }, true, false));
-        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { Scopes = ["AI"] }, true, false));
-        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { RevokedAt = DateTimeOffset.UtcNow }, true, false));
-        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { BaseUrl = null }, true, false));       // no address of this app known: nothing to say
-        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { Scopes = [] }, false, true));
+        var (M, U, S, B, X) = (ConnectAiEntry.Missing, ConnectAiEntry.Usable, ConnectAiEntry.Stale, ConnectAiEntry.Blocked, ConnectAiEntry.Missing);
+        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: true, M));
+        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: true, U));         // a fresh connect key: a fresh gateway key, never the old one
+        Assert.Equal(ConnectAiAnswer.Kept, ConnectAiKeys.Decide(Held, keyMade: false, U));
+        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: false, M));        // nothing to keep: the asker gets one
+        Assert.Equal(ConnectAiAnswer.Fresh, ConnectAiKeys.Decide(Held, keyMade: false, S));        // ended or rotated since: the key the asker holds is dead
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held, true, B));                   // the owner blocked it: it stays blocked
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held, false, B));
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { Scopes = ["apps.manage", "tools"] }, true, X));
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { Scopes = ["AI"] }, true, X));
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { RevokedAt = DateTimeOffset.UtcNow }, true, X));
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { BaseUrl = null }, true, X));       // no address of this app known: nothing to say
+        Assert.Equal(ConnectAiAnswer.None, ConnectAiKeys.Decide(Held with { Scopes = [] }, false, U));
     }
-
     private sealed record Linked(HttpStatusCode Status, JsonElement Answer)
     {
         public string? Key => Answer.TryGetProperty("key", out var k) ? k.GetString() : null;
@@ -205,5 +208,70 @@ public sealed class ConnectAiTests
 
         // and the connect key of an app is no gateway key
         Assert.Equal("invalid_key", await Code(await env.Chat(notes.Key, "hi")));
+    }
+
+    [Fact]
+    public async Task A_revoke_between_the_redeem_and_the_hook_leaves_no_live_key()
+    {
+        await using var env = await Start();
+        var linked = await Connect(env, "Notes", ["ai"]);
+        var id = await env.Kit.Data.ScalarAsync<Guid>("select id from connected_apps where name = 'Notes'", TestContext.Current.CancellationToken);
+        await env.Exec("delete from ai_apps");
+        await env.Exec("update connected_apps set revoked_at = now(), key_hash = null where id = $1", id);
+        // the hook still holds the app as the redeem saw it (live, with ai)
+        var seen = Held with { Id = id, BaseUrl = Public };
+        Assert.Null(await env.Svc<ConnectAiKeys>().AnswerAsync(seen, keyMade: true, TestContext.Current.CancellationToken));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps"));
+        // the same when the right is gone but the row lives on
+        await env.Exec("update connected_apps set revoked_at = null, scopes = array['apps.manage'] where id = $1", id);
+        Assert.Null(await env.Svc<ConnectAiKeys>().AnswerAsync(seen, keyMade: true, TestContext.Current.CancellationToken));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps"));
+    }
+
+    [Fact]
+    public async Task An_entry_the_owner_blocked_stays_blocked_and_a_rotated_key_is_not_kept()
+    {
+        await using var env = await Start();
+        var first = await Connect(env, "Notes", ["ai"]);
+        var entryId = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps", TestContext.Current.CancellationToken);
+        await env.Ok(env.Svc<SetAppActive>(), new AppActive(entryId, false));      // the owner blocks it on purpose
+        var again = await Connect(env, "Notes", ["ai"], hold: first.Key, newKey: true);
+        Assert.False(again.HasAi);                                                  // no ai field, no wake-up without the step-up
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where active"));
+        var kept = await Connect(env, "Notes", ["ai"], hold: again.Key);
+        Assert.False(kept.HasAi);
+        Assert.Equal("app_disabled", await Code(await env.Chat(first.AiKey, "hi")));
+
+        // the owner unblocks, then rotates the key: the asker's key is dead, so a reconnect with proof gets a fresh one, not "kept"
+        await env.Ok(env.Svc<UnblockApp>(), new AppActive(entryId, true));
+        await OpenToFake(env, "Notes");
+        var rotated = (await env.Run(env.Svc<RotateAppKey>(), entryId)).Value.Key;
+        var after = await Connect(env, "Notes", ["ai"], hold: again.Key);
+        Assert.False(after.AiKept); Assert.NotNull(after.AiKey); Assert.NotEqual(rotated, after.AiKey);
+        Assert.Equal("invalid_key", await Code(await env.Chat(rotated, "hi")));
+        Assert.Equal(HttpStatusCode.OK, (await env.Chat(after.AiKey, "hi")).StatusCode);
+
+        // an entry the connection ended (unlink) is woken by a fresh connect, because that is what the connection did
+        var gone = new HttpRequestMessage(HttpMethod.Delete, "/api/connect/me"); gone.Headers.Authorization = new AuthenticationHeaderValue("Bearer", again.Key);
+        Assert.Equal(HttpStatusCode.NoContent, (await env.Http.SendAsync(gone, TestContext.Current.CancellationToken)).StatusCode);
+        var back = await Connect(env, "Notes", ["ai"]);
+        Assert.NotNull(back.AiKey);
+    }
+
+    [Fact]
+    public async Task A_name_taken_by_other_entries_is_worked_around_with_fresh_pieces()
+    {
+        await using var env = await Start();
+        await env.NewApp("Notes");
+        var linked = await Connect(env, "Notes", ["ai"]);
+        Assert.NotNull(linked.AiKey);
+        Assert.Equal(2L, await env.Scalar("select count(*) from ai_apps"));
+        var id = await env.Kit.Data.ScalarAsync<Guid>("select id from connected_apps where name = 'Notes'", TestContext.Current.CancellationToken);
+        var piece = id.ToString("N")[..8];
+        await env.Exec("delete from ai_apps where connected_app_id is not null");
+        await env.NewApp("Notes " + piece);                                         // the second name is taken too
+        var again = await Connect(env, "Notes", ["ai"], newKey: true);
+        Assert.NotNull(again.AiKey);
+        Assert.Equal(3L, await env.Scalar("select count(*) from ai_apps"));
     }
 }
