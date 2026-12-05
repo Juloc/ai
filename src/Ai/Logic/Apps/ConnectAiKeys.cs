@@ -15,8 +15,8 @@ public enum ConnectAiEntry { Missing, Usable, Stale, Blocked }
 
 /// <summary>
 /// The connect scope "ai" (decision of 2026-12-04, docs/GATEWAY.md "Connect: the scope ai"): an app that is granted it gets, in the answer of the exchange, <c>ai: {base, key}</c> with a gateway key for /api/ai/v1, the same contract
-/// JulOS uses as a hub. The key is an entry of <c>ai_apps</c> tied to the connected app (<c>connected_app_id</c>), with the default budgets of a new entry. The base's hook (<c>ConnectOptions.ExtraFor</c>) calls it once when a code is redeemed.
-/// Ending it needs no hook: migration 008 blocks the entry and destroys its key when the connected app is revoked (unlink or taken back) or loses the right.
+/// JulOS uses as a hub. The key is an entry of <c>ai_apps</c> tied to the connected app (<c>connected_app_id</c>), with the default budgets of a new entry. The base's hook (<c>ConnectOptions.ExtraForAsync</c>) calls it once when a code is redeemed.
+/// Ending it is the base's <c>OnChanged</c> hook (<see cref="EndAsync"/>), inside the transaction of the revoke, unlink or narrowing.
 /// </summary>
 public sealed class ConnectAiKeys(DataSources data, ILogger<ConnectAiKeys> log)
 {
@@ -44,12 +44,12 @@ public sealed class ConnectAiKeys(DataSources data, ILogger<ConnectAiKeys> log)
 
     private const int NameTries = 5;
 
-    /// <summary>The hook of the base. Called while the answer is written, so it waits for the database; it never throws: without the field the person connects again (a warning is logged, never a key).</summary>
-    public IReadOnlyDictionary<string, JsonNode?>? ExtraFor(ConnectedApp app, bool keyMade)
+    /// <summary>The hook of the base (<c>ConnectOptions.ExtraForAsync</c>). Called while the answer is written; it never throws: without the field the person connects again (a warning is logged, never a key).</summary>
+    public async ValueTask<IReadOnlyDictionary<string, JsonNode?>?> ExtraForAsync(ConnectedApp app, bool keyMade, CancellationToken ct)
     {
         try
         {
-            var field = AnswerAsync(app, keyMade, CancellationToken.None).GetAwaiter().GetResult();
+            var field = await AnswerAsync(app, keyMade, ct);
             return field is null ? null : new Dictionary<string, JsonNode?> { ["ai"] = field };
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -57,6 +57,19 @@ public sealed class ConnectAiKeys(DataSources data, ILogger<ConnectAiKeys> log)
             log.LogWarning("Connect: no gateway key was given to the app {App} because of an error ({Type}).", app.Id, e.GetType().Name);
             return null;
         }
+    }
+
+    /// <summary>
+    /// The hook of the base (<c>ConnectOptions.OnChanged</c>, decision 380), run inside the transaction of a revoke, an unlink, a replayed code or an exchange that changes the scopes. When the app no longer holds "ai" its
+    /// entry is ended in that same transaction: blocked, its key replaced by the hash of a random value (so the old key is no key at all, invalid_key, not just blocked), the hint emptied. <c>ended_by_connect</c> is set only
+    /// when the entry was active: an entry the owner blocked stays the owner's block (only the owner's unblock, with the step-up, wakes it). The usage history stays. Nothing here is caught: a failure undoes the change.
+    /// </summary>
+    public static async ValueTask EndAsync(SqlTx tx, ConnectedApp app, IReadOnlyList<string> scopesAfter, CancellationToken ct)
+    {
+        if (scopesAfter.Contains(Scope, StringComparer.Ordinal)) return;
+        await tx.ExecAsync(
+            "update ai_apps set ended_by_connect = ended_by_connect or active, active = false, key_hash = sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), key_hint = '' where connected_app_id = $1",
+            ct, app.Id);
     }
 
     public async Task<JsonObject?> AnswerAsync(ConnectedApp app, bool keyMade, CancellationToken ct)
@@ -76,7 +89,7 @@ public sealed class ConnectAiKeys(DataSources data, ILogger<ConnectAiKeys> log)
     /// <summary>
     /// Makes the entry of this connected app with a fresh key, or gives the existing one a fresh key (and wakes it, but only if the connection ended it or it is active: never one the owner blocked). Both branches are
     /// conditional on the connection being live and holding "ai" right now (the redeem has committed before this runs, a revoke may have come in between; the row is locked while the entry is written, so a revoke
-    /// waits and its trigger then ends the entry). Null when nothing was written. Only the hash is stored.
+    /// waits and its OnChanged then ends the entry). Null when nothing was written. Only the hash is stored.
     /// </summary>
     private async Task<string?> MakeKeyAsync(ConnectedApp app, CancellationToken ct)
     {
