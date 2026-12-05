@@ -177,6 +177,7 @@ mcp.calls_empty = No call yet.
 mcp.source = Source: JulOS
 mcp.back = Back to the AI agents
 connect.scope.apps_manage = Make, change and remove app entries here (for the AI part of an app of the family). It cannot call any model and cannot see keys.
+connect.scope.ai = Use the AI of this app: this app makes a key for the connecting app, so it can ask the models you allowed here (within the budget set here). It cannot change settings and cannot see other apps.
 mcp.source_intro = The tools of JulOS (hosts, terminals) reach your clients through this door, named julos.something. JulOS keeps every rule it has: levels, shares and its own history. This app only passes the calls on.
 mcp.source_none = JulOS is not connected. Open "Connect to another app", choose "Another app", type the address of JulOS and the right "tools", then allow it at JulOS.
 mcp.source_linked = Connected to {base}. To connect again or to disconnect, use "Connect to another app".

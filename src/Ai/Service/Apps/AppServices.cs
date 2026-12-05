@@ -189,7 +189,7 @@ internal static class AppActiveWrite
 {
     public static async ValueTask<Result<None>> Run(Call<AppActive> c, AuditStore audit)
     {
-        var names = await c.Tx.QueryAsync("update ai_apps set active = $2 where id = $1 returning name", r => r.GetString(0), c.Ct, c.In.Id, c.In.Active);
+        var names = await c.Tx.QueryAsync("update ai_apps set active = $2, ended_by_connect = false where id = $1 returning name", r => r.GetString(0), c.Ct, c.In.Id, c.In.Active);
         if (names.Count != 1) return Error.NotFound();
         await audit.AddAsync(c.Caller.Name, c.In.Active ? "ai.app.unblock" : "ai.app.block", c.Client.Address, names[0], c.Ct);
         return new None();

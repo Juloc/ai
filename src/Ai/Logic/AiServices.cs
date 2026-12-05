@@ -36,6 +36,7 @@ public static class AiServices
         services.AddSingleton<GatewayAccess>();
         services.AddSingleton<AiUsageStore>();
         services.AddSingleton<AiAppStore>();
+        services.AddSingleton<ConnectAiKeys>();
         services.AddSingleton<CodexReserve>();
         services.AddSingleton<AiApply>();
         services.AddSingleton<CodexVerification>();

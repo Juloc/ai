@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Apps can connect to the AI directly (scope i).** On the consent page of /connect the owner can now allow "Use the AI of this app": the connecting app gets a key for the AI calls with the usual defaults (30 calls a minute, trusted providers only), shown once. Unlinking the app, or taking its key back, ends that key at once. Moved to the base's dev (connect keeps the key on a reconnect).
+
+## 0.2.0 (2026-12-03)
+
 - **Fixed: every outcome of an approval was written twice to the history** (`approval_done`, `approval_denied`, `approval_ended`, `approval_unclear`): the approval flow and the door both wrote the line. The flow writes it (also for the worker that runs after the agent left); the door skips it.
 
 - **Moved to base 1.3.0 (a copy of the base's `dev`, until 1.3.0 is released).** **The door for your AI agents moved from `/api/mcp/v1` to `/api/agents/v1`:** base 1.3 serves its own tool door at `/api/mcp/v1` in every app, so the old address now answers as the base's door (401 `invalid_token` for an `ai_mcp_` key) and can not say "moved". Point your clients (Claude Code and others) at the new address. The three tools of this app have their texts for a model in `Texts/tools.en.txt`, and `ReadModels` (an execute) has its title and text for the page "AI tools".

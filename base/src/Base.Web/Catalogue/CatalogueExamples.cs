@@ -271,22 +271,19 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "List with an add row and a delete row", "A list in a card: rows with a round tile (dot), a title (rn), a second line (rm) and a tag at the right, also on a phone; the entry that makes a new row is a normal row with an arrow (addrow), not a coloured link. The dangerous one is a card of its own in soft red (delrow).", typeof(Card), typeof(Icon))]
+    [Example("Lists", "List with an add row and a delete row", "A list in a card: rows with a round tile (dot), a title (rn), a second line (rm) and a tag at the right, also on a phone; the entry that makes a new row is a normal row with an arrow (addrow), not a coloured link. The dangerous one is a card of its own in soft red (delrow).", typeof(Card), typeof(Icon), typeof(AddRow), typeof(DeleteRow), typeof(RowList))]
     private static IComponent AiryListExample()
     {
         // show
         return new El(Tag.Div,
             new Card("catalog.list.title",
-                new El(Tag.Ul,
+                new RowList(
                     new ListRow(new Lead(Ic.Inbox), new T("catalog.list.first"), new T("catalog.list.first_sub"), new Badge("catalog.badge.new", "wait")),
                     new ListRow(new Lead(Ic.Check, "c"), new T("catalog.list.second"), new T("catalog.list.second_sub"), new Badge("catalog.badge.done", "ok")),
                     new ListRow(new Lead("folder", "f"), new T("catalog.list.third"), new T("catalog.list.third_sub"), new Badge("catalog.badge.failed", "danger")),
-                    new El(Tag.Li, new El(Tag.A, new El(Tag.Span, new Icon(Ic.Plus)).Class("dot"), new T("catalog.list.add")).Class("addrow").Set(Attr.Href, "/base/catalog"))
-                ).Class("list")),
-            new El(Tag.A,
-                new El(Tag.Span, new Icon(Ic.Trash)).Class("dot"),
-                new El(Tag.Span, new El(Tag.Span, new T("catalog.list.delete")).Class("rn"), new El(Tag.Span, new T("catalog.list.delete_sub")).Class("rm")).Class("g"),
-                new Icon(Ic.Right, "chev")).Class("card").Class("delrow").Set(Attr.Href, "/base/catalog")).Class("stack");
+                    new AddRow("/base/catalog", "catalog.list.add")
+                )),
+            new DeleteRow("/base/catalog", "catalog.list.delete", "catalog.list.delete_sub")).Class("stack");
         // end
     }
 

@@ -28,8 +28,8 @@ public static class AiHost
         Icon = "spark",
         // this app is itself the AI: the hub's AI pages and cards stay out (its own are the app's pages)
         BaseApp = BasePageSet.All & ~BasePageSet.Ai,
-        // granting half of connect (CONTRACT-03): the owner's centre asks for a key that lets it make, change and remove app entries
-        Connect = new ConnectOptions { Scopes = [new(AiRules.ManageScope, "connect.scope.apps_manage")] },
+        // granting half of connect (CONTRACT-03): apps_manage lets the owner's centre make, change and remove app entries; ai lets any app of the family use the AI directly (the hook in Build adds the gateway key to the answer)
+        Connect = new ConnectOptions { Scopes = [new(AiRules.ManageScope, "connect.scope.apps_manage"), new(ConnectAiKeys.Scope, "connect.scope.ai")] },
         AccentHue = 270,                       // the same as --accent-hue in Assets/app.css (CONTRACT-02)
         // the menu: the overview, and the settings at the foot (and in the person menu)
         Places =
@@ -58,8 +58,13 @@ public static class AiHost
         var builder = WebApplication.CreateSlimBuilder(args);
         configure?.Invoke(builder);
         builder.Services.AddAi(builder.Configuration);
-        builder.AddBase(options is null ? Options : options(Options));
+        var o = options is null ? Options : options(Options);
+        // the answer of a connect that was granted "ai" carries a gateway key: the hook needs the database, which exists only after the build
+        ConnectAiKeys? keys = null;
+        if (o.Connect is { } connect) o = o with { Connect = connect with { ExtraFor = (granted, keyMade) => keys?.ExtraFor(granted, keyMade) } };
+        builder.AddBase(o);
         var app = builder.Build();
+        keys = app.Services.GetRequiredService<ConnectAiKeys>();
         app.UseBase();
         app.MapBase();
         app.MapMcp();           // /api/agents/v1: the door for the owner's AI agents (A5)

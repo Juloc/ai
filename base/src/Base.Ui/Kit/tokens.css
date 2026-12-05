@@ -118,6 +118,26 @@
   --cat-7: light-dark(oklch(0.84 0.19 128), oklch(0.89 0.18 128)); /* lime */
   --cat-8: light-dark(oklch(0.68 0.19 25), oklch(0.76 0.17 25)); /* coral */
   --cat-9: light-dark(oklch(0.70 0.11 62), oklch(0.78 0.10 65)); /* caramel */
+  /* the fixed dark screens of a log, a terminal and a remote desktop (kit parts 2): dark in light, a little lighter in dark so they show against the page */
+  --log-bg: light-dark(oklch(0.2 0.02 270), oklch(0.27 0.025 270));
+  --screen-bg: light-dark(oklch(0.18 0.02 270), oklch(0.25 0.025 270));
+  --screen-bar: light-dark(oklch(0.24 0.025 270), oklch(0.31 0.03 270));
+  --screen-key: light-dark(oklch(0.32 0.03 270), oklch(0.4 0.035 270));
+  --screen-desk: light-dark(oklch(0.14 0.015 270), oklch(0.2 0.02 270));
+  --log-ink: oklch(0.9 0.01 270);
+  --log-dim: oklch(0.65 0.02 270);
+  --log-info: oklch(0.8 0.12 230);
+  --log-warn: oklch(0.85 0.15 85);
+  --log-warn-text: oklch(0.9 0.08 85);
+  --log-error: oklch(0.75 0.17 25);
+  --log-error-text: oklch(0.85 0.1 25);
+  --screen-ink: oklch(0.92 0.01 270);
+  --screen-wait: oklch(0.82 0.15 85);
+  --screen-ok: oklch(0.8 0.17 150);
+  --screen-fail: oklch(0.72 0.19 25);
+  --screen-key-hover: oklch(0.38 0.035 270);
+  --screen-key-ink: oklch(0.94 0.01 270);
+  --screen-dim: oklch(0.75 0.02 270);
 
   /* ---- the card of the look: near white and a little see-through in light, a solid lifted surface in dark (no muddy see-through boxes); the old names stay (every part uses them) ---- */
   --glass: light-dark(oklch(1 0 0 / 0.8), oklch(from var(--accent-base) 0.215 min(c, 0.024) h));
