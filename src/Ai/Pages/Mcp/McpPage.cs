@@ -26,12 +26,12 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
         new("mcp.col.apps", static (ref Html h, McpClientRow r) => Apps(ref h, r.Apps)) { From = ColumnFrom.L, OwnLine = true },
         new("mcp.col.waiting", static (ref Html h, McpClientRow r) => { if (r.Waiting > 0) { h.Open(Tag.Strong); h.Text(r.Waiting.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Strong); } else h.Text("–"); }) { From = ColumnFrom.M, End = true },
         new("mcp.col.last", static (ref Html h, McpClientRow r) => { if (r.Client.LastUsedAt is { } at) h.At(at); else h.T("mcp.never"); }) { From = ColumnFrom.M },
-        new("mcp.col.state", static (ref Html h, McpClientRow r) => StateTag.Client(ref h, r.Client.Active, r.Expired)),
+        new("mcp.col.state", static (ref Html h, McpClientRow r) => McpTags.Client(ref h, r.Client.Active, r.Expired)),
     ];
 
     private static void Owner(ref Html h, string? owner)
     {
-        if (owner is null) { StateTag.Write(ref h, "gone", Ic.Alert, "mcp.no_owner"); return; }
+        if (owner is null) { McpTags.NoOwner(ref h); return; }
         h.Open(Tag.Span); h.Class("ag-who"u8); Icon.Write(ref h, Ic.User); h.Text(owner); h.Close(Tag.Span);
     }
 
@@ -39,7 +39,7 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
     {
         if (apps.Count == 0) { h.Text("–"); return; }
         h.Open(Tag.Span); h.Class("ag-apps"u8);
-        for (var i = 0; i < apps.Count; i++) StateTag.App(ref h, apps[i]);
+        for (var i = 0; i < apps.Count; i++) McpTags.App(ref h, apps[i]);
         h.Close(Tag.Span);
     }
 
@@ -48,7 +48,7 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
         new("mcp.col.at", static (ref Html h, McpCall r) => h.At(r.At)),
         new("mcp.col.client", static (ref Html h, McpCall r) => h.Text(r.Client)) { From = ColumnFrom.M },
         new("mcp.col.tool", static (ref Html h, McpCall r) => Tool(ref h, r.Tool)),
-        new("mcp.col.result", static (ref Html h, McpCall r) => StateTag.Result(ref h, r.Result)),
+        new("mcp.col.result", static (ref Html h, McpCall r) => McpTags.Result(ref h, r.Result)),
     ];
 
     /// <summary>The tool and, muted after it, the app it belongs to (the prefix of its name).</summary>
