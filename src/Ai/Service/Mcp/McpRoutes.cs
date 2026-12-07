@@ -142,6 +142,7 @@ public static class McpRoutes
         if (ctx.Request.Method == HttpMethods.Delete)
         {
             if (sessionId.Length == 0 || !await chats.EndAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "Diese Sitzung gibt es nicht (mehr)."); return; }
+            _ = sp.GetRequiredService<McpChatEnds>().EndAsync(ToolClient.Of(client), McpRules.ChatId(sessionId));          // JulOS closes its "yes for this chat" (best effort, after the commit, not awaited)
             ctx.Response.StatusCode = 204;
             return;
         }

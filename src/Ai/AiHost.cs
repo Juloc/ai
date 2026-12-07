@@ -83,6 +83,12 @@ public static class AiHost
         {
             if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient) || done.Service == typeof(RekeyMcpClient) || done.Service == typeof(CancelMcpApproval) || done.Service == typeof(DisableMcp)) _ = approvals.CancelAsync(CancellationToken.None);
         });
+        // the chats such a service ended are told to JulOS after the commit, so the person's "yes for this chat" closes at once (best effort)
+        var chatEnds = app.Services.GetRequiredService<McpChatEnds>();
+        app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
+        {
+            if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient) || done.Service == typeof(RekeyMcpClient)) _ = chatEnds.FlushAsync();
+        });
         return app;
     }
 

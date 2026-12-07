@@ -49,6 +49,7 @@ public sealed class StatementTests
         public bool AppBreaksAfterWriting;                             // the app writes, then the answer never arrives
         private int _n;
 
+        public bool ChatEndFails;
         public List<Req> Julos => [.. Calls.Where(c => c.Host == "julos.example")];
         public List<Req> App => [.. Calls.Where(c => c.Host == "notes.example")];
 
@@ -118,6 +119,7 @@ public sealed class StatementTests
                 Proposals[p.Id] = p;
                 return Json(HttpStatusCode.Created, $$"""{"proposal":"{{p.Id}}","state":"waiting","notified":"none"}""");
             }
+            if (path == "/chats/end") return ChatEndFails ? Fail(500, "boom") : new HttpResponseMessage(HttpStatusCode.NoContent);
             var parts = path["/proposals/".Length..].Split('/');
             if (!Proposals.TryGetValue(Guid.Parse(parts[0]), out var one)) return Fail(404, "not_found");
             if (parts.Length == 1)
@@ -930,6 +932,47 @@ public sealed class StatementTests
         Assert.DoesNotContain(world.Julos, c => c.Body.Contains(session));                        // the secret id never leaves
         Assert.Empty(await env.Kit.Data.QueryAsync("select tool from mcp_calls where tool like '%' || $1 || '%'", r => r.GetString(0), TestContext.Current.CancellationToken, chat));
         AssertNoModeChosen(world);
+    }
+
+    private static async Task<string[]> ChatEnds(World world, int count)
+    {
+        for (var i = 0; i < 300 && world.Julos.Count(c => c.Path.EndsWith("/chats/end")) < count; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        return [.. world.Julos.Where(c => c.Path.EndsWith("/chats/end")).Select(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("chat").GetString()!)];
+    }
+
+    [Fact]
+    public async Task DELETE_of_a_session_tells_JulOS_the_chat_ended_and_a_failure_changes_nothing()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        var session = await NewChat(s.S);
+        world.ChatEndFails = true;
+        Assert.Equal(HttpStatusCode.NoContent, (await RpcIn(s.S, session, "", null, HttpMethod.Delete)).StatusCode);          // JulOS fails: still 204
+        Assert.Equal([McpRules.ChatId(session)], await ChatEnds(world, 1));
+        var call = world.Julos.Single(c => c.Path.EndsWith("/chats/end"));
+        Assert.Equal("Bearer " + JulosKey, call.Auth); Assert.Equal(s.S.Client.Id.ToString(), call.Client);
+        Assert.DoesNotContain(session, call.Body);
+    }
+
+    [Theory]
+    [InlineData("block")]
+    [InlineData("rekey")]
+    [InlineData("delete")]
+    public async Task Blocking_re_keying_or_deleting_a_client_tells_JulOS_every_open_chat_ended_even_when_JulOS_fails(string what)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var one = await NewChat(s.S); var two = await NewChat(s.S); var gone = await NewChat(s.S);
+        Assert.Equal(HttpStatusCode.NoContent, (await RpcIn(s.S, gone, "", null, HttpMethod.Delete)).StatusCode);
+        await ChatEnds(world, 1);
+        world.ChatEndFails = true;
+        var id = s.S.Client.Id;
+        switch (what)
+        {
+            case "block": await env.Ok(env.Svc<BlockMcpClient>(), id); break;
+            case "rekey": Assert.True((await env.Run(env.Svc<RekeyMcpClient>(), id)).Ok); break;
+            default: await env.Ok(env.Svc<DeleteMcpClient>(), id); break;
+        }
+        var ended = await ChatEnds(world, 3);
+        Assert.Equal(new[] { McpRules.ChatId(gone), McpRules.ChatId(one), McpRules.ChatId(two) }.Order(), ended.Order());
     }
 
     [Fact]

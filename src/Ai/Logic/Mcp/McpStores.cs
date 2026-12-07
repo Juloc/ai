@@ -74,7 +74,7 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
         var id = McpRules.NewSessionId();
         var now = time.GetUtcNow();
         await data.Write.ExecAsync("delete from mcp_chats where created_at < $1", ct, now - Keep);
-        await data.Write.ExecAsync("insert into mcp_chats (client_id, hash, created_at) values ($1, $2, $3)", ct, clientId, McpRules.SessionHash(id), now);
+        await data.Write.ExecAsync("insert into mcp_chats (client_id, hash, chat, created_at) values ($1, $2, $3, $4)", ct, clientId, McpRules.SessionHash(id), McpRules.ChatId(id), now);
         return id;
     }
 
@@ -86,9 +86,10 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
     public async Task<bool> EndAsync(Guid clientId, string sessionId, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_chats set ended_at = $3 where client_id = $1 and hash = $2 and ended_at is null", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow()) == 1;
 
-    /// <summary>Ends every open chat of a client (blocked, re-keyed: in the transaction that shuts the door). Deleting the client removes its chats by the foreign key.</summary>
-    public static async Task EndOfClientAsync(Base.Data.SqlTx tx, Guid clientId, CancellationToken ct) =>
-        await tx.ExecAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null", ct, clientId);
+    /// <summary>Ends every open chat of a client (blocked, re-keyed, deleted: in the transaction that shuts the door; deleting the client removes the rows by the foreign key, so the ids are read here, before). Returns the derived chat ids (none for rows made before migration 013) so JulOS can be told after the commit.</summary>
+    public static async Task<IReadOnlyList<string>> EndOfClientAsync(Base.Data.SqlTx tx, Guid clientId, CancellationToken ct) =>
+        [.. (await tx.QueryAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null returning chat", r => r.IsDBNull(0) ? null : r.GetString(0), ct, clientId)).OfType<string>()];
+
 }
 
 /// <summary>One app as an agent's tool list showed it (table <c>mcp_client_apps</c>): <see cref="State"/> is <c>allowed</c>, <c>hidden</c> or <c>unreachable</c>.</summary>
