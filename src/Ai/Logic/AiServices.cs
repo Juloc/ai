@@ -23,6 +23,7 @@ public static class AiServices
         services.AddSingleton<McpSettingsStore>();
         services.AddSingleton<McpAuditStore>();
         services.AddSingleton<McpChatStore>();
+        services.AddSingleton<McpClientAppStore>();
         services.AddSingleton<McpSourceStore>();
         services.AddSingleton<ToolHttp>();
         services.AddSingleton<JulosSource>();

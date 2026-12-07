@@ -196,10 +196,14 @@ public static class McpRoutes
                 case "tools/list":
                 {
                     var (tools, code) = await julos.ListAsync(client, ct);
+                    var julosCode = code;          // JulOS's own answer, before the apps' answers may mend the code of the history line
                     // the tools of the apps: a fresh statement for every page of every app; an app JulOS refuses for this client (not_permitted) is simply not there
                     var listing = await SafeAsync(() => sp.GetRequiredService<AppSource>().ListAsync(client, ct), new AppListing([], []));
                     if (listing.Tools.Count > 0 && code != "ok") code = "ok";          // the apps answered although JulOS's own tools did not
                     await Audit("tools/list", code);
+                    // what the agent saw of each app, for its page ("as of the last tool list"); a failure to record never breaks the list
+                    try { await sp.GetRequiredService<McpClientAppStore>().RecordAsync(client.Id, McpClientAppStore.Of(julosCode, tools.Count, listing.Listed, time.GetUtcNow()), CancellationToken.None); }
+                    catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogWarning("MCP: the apps of a tool list could not be recorded ({Type})", e.GetType().Name); }
                     await Write(ctx, 200, w =>
                     {
                         WriteId(w, id);
