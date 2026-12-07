@@ -61,7 +61,7 @@ internal static class InstallRules
 /// code typed by anybody. The file is read and then DELETED at once, whatever follows, so a code never stays on disk. It is used only for an app that is still fresh (no account, no hub setting, no connection) and only when it is exactly
 /// <c>{hub, origin, code}</c> with two lowercase https origins that differ and a code of the shape the hub makes. The exchange is the connect exchange with <c>grant: "install"</c> through the same guarded connection, no key marker, no Bearer, at most
 /// fifteen seconds; the answer is used only when its <c>base</c> and the sign-in client's issuer are the hub that was named and it carries a real key (a kept key is refused). What it made is written by the one place that connect uses
-/// (<see cref="ConnectWriter"/>) in ONE transaction that checks the app is still fresh, and ends with a line <c>connect.install</c> in the history (the hub's origin and the rights, never the code or a key). Any failure is a warning without the code and leaves
+/// (<see cref="ConnectWriter"/>) in ONE transaction that checks the app is still fresh, and ends with a line <c>connect.install</c> in the history (the hub's origin and the rights, never the code or a key); the file's origin also becomes the default address of the app for passkeys (<c>site.address</c>, AUTH-17). Any failure is a warning without the code and leaves
 /// the app as a fresh installation: the setup code still works. The first person who signs in through the hub with the role <c>admin</c> becomes the administrator (AUTH-09).
 /// </summary>
 public sealed class InstallLink(string dataDir, DataSources data, AppConnectionStore store, HubKeyStore hubKeys, HubSettingsStore hubSettings, HubDirectory directory, ConnectClient client, AuditStore audit, ILogger<InstallLink> log)
@@ -183,6 +183,9 @@ public sealed class InstallLink(string dataDir, DataSources data, AppConnectionS
                 signin, linkedAi, AskedAi: false, Previous: null, Current: none, Own: none, Cfg: new HubConfig(null, null, null, false, null), LinkedBy: null);
             await ConnectWriter.WriteAsync(store, hubKeys, hubSettings, tx, write, done);
             await audit.AddAsync(tx, "install", Event, null, $"{file.Hub} scopes={string.Join(",", scopes)}{(signin is null ? "" : " signin")}{(linkedAi is null ? "" : " ai=" + AskRules.NameOf(linkedAi.Base))}", done);
+            // the origin the installer named is the default address of the app for passkeys (AUTH-17), in the same transaction; the person can change it on the installation page. Only when it is a host name and no address stands already
+            if (PasskeySite.Normalize(file.Origin) is { } address)
+                await tx.ExecAsync("insert into instance_settings (key, value) values ($1, $2::text::jsonb) on conflict (key) do nothing", done, PasskeySite.SettingKey, JsonSerializer.Serialize(address));
             await tx.CommitAsync(done);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
