@@ -1,3 +1,5 @@
+using Base.Ui;
+
 namespace Base.Web;
 
 /// <summary>What a request to an endpoint that is not a page proves, instead of the session and the form token a page's post carries (SEC-03, SEC-04).</summary>
@@ -6,10 +8,10 @@ public enum DoorProof
     /// <summary>Nothing: the answer says nothing private (health, about).</summary>
     None,
 
-    /// <summary>The form of the app's own page: an Origin of this host (or <c>null</c> with <c>Sec-Fetch-Site: same-origin</c>), no session needed.</summary>
+    /// <summary>The form of the app's own page: an Origin of this host (or <c>null</c> with <c>Sec-Fetch-Site: same-origin</c>), no session needed. The JSON doors of a script (the passkey sign-in) take the Origin of this host and the header <c>X-Base: 1</c> instead of a form.</summary>
     Origin,
 
-    /// <summary>The form of the app's own page of a signed-in person: the same Origin, the session, and the session's form token.</summary>
+    /// <summary>The form of the app's own page of a signed-in person: the same Origin, the session, and the session's form token. The JSON doors of a script (the passkey ceremony) send the header <c>X-Base: 1</c> in place of the form token (SEC-04).</summary>
     Session,
 
     /// <summary>The state of a flow this browser began and the cookie that binds it: a GET that signs somebody in, because the hub sends the browser there.</summary>
@@ -49,6 +51,12 @@ public static class RawDoors
         new("POST", HubPaths.BackChannelLogout, DoorProof.Signature),
         new("POST", HubPaths.Confirm, DoorProof.Session),
         new("POST", ToolPaths.Mcp, DoorProof.Bearer),
+        new("POST", PasskeyPaths.LoginBegin, DoorProof.Origin),
+        new("POST", PasskeyPaths.LoginFinish, DoorProof.Origin),
+        new("POST", PasskeyPaths.RegisterBegin, DoorProof.Session),
+        new("POST", PasskeyPaths.RegisterFinish, DoorProof.Session),
+        new("POST", PasskeyPaths.ConfirmBegin, DoorProof.Session),
+        new("POST", PasskeyPaths.ConfirmFinish, DoorProof.Session),
     ];
 
     /// <summary>The two endpoints of the connect protocol, mapped only while the app offers connect (<c>BaseAppOptions.Connect</c>, CONTRACT-03); without it they are not there. Their paths are reserved either way (no own door may lie on them).</summary>

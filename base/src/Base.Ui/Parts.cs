@@ -60,14 +60,19 @@ public sealed class EmptyState(string icon, string titleKey, string? textKey = n
     }
 }
 
-/// <summary>A card (<c>section.card</c>) with an optional title, its children stacked. <see cref="Flush"/> takes the padding away (a table or a list inside).</summary>
+/// <summary>
+/// A card (<c>section.card</c>) with an optional title, its children stacked. <see cref="Flush"/> takes the padding away (a table or a list inside). <see cref="Variant"/> names this card's own look
+/// (<see cref="CardVariant"/>, written as the class <c>v-flat</c> and so on, decision 387); null leaves it to the app's default (<c>data-cards</c> on the page).
+/// </summary>
 public sealed class Card(string? titleKey, params IComponent[] children) : IComponent
 {
     public bool Flush { get; init; }
+    public CardVariant? Variant { get; init; }
 
     public void Write(ref Html h)
     {
         h.Open(Tag.Section); h.Class("card"u8); if (!Flush) h.Class("pad"u8); h.Class(Flush ? "flush"u8 : "stack"u8);
+        if (Variant is { } v) h.Class(Look.CardClasses[(int)v]);
         if (titleKey is not null) { h.Open(Tag.H2); h.Class("ct"u8); h.T(titleKey); h.Close(Tag.H2); }
         foreach (var c in children) c.Write(ref h);
         h.Close(Tag.Section);

@@ -29,6 +29,11 @@ public static class AccountsModule
         services.AddSingleton<AuditStore>();
         services.AddSingleton<PasswordHasher>();
         services.AddSingleton<LoginLimiter>();
+        services.AddSingleton<PasskeySite>();             // the address passkeys are bound to, the one setting they need (AUTH-17); read at the start, told when it is saved
+        services.AddSingleton<PasskeyThrottle>();
+        services.AddSingleton<IPasskeys, Fido2Passkeys>();
+        services.AddSingleton<PasskeyStore>();
+        services.AddSingleton<PasskeyService>();
         services.AddSingleton(new AppRoles(roles ?? AppRoles.Default));
         services.AddSingleton<InviteStore>();
         services.AddSingleton<AccountService>();
