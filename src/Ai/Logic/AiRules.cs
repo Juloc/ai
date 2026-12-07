@@ -251,3 +251,48 @@ public sealed class AiConcurrency(int perApp)
 
     public void Leave(Guid app) => _active.AddOrUpdate(app, 0, (_, n) => Math.Max(0, n - 1));
 }
+
+/// <summary>
+/// Reserved tokens of the calls that are running now, per app and per person label (across apps). A budget is checked against what is booked, but a running call is booked only when it ends, so parallel calls
+/// would all pass a budget at 99 %; each call reserves its estimate (input plus maxTokens) before the provider is called, and the next check counts the reservations of the OTHER running calls too.
+/// In process only (one container per app, OPS-01; a reservation lives at most <see cref="AiRules.MaxDuration"/>), no table. The check and the reservation are one step under <see cref="Gate"/>.
+/// </summary>
+public sealed class BudgetReservations
+{
+    private readonly object _lock = new();
+    private readonly Dictionary<Guid, long> _apps = new();
+    private readonly Dictionary<string, long> _persons = new(StringComparer.Ordinal);
+
+    /// <summary>Held from the budget check until the reservation is made, so two calls cannot both pass on the same snapshot.</summary>
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+
+    public long ReservedForApp(Guid app) { lock (_lock) return _apps.GetValueOrDefault(app); }
+    public long ReservedForPerson(string person) { lock (_lock) return _persons.GetValueOrDefault(person); }
+
+    public void Reserve(Guid app, string? person, long tokens)
+    {
+        lock (_lock)
+        {
+            _apps[app] = _apps.GetValueOrDefault(app) + tokens;
+            if (person is not null) _persons[person] = _persons.GetValueOrDefault(person) + tokens;
+        }
+    }
+
+    public void Release(Guid app, string? person, long tokens)
+    {
+        lock (_lock)
+        {
+            Take(_apps, app, tokens);
+            if (person is not null) Take(_persons, person, tokens);
+        }
+    }
+
+    private static void Take<TKey>(Dictionary<TKey, long> map, TKey key, long tokens) where TKey : notnull
+    {
+        var left = map.GetValueOrDefault(key) - tokens;
+        if (left > 0) map[key] = left; else map.Remove(key);
+    }
+
+    /// <summary>The booked budget plus what the other running calls hold (the same for day and month: a reservation is short-lived).</summary>
+    public static AiBudget With(AiBudget booked, long reserved) => booked with { DayUsed = booked.DayUsed + reserved, MonthUsed = booked.MonthUsed + reserved };
+}

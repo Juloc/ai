@@ -286,6 +286,30 @@ public sealed class AiGatewayTests
     }
 
     [Fact]
+    public async Task A_running_call_holds_its_estimate_so_a_parallel_call_at_the_limit_is_refused_and_the_hold_ends_with_the_call()
+    {
+        await using var env = await Start();
+        var (id, key) = await env.NewApp("Parallel", daily: 50);                // nothing is booked yet: both calls would pass a check against bookings
+        using var cts = new CancellationTokenSource();
+        var slow = new { model = "fake/echo", messages = new[] { new { role = "user", content = "SLOW" } }, stream = true, maxTokens = 60 };
+        var first = await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, slow, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);                     // a single call may still overshoot by its own size
+
+        var second = await env.Chat(key, "hi");                                // 61 tokens are held by the first call (50 allowed)
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        var error = (await Json(second)).GetProperty("error");
+        Assert.Equal("budget_exceeded", error.GetProperty("code").GetString()); Assert.Equal("day", error.GetProperty("scope").GetString());
+        Assert.Equal(1, env.Fake.Calls);                                       // the refused call never reached the provider
+
+        // the first call ends: it is booked, then its hold is released exactly once
+        first.Dispose(); cts.Cancel();
+        var reservations = env.Svc<BudgetReservations>();
+        for (var i = 0; i < 100 && reservations.ReservedForApp(id) > 0; i++) await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal(0, reservations.ReservedForApp(id));
+        Assert.Equal(1L, await env.Scalar("select sum(aborted) from ai_usage where app_id = $1", id));   // booked before the hold ended
+    }
+
+    [Fact]
     public async Task The_rate_limit_and_the_number_of_parallel_calls_are_limited_per_app_and_aborting_frees_the_slot()
     {
         await using var env = await Start();

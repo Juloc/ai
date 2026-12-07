@@ -67,7 +67,7 @@ public sealed record ChatOutcome(ChatResponseDto? Whole);
 /// POST /chat, as a whole or as a stream. Ported from JulOS (AiGateway.ChatAsync, ParseAsync) with the additions of 2026-12-01: the reserve for the owner (Codex), the fallback model, PDFs. Nothing of the content of a request or an answer
 /// is stored or logged; a refused request never reaches a provider; the booking is the larger of what the provider reports and the own estimate (an abort books at least maxTokens).
 /// </summary>
-public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, CodexReserve reserve, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
+public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, BudgetReservations reservations, CodexReserve reserve, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
 
@@ -98,17 +98,28 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
             var now = time.GetUtcNow();
             return which == "day" ? new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero) : new DateTimeOffset(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1), TimeSpan.Zero);
         }
-        var before = await usage.BudgetAsync(app, ct);
-        if (before.Exceeded is { } scope)
-            return Gw.Fail(new AiFail(429, "budget_exceeded", scope == "day" ? "Das Tagesbudget dieser App ist aufgebraucht." : "Das Monatsbudget dieser App ist aufgebraucht.", scope, Resets(scope)));
+        // What this call may cost: the input estimate plus maxTokens. Reserved (with the check, in one step) so that calls running at the same time see each other (audit finding 6).
+        var estimatedIn = request.Messages.Sum(m => AiText.EstimateTokens(m.Text) + (m.Images?.Count ?? 0) * AiRules.TokensPerImage + (m.Documents?.Sum(d => d.EstimatedTokens) ?? 0));
+        var reserved = estimatedIn + request.MaxTokens;
         var s = await settings.ReadAsync(ct);
         var (personDay, personMonth) = (s.PersonDayTokens, s.PersonMonthTokens);
         var checkPerson = person is not null && (personDay is not null || personMonth is not null);
-        AiBudget? personBefore = checkPerson ? await usage.PersonBudgetAsync(person!, personDay, personMonth, ct) : null;
-        if (personBefore?.Exceeded is { } pscope)
-            return Gw.Fail(new AiFail(429, "budget_exceeded", pscope == "day" ? "Das Tagesbudget für diese Person ist aufgebraucht." : "Das Monatsbudget für diese Person ist aufgebraucht.", AiRules.PersonScope(pscope), Resets(pscope)));
         static string? Warn(AiBudget appBudget, AiBudget? personBudget) => appBudget.Warning ?? AiRules.PersonScope(personBudget?.Warning);
-        if (!concurrency.TryEnter(app.Id)) return Gw.Fail(new AiFail(429, "too_many_requests", $"Höchstens {AiRules.MaxConcurrentPerApp} Anfragen gleichzeitig.", RetryAfter: 5));
+        AiBudget before; AiBudget? personBefore;
+        await reservations.Gate.WaitAsync(ct);
+        try
+        {
+            // booked plus the reservations of the OTHER running calls; a single call may still overshoot by its own size (it is not counted against itself)
+            before = BudgetReservations.With(await usage.BudgetAsync(app, ct), reservations.ReservedForApp(app.Id));
+            if (before.Exceeded is { } scope)
+                return Gw.Fail(new AiFail(429, "budget_exceeded", scope == "day" ? "Das Tagesbudget dieser App ist aufgebraucht." : "Das Monatsbudget dieser App ist aufgebraucht.", scope, Resets(scope)));
+            personBefore = checkPerson ? BudgetReservations.With(await usage.PersonBudgetAsync(person!, personDay, personMonth, ct), reservations.ReservedForPerson(person!)) : null;
+            if (personBefore?.Exceeded is { } pscope)
+                return Gw.Fail(new AiFail(429, "budget_exceeded", pscope == "day" ? "Das Tagesbudget für diese Person ist aufgebraucht." : "Das Monatsbudget für diese Person ist aufgebraucht.", AiRules.PersonScope(pscope), Resets(pscope)));
+            if (!concurrency.TryEnter(app.Id)) return Gw.Fail(new AiFail(429, "too_many_requests", $"Höchstens {AiRules.MaxConcurrentPerApp} Anfragen gleichzeitig.", RetryAfter: 5));
+            reservations.Reserve(app.Id, person, reserved);
+        }
+        finally { reservations.Gate.Release(); }
 
         var id = "req_" + Guid.NewGuid().ToString("N")[..16];
         var watch = Stopwatch.StartNew();
@@ -123,7 +134,6 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         {
             recorded = true;
             // booked: the larger of the provider's report and the estimate; an abort without a report costs at least maxTokens (AiRules.Book). Under the model that really answered.
-            var estimatedIn = request.Messages.Sum(m => AiText.EstimateTokens(m.Text) + (m.Images?.Count ?? 0) * AiRules.TokensPerImage + (m.Documents?.Sum(d => d.EstimatedTokens) ?? 0));
             (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()), result == "aborted", request.MaxTokens);
             try { await usage.RecordAsync(app.Id, providerId, request.Model, result, tin, tout, watch.ElapsedMilliseconds, person); await apps.TouchAsync(app.Id); }
             catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogError(e, "AI: usage could not be booked"); }
@@ -191,8 +201,9 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         }
         finally
         {
-            concurrency.Leave(app.Id);
-            if (!recorded) await Record("aborted");
+            // booked first, then released: there is no moment where neither the booking nor the reservation counts
+            try { if (!recorded) await Record("aborted"); }
+            finally { concurrency.Leave(app.Id); reservations.Release(app.Id, person, reserved); }
         }
     }
 
