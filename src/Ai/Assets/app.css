@@ -12,3 +12,8 @@
 .ag-who { display: inline-flex; align-items: center; gap: 6px; }
 .ag-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 900px) { .ag-cols { grid-template-columns: minmax(0, 1fr); } }
+.ag-door { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ag-door-text { display: grid; gap: 2px; }
+.ag-door-text .muted { margin: 0; }
+.ag-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; }
+.ag-note .icon { flex: none; margin-top: 2px; }

@@ -139,13 +139,13 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         main.Add(new Card("mcp.apps", new Muted(_view.Owner is null ? "mcp.apps_hint_none" : "mcp.apps_hint"), new Table<McpClientApp>(_view.Apps, AppColumns, "mcp.apps_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.apps" }));
         main.Add(new Card("mcp.waiting", new Muted("mcp.waiting_hint"),
             new Table<McpWaiting>(_view.Waiting, WaitingColumns, "mcp.waiting_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.waiting", Actions = _canWrite ? WaitingActions(k.Id) : null },
-            new El(Tag.P, new Icon(Ic.Lock), new Text(" "), new T("mcp.waiting_values")).Class("muted")));
+            new El(Tag.P, new Icon(Ic.Lock), new T("mcp.waiting_values")).Class("muted").Class("ag-note")));
         main.Add(new Card("mcp.calls", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
 
         var facts = new IComponent[]
         {
             Fact("mcp.fact.owner", _view.Owner is null ? new StateTag("gone", Ic.Alert, "mcp.no_owner") : new El(Tag.Span, new Icon(Ic.User), new Text(_view.Owner)).Class("ag-who")),
-            Fact("mcp.fact.state", new ClientTag(k.Active, k.IsExpired(DateTimeOffset.UtcNow))),
+            Fact("mcp.fact.state", new ClientTag(k.Active, _view.Expired)),
             Fact("mcp.fact.key", new Say("apps.key_hint", ("hint", k.KeyHint))),
             Fact("mcp.fact.until", k.ExpiresAt is { } e ? new Text(e.ToString("yyyy-MM-dd")) : new T("mcp.no_end")),
             Fact("mcp.fact.last", k.LastUsedAt is { } l ? new Moment(l) : new T("mcp.never")),

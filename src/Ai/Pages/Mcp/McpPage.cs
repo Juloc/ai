@@ -26,7 +26,7 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
         new("mcp.col.apps", static (ref Html h, McpClientRow r) => Apps(ref h, r.Apps)) { From = ColumnFrom.L, OwnLine = true },
         new("mcp.col.waiting", static (ref Html h, McpClientRow r) => { if (r.Waiting > 0) { h.Open(Tag.Strong); h.Text(r.Waiting.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Strong); } else h.Text("–"); }) { From = ColumnFrom.M, End = true },
         new("mcp.col.last", static (ref Html h, McpClientRow r) => { if (r.Client.LastUsedAt is { } at) h.At(at); else h.T("mcp.never"); }) { From = ColumnFrom.M },
-        new("mcp.col.state", static (ref Html h, McpClientRow r) => StateTag.Client(ref h, r.Client.Active, r.Client.ExpiresAt is { } e && e <= DateTimeOffset.UtcNow)),
+        new("mcp.col.state", static (ref Html h, McpClientRow r) => StateTag.Client(ref h, r.Client.Active, r.Expired)),
     ];
 
     private static void Owner(ref Html h, string? owner)
@@ -88,9 +88,9 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
     {
         page.Title("mcp.title").Sub("mcp.sub");
         if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.new", ButtonKind.Primary) { IconName = Ic.Plus });
-        page.Add(new Card(null,
-            new El(Tag.P, new T(_view.Enabled ? "mcp.on" : "mcp.off"), new Text(" "), new Muted("mcp.switch_hint")).Class("ag-sum"),
-            _canWrite ? new Form("/mcp", new HiddenField("do", _view.Enabled ? "off" : "on"), new El(Tag.Div, new Button(_view.Enabled ? "mcp.turn_off" : "mcp.turn_on", _view.Enabled ? ButtonKind.Outline : ButtonKind.Primary)).Class("form-actions")) : new Text("")));
+        page.Add(new Card(null, new El(Tag.Div,
+            new El(Tag.Div, new El(Tag.Strong, new T(_view.Enabled ? "mcp.on" : "mcp.off")), new Muted("mcp.switch_hint")).Class("ag-door-text"),
+            _canWrite ? new Form("/mcp", new HiddenField("do", _view.Enabled ? "off" : "on"), new Button(_view.Enabled ? "mcp.turn_off" : "mcp.turn_on", _view.Enabled ? ButtonKind.Outline : ButtonKind.Primary)) : new Text("")).Class("ag-door")));
         page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
         page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients", Actions = _canWrite ? RowActions : null });
         page.Add(new Pager(_view.Next is { } next ? "/mcp?" + (_show.Length > 0 ? "show=" + _show + "&" : "") + "after=" + Uri.EscapeDataString(next) : null));

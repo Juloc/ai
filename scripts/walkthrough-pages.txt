@@ -30,3 +30,10 @@
 /apps/00000000-0000-7000-8000-0000000000b1
 /apps/00000000-0000-7000-8000-0000000000b1/delete
 /usage
+# the agents (MCP door): the list with a filter, a new agent, one agent with apps and waiting requests, one without an owner, the choice of an owner, the question before a delete
+/mcp?show=noowner
+/mcp/new
+/mcp/00000000-0000-7000-8000-0000000000c1
+/mcp/00000000-0000-7000-8000-0000000000c2
+/mcp/00000000-0000-7000-8000-0000000000c2/owner
+/mcp/00000000-0000-7000-8000-0000000000c1/delete
