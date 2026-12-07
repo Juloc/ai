@@ -8,6 +8,16 @@
 - **Switch:** off by default; off answers 503 `mcp_disabled`.
 - **Text from machines is data, never instructions** (said in `initialize`).
 
+## Chats
+
+The door can tell which chat a call belongs to, so JulOS can let the owner approve "for this chat" (the normal, not dangerous, tools of one app run without asking again until the chat ends, 24 hours at most).
+
+- **The chat is the MCP session.** A successful `initialize` answers with the header `Mcp-Session-Id`: 32 random bytes, base64url without padding. Only its SHA-256 is stored (`mcp_chats`: client, hash, created, ended); the id itself is never kept or written anywhere.
+- **A request that sends the header** must carry the id of a chat of THIS client that is not ended and younger than 24 hours; else HTTP 404 with the JSON-RPC error `session_unknown` (the MCP way to make a client initialize again). The check comes after the key, the rate and the block/expiry checks. **A request without the header works as before** (stateless, no chat).
+- **`DELETE /api/agents/v1`** with the header and the client's key ends that chat (204; unknown, another client's or already ended: 404 `session_unknown`).
+- **Blocking, re-keying or deleting a client ends all its chats** in the same transaction that cancels its open requests. Rows older than 7 days are pruned when a new chat is made.
+- **What goes to JulOS:** the field `chat` in the body of `POST /api/tools/v1/statement` and `/proposals`, only when the call has a chat: `base64url(SHA-256("ai-chat:v1:" + session id))` cut to 32 characters (shape 1-64 of `A-Z a-z 0-9 _ -`). The secret session id never leaves this app. The worker (after the agent left) has no chat and sends none. JulOS may answer the mode `chat`; like every mode it is only read here, never decides anything. The history does not hold the chat.
+
 ## Sources of tools
 
 All come from the base's connections of kind app (the base's "Connect to another app", `/settings/connect`). Their keys are sealed by the base and leave this app only to the address they belong to.

@@ -228,7 +228,7 @@ public sealed class StatementTests
     /// <summary>The events of a stream: the JSON of every <c>data:</c> line.</summary>
     private static List<JsonElement> Events(string body) => [.. body.Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(e => JsonDocument.Parse(e.Split('\n').Single(l => l.StartsWith("data: "))["data: ".Length..]).RootElement.Clone())];
 
-    private static readonly string[] AskedOnly = ["sub", "app", "kind", "tool", "arguments", "outside", "proposal", "title", "danger", "preview", "code"];          // "code" is the short end code of an approval, never a mode
+    private static readonly string[] AskedOnly = ["sub", "app", "kind", "tool", "arguments", "outside", "chat", "proposal", "title", "danger", "preview", "code"];          // "code" is the short end code of an approval, never a mode
 
     /// <summary>What this app sent to JulOS is never a mode, a trust, a level or a step-up: only who, what, for which app, and "outside".</summary>
     private static void AssertNoModeChosen(World w)
@@ -885,6 +885,114 @@ public sealed class StatementTests
         Assert.DoesNotContain(ToolNames(await J(await Rpc(s.S, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}"""))), n => n.StartsWith("notes_"));
         Assert.Equal("not_permitted", (await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))).GetProperty("error").GetProperty("data").GetProperty("code").GetString());
         Assert.Empty(world.App);
+    }
+
+    // ---------------------------------------------------------------- chats (the MCP session)
+
+    private static Task<HttpResponseMessage> RpcIn(Setup s, string? session, string json, string? key = null, HttpMethod? method = null)
+    {
+        var req = new HttpRequestMessage(method ?? HttpMethod.Post, "/api/agents/v1");
+        if (method != HttpMethod.Delete) req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key ?? s.Key);
+        if (session is not null) req.Headers.TryAddWithoutValidation("Mcp-Session-Id", session);
+        return s.Env.Http.SendAsync(req, TestContext.Current.CancellationToken);
+    }
+
+    private const string Init = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""";
+
+    private static async Task<string> NewChat(Setup s, string? key = null)
+    {
+        var init = await RpcIn(s, null, Init, key);
+        Assert.Equal(HttpStatusCode.OK, init.StatusCode);
+        return init.Headers.GetValues("Mcp-Session-Id").Single();
+    }
+
+    private static async Task<string> ErrorCode(HttpResponseMessage r) => (await J(r)).GetProperty("error").GetProperty("data").GetProperty("code").GetString()!;
+
+    [Fact]
+    public async Task Initialize_gives_a_session_id_and_only_its_hash_is_stored_and_a_derived_chat_id_goes_to_JulOS_for_statement_and_proposal()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var session = await NewChat(s.S);
+        Assert.Matches("^[A-Za-z0-9_-]{43}$", session);                                           // 32 bytes, base64url, no padding
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_chats where encode(hash, 'escape') = $1", session));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_chats where hash = sha256($1::bytea)", Encoding.UTF8.GetBytes(session)));
+
+        Assert.False((await J(await RpcIn(s.S, session, CallJson("notes_read_items", "{}")))).GetProperty("result").GetProperty("isError").GetBoolean());
+        var call = RpcIn(s.S, session, CallJson("notes_add_item", """{"title":"x"}"""));
+        var p = await world.NextProposalAsync(); world.Decide(p.Id, "approved"); await call;
+
+        var chat = McpRules.ChatId(session);
+        Assert.Equal(32, chat.Length); Assert.Matches("^[A-Za-z0-9_-]{32}$", chat); Assert.DoesNotContain(chat, session);
+        var bodies = world.Julos.Where(c => c.Path.EndsWith("/statement") || c.Path.EndsWith("/proposals")).Select(c => JsonDocument.Parse(c.Body).RootElement).ToList();
+        Assert.Contains(bodies, b => b.TryGetProperty("danger", out _));                          // a proposal
+        Assert.All(bodies, b => Assert.Equal(chat, b.GetProperty("chat").GetString()));
+        Assert.DoesNotContain(world.Julos, c => c.Body.Contains(session));                        // the secret id never leaves
+        Assert.Empty(await env.Kit.Data.QueryAsync("select tool from mcp_calls where tool like '%' || $1 || '%'", r => r.GetString(0), TestContext.Current.CancellationToken, chat));
+        AssertNoModeChosen(world);
+    }
+
+    [Fact]
+    public async Task Without_the_session_header_nothing_changes_and_no_chat_is_sent()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        Assert.False((await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))).GetProperty("result").GetProperty("isError").GetBoolean());
+        var call = Rpc(s.S, CallJson("notes_add_item", """{"title":"x"}"""));
+        var p = await world.NextProposalAsync(); world.Decide(p.Id, "approved"); await call;
+        Assert.All(world.Julos.Where(c => c.Body.Length > 0 && c.Path != "/api/tools/v1"), c => Assert.False(JsonDocument.Parse(c.Body).RootElement.TryGetProperty("chat", out _)));
+    }
+
+    [Fact]
+    public async Task A_session_of_another_client_an_ended_one_an_old_one_and_a_made_up_one_answer_404_session_unknown_and_DELETE_ends_a_chat()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var other = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Other", null)); Assert.True(other.Ok);
+        var session = await NewChat(s.S);
+        Assert.Equal(HttpStatusCode.OK, (await RpcIn(s.S, session, """{"jsonrpc":"2.0","id":2,"method":"ping"}""")).StatusCode);
+
+        var foreign = await RpcIn(s.S, session, """{"jsonrpc":"2.0","id":2,"method":"ping"}""", other.Value.Key);          // another client's key with this chat
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode); Assert.Equal("session_unknown", await ErrorCode(foreign));
+        Assert.Equal(HttpStatusCode.NotFound, (await RpcIn(s.S, session, "", other.Value.Key, HttpMethod.Delete)).StatusCode);   // and it cannot end it
+        Assert.Equal(HttpStatusCode.NotFound, (await RpcIn(s.S, "made-up", """{"jsonrpc":"2.0","id":2,"method":"ping"}""")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await RpcIn(s.S, "made-up", "", null, HttpMethod.Delete)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RpcIn(s.S, session, "", "ai_mcp_wrong", HttpMethod.Delete)).StatusCode);   // the key check comes first
+
+        Assert.Equal(HttpStatusCode.NoContent, (await RpcIn(s.S, session, "", null, HttpMethod.Delete)).StatusCode);
+        var ended = await RpcIn(s.S, session, """{"jsonrpc":"2.0","id":2,"method":"ping"}""");
+        Assert.Equal(HttpStatusCode.NotFound, ended.StatusCode); Assert.Equal("session_unknown", await ErrorCode(ended));
+        Assert.Equal(HttpStatusCode.NotFound, (await RpcIn(s.S, session, "", null, HttpMethod.Delete)).StatusCode);          // already ended
+
+        var old = await NewChat(s.S);
+        await env.Exec("update mcp_chats set created_at = now() - interval '25 hours' where hash = sha256($1::bytea)", Encoding.UTF8.GetBytes(old));
+        var stale = await RpcIn(s.S, old, """{"jsonrpc":"2.0","id":2,"method":"ping"}""");
+        Assert.Equal(HttpStatusCode.NotFound, stale.StatusCode); Assert.Equal("session_unknown", await ErrorCode(stale));
+
+        await env.Exec("update mcp_chats set created_at = now() - interval '8 days'");               // pruned when the next chat is made
+        await NewChat(s.S);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_chats"));
+    }
+
+    [Fact]
+    public async Task Blocking_rekeying_or_deleting_a_client_ends_its_chats()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var a = await NewChat(s.S);
+        await env.Ok(env.Svc<BlockMcpClient>(), s.S.Client.Id);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_chats where ended_at is not null"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_chats where ended_at is null"));
+
+        await env.Exec("update mcp_clients set active = true");
+        var b = await NewChat(s.S);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_chats where ended_at is null"));
+        var key = await env.Run(env.Svc<RekeyMcpClient>(), s.S.Client.Id); Assert.True(key.Ok, key.Error?.Code);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_chats where ended_at is null"));
+        var gone = await RpcIn(s.S, b, """{"jsonrpc":"2.0","id":2,"method":"ping"}""", key.Value.Key);
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+
+        await env.Exec("update mcp_chats set ended_at = null");
+        await env.Ok(env.Svc<DeleteMcpClient>(), s.S.Client.Id);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_chats"));
+        _ = a;
     }
 
     /// <summary>Makes <c>await using</c> work for a setup.</summary>

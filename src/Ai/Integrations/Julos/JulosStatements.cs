@@ -5,10 +5,10 @@ using System.Text.Json;
 
 namespace Ai.Integrations;
 
-/// <summary>The client as JulOS knows it: the id and the name the headers <c>X-Tool-Client</c> and <c>X-Tool-Client-Name</c> carry. It is kept with a waiting request so the worker can speak for it after the client was blocked or deleted here.</summary>
-public sealed record ToolClient(Guid Id, string Name)
+/// <summary>The client as JulOS knows it (<see cref="Chat"/>: the derived id of the chat of the call, none for the worker, which runs after the agent left): the id and the name the headers <c>X-Tool-Client</c> and <c>X-Tool-Client-Name</c> carry. It is kept with a waiting request so the worker can speak for it after the client was blocked or deleted here.</summary>
+public sealed record ToolClient(Guid Id, string Name, string? Chat = null)
 {
-    public static ToolClient Of(McpClient c) => new(c.Id, c.Name);
+    public static ToolClient Of(McpClient c) => new(c.Id, c.Name, c.Chat);
 }
 
 /// <summary>The answer of a key door of JulOS: the value, or the stable code JulOS refused with (<c>not_permitted</c>, <c>approval_not_usable</c>, ...), or <see cref="JulosCodes.Unavailable"/> when it could not be asked at all.</summary>
@@ -24,7 +24,7 @@ public static class JulosCodes
     public const string NotPermitted = "not_permitted";
 }
 
-/// <summary>A statement JulOS signed for ONE call, and the mode JulOS chose (<c>read</c>, <c>approved</c>, <c>freed</c>). The mode is only ever read here, never set and never used to decide anything.</summary>
+/// <summary>A statement JulOS signed for ONE call, and the mode JulOS chose (<c>read</c>, <c>approved</c>, <c>freed</c>, <c>chat</c>). The mode is only ever read here, never set and never used to decide anything.</summary>
 public sealed record StatementGrant(string Jwt, string Mode);
 
 public sealed record ProposalGrant(Guid Id, string State);
@@ -97,6 +97,7 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
             w.WriteString("sub", sub.ToString()); w.WriteString("app", appOrigin); w.WriteString("kind", "agent"); w.WriteString("tool", tool);
             w.WritePropertyName("arguments"); WriteArguments(w, arguments);
             w.WriteBoolean("outside", true);
+            if (client.Chat is { } chat) w.WriteString("chat", chat);
             if (proposal is { } p) w.WriteString("proposal", p.ToString());
         }, false, ct);
         if (!answer.Ok) return new(null, answer.Code, answer.Status);
@@ -117,6 +118,7 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
         var answer = await SendAsync(client, HttpMethod.Post, "/proposals", w =>
         {
             w.WriteString("sub", sub.ToString()); w.WriteString("app", appOrigin); w.WriteString("kind", "agent"); w.WriteString("tool", tool);
+            if (client.Chat is { } chat) w.WriteString("chat", chat);
             if (title is not null) w.WriteString("title", title);
             w.WriteString("danger", danger);
             w.WritePropertyName("arguments"); WriteArguments(w, arguments);
