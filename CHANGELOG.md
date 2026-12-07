@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Fixed: parallel calls could together overshoot a budget.** Calls running at the same time did not see each other, so several could pass a budget at 99 % at once. A running call now holds its estimated size against the budget of the app and of the person until it is booked; a single call may still overshoot by its own size.
 - **Internal: the gateway key of a connected app is ended by the base's new hook instead of a database trigger** (same effect, same transaction; migration 010). Base copy moved to its dev (2.0.0-dev.1).
 - **Apps can connect to the AI directly (scope i).** On the consent page of /connect the owner can now allow "Use the AI of this app": the connecting app gets a key for the AI calls with the usual defaults (30 calls a minute, trusted providers only), shown once. Unlinking the app, or taking its key back, ends that key at once. Moved to the base's dev (connect keeps the key on a reconnect).
 

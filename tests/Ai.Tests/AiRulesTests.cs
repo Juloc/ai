@@ -81,6 +81,21 @@ public sealed class AiRulesTests
     }
 
     [Fact]
+    public void Reservations_count_per_app_and_per_person_and_are_released_exactly()
+    {
+        var r = new BudgetReservations(); var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        r.Reserve(a, "p1", 100); r.Reserve(b, "p1", 50); r.Reserve(a, null, 10);
+        Assert.Equal(110, r.ReservedForApp(a)); Assert.Equal(50, r.ReservedForApp(b)); Assert.Equal(150, r.ReservedForPerson("p1"));
+        r.Release(a, "p1", 100);
+        Assert.Equal(10, r.ReservedForApp(a)); Assert.Equal(50, r.ReservedForPerson("p1"));
+        r.Release(a, null, 10); r.Release(b, "p1", 50);
+        Assert.Equal(0, r.ReservedForApp(a)); Assert.Equal(0, r.ReservedForPerson("p1"));
+        var shown = BudgetReservations.With(new AiBudget(10, 100, 20, 200), 80);
+        Assert.Null(shown.Exceeded); Assert.Equal(90, shown.DayUsed); Assert.Equal(100, shown.MonthUsed);
+        Assert.Equal("day", BudgetReservations.With(new AiBudget(10, 100, 20, null), 90).Exceeded);
+    }
+
+    [Fact]
     public void Provider_errors_are_cut_and_keys_are_removed_before_an_app_sees_them()
     {
         var shown = AiText.Safe("Incorrect API key provided: sk-proj-abcdef1234567890. Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature123456 jos_ai_secretsecret " + new string('x', 400));

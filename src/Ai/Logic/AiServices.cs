@@ -15,6 +15,7 @@ public static class AiServices
         services.AddSingleton<CodexCheckStore>();
         services.AddSingleton(sp => new AiAuthLimiter(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(new AiConcurrency(AiRules.MaxConcurrentPerApp));
+        services.AddSingleton<BudgetReservations>();
         services.AddSingleton<ICodexRunner>(sp => new CodexSocketRunner(configuration[CodexSocketSetting] is { Length: > 0 } s ? s : "/run/codex/codex.sock", sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModelCatalog>();
