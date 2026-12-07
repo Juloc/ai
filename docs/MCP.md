@@ -64,6 +64,18 @@ For a client that gives up on a long call: waits up to `minutes` (1 to 10, 5 whe
 
 Client, tool, result code. Never arguments, values or answers. Codes: `ok`, `is_error`, `source_error`, `source_unavailable`, `unknown_tool`, `not_permitted`, `approval_waiting`, `approval_denied`, `approval_done`, `approval_gone`, `approval_ended` (the request ended without an approval: expired, cancelled, handled elsewhere, or the client may not run it any more), `approval_unclear`. Tool names of apps are the prefixed names.
 
-## Not built here (needs a mockup first)
+## The pages (`/mcp`, designed in `ui-designer`, `live/ki-v1`)
 
-No page, button or text was added. What the owner will want to see: the state of the apps on `/mcp` (which apps came through, which are hidden), the person of a client and a way to set it for a client of before (**set the person of an old client**), and the open requests of a client.
+- **`/mcp`:** the switch, then a dense table of agents (15 to a page, a cursor on the lower-cased name, filters `?show=active|blocked|expired|noowner` as links): name, owner (or the tag "No owner"), the apps of the last tool list as small tags with their tool counts (hidden ones muted, unreachable ones with a warning), how many requests wait, last use, state, and per row new key, block or unblock, delete. Then the source JulOS and the newest 30 lines of the history (when, agent, tool with its app, result as a tag). One read service (`ReadMcp`, one trip).
+- **`/mcp/{id}`:** the head with the three steps; the notice "no owner" (administrators get the button that sets it); the card **Apps**; the card **Waiting requests** with a cancel; the history of this agent; at the side owner, state, key hint, valid until, last use and created. A new key is shown once, on the answer of the post.
+- **`/mcp/{id}/owner`:** a choice of the people who are active and linked to the hub (`ReadMcpOwnerChoice`), the warning that it can be set only once, then `SetMcpClientPerson` with its step-up (the base brings the person back with the choice kept). Administrators only.
+- **Not on the page, on purpose:** choosing several agents and acting on them together (a bulk of new keys would show several keys once), and a search box. Each step is per row.
+
+### Apps of an agent: "as of the last tool list"
+
+The state of an app for an agent is known only when the agent lists its tools, so `tools/list` writes it (`mcp_client_apps`, migration 012; one upsert per list, apps no longer named are deleted, a failure to write is logged and never breaks the list). JulOS's own tools are the app "JulOS" (key `julos`), the apps are keyed by their origin. States: **allowed** (the app answered; tools counted), **hidden** (JulOS answered `not_permitted`: the agent has no access there), **unreachable** (no answer or an error). An agent without a person that is linked to the hub lists only JulOS (the apps are not asked, so they are not named). The page says "as of the last list": it never asks an app itself, and an agent that has not listed yet shows an empty card. The reasons shown are generic by state, not stored (JulOS does not say more than `not_permitted`).
+
+### Waiting requests and cancel
+
+The open requests of an agent are the rows of `mcp_approvals` in state `waiting`, `gone` (the agent left, it runs after a yes) or `taking`: tool, app, since when and state, never a value. **Cancel** (`CancelMcpApproval`, permission `ai.write`, no proof, it only narrows): for the agent's own person or any administrator, while the request waits or its agent is gone. It marks the row `cancel` exactly as blocking does, and the notifier wakes the worker at once, which ends it at JulOS with `client_blocked`. A request being run (`taking`) cannot be stopped (`approval_running`); an unknown request or somebody else's answers `not_found`.
+

@@ -12,7 +12,14 @@ public sealed record AppRef(ConnectionRow Row, string Prefix)
 }
 
 /// <summary>What the tools of all apps came to: the tools (names already prefixed) and the apps that could not be listed, with the code (an app JulOS refused with <c>not_permitted</c> is HIDDEN: its tools are simply not there).</summary>
-public sealed record AppListing(IReadOnlyList<JsonElement> Tools, IReadOnlyList<(string App, string Code)> Skipped);
+public sealed record AppListing(IReadOnlyList<JsonElement> Tools, IReadOnlyList<(string App, string Code)> Skipped, IReadOnlyList<AppListed>? Apps = null)
+{
+    /// <summary>Every app that was asked (with the count of its tools, or the code it was skipped with): what the page of an agent shows as "as of the last tool list".</summary>
+    public IReadOnlyList<AppListed> Listed => Apps ?? [];
+}
+
+/// <summary>One app of one tool list: its origin and name, the number of its tools in the list, and <see cref="Code"/> (null: it answered; <c>not_permitted</c>: hidden for this agent; anything else: not reachable).</summary>
+public sealed record AppListed(string Origin, string Name, int Tools, string? Code);
 
 /// <summary>The part of the call that runs one call to an app, for the approval flow and the worker.</summary>
 public interface IAppCaller
@@ -119,7 +126,8 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         if (apps.Count == 0) return new([], []);
         if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return new([], [.. apps.Select(a => (a.Origin, JulosCodes.NotPermitted))]);
         var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, ct)));
-        return new([.. one.SelectMany(o => o.Tools)], [.. one.Where(o => o.Code is not null).Select(o => (o.App, o.Code!))]);
+        return new([.. one.SelectMany(o => o.Tools)], [.. one.Where(o => o.Code is not null).Select(o => (o.App, o.Code!))],
+            [.. apps.Select((a, i) => new AppListed(a.Origin, a.Row.Name, one[i].Tools.Count, one[i].Code))]);
     }
 
     private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, CancellationToken ct)

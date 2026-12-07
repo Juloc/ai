@@ -1,3 +1,20 @@
 /* The app's own styles. The look comes from the base (tokens.css, base.css, pages.css); here stands only what is special to this app.
  * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff). */
 :root { --accent-hue: 270; }
+
+/* The agents pages (/mcp): the apps of an agent as small tags in one wrapping line, the two columns of one agent's page (the cards, then the facts), and the facts. */
+.ag-apps { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (min-width: 900px) { .ag-apps { min-width: 18rem; } }
+.ag-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4, 16px); align-items: start; }
+.ag-main { display: grid; gap: var(--s4, 16px); min-width: 0; }
+.ag-fact { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--r-s, 8px); }
+.ag-fact:nth-child(odd) { background: var(--secondary-soft); }
+.ag-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.ag-who { display: inline-flex; align-items: center; gap: 6px; }
+.ag-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 900px) { .ag-cols { grid-template-columns: minmax(0, 1fr); } }
+.ag-door { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ag-door-text { display: grid; gap: 2px; }
+.ag-door-text .muted { margin: 0; }
+.ag-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; }
+.ag-note .icon { flex: none; margin-top: 2px; }

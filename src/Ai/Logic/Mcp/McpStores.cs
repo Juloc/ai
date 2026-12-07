@@ -90,3 +90,29 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
     public static async Task EndOfClientAsync(Base.Data.SqlTx tx, Guid clientId, CancellationToken ct) =>
         await tx.ExecAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null", ct, clientId);
 }
+
+/// <summary>One app as an agent's tool list showed it (table <c>mcp_client_apps</c>): <see cref="State"/> is <c>allowed</c>, <c>hidden</c> or <c>unreachable</c>.</summary>
+public sealed record McpClientApp(string Key, string Name, string State, int Tools, DateTimeOffset SeenAt);
+
+/// <summary>
+/// The picture of what each agent saw of each app, written when the agent lists its tools (docs/MCP.md): ONE statement per list (upsert of the apps named, delete of the apps no longer named). It is "as of the last list", never a live answer, and it
+/// never breaks the list: a failure to write is logged by the caller and nothing more.
+/// </summary>
+public sealed class McpClientAppStore(DataSources data, TimeProvider time)
+{
+    public const string JulosKey = "julos", Allowed = "allowed", Hidden = "hidden", Unreachable = "unreachable";
+
+    public async Task RecordAsync(Guid clientId, IReadOnlyList<McpClientApp> apps, CancellationToken ct) =>
+        await data.Write.ExecAsync(
+            "with gone as (delete from mcp_client_apps where client_id = $1 and app_key <> all($2::text[])) " +
+            "insert into mcp_client_apps (client_id, app_key, app_name, state, tools, seen_at) select $1, k, n, s, t, $6 from unnest($2::text[], $3::text[], $4::text[], $5::int[]) as u (k, n, s, t) " +
+            "on conflict (client_id, app_key) do update set app_name = excluded.app_name, state = excluded.state, tools = excluded.tools, seen_at = excluded.seen_at",
+            ct, clientId, apps.Select(a => a.Key).ToArray(), apps.Select(a => a.Name).ToArray(), apps.Select(a => a.State).ToArray(), apps.Select(a => a.Tools).ToArray(), time.GetUtcNow());
+
+    /// <summary>The apps of one tool list, as rows to record: JulOS first (its code is the one of its own list), then the apps asked. For an agent without a person only JulOS is named (the apps were not asked).</summary>
+    public static IReadOnlyList<McpClientApp> Of(string julosCode, int julosTools, IReadOnlyList<Ai.Integrations.AppListed> listed, DateTimeOffset now) =>
+        [new(JulosKey, "JulOS", StateOf(julosCode == "ok" ? null : julosCode), julosCode == "ok" ? julosTools : 0, now),
+         .. listed.Select(a => new McpClientApp(a.Origin, a.Name.Length is > 0 and <= 80 ? a.Name : a.Origin, StateOf(a.Code), a.Code is null ? a.Tools : 0, now))];
+
+    private static string StateOf(string? code) => code is null ? Allowed : code == "not_permitted" ? Hidden : Unreachable;
+}

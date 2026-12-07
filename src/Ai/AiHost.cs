@@ -81,7 +81,7 @@ public static class AiHost
         var approvals = app.Services.GetRequiredService<ApprovalWorker>();
         app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
         {
-            if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient) || done.Service == typeof(RekeyMcpClient) || done.Service == typeof(DisableMcp)) _ = approvals.CancelAsync(CancellationToken.None);
+            if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient) || done.Service == typeof(RekeyMcpClient) || done.Service == typeof(CancelMcpApproval) || done.Service == typeof(DisableMcp)) _ = approvals.CancelAsync(CancellationToken.None);
         });
         return app;
     }

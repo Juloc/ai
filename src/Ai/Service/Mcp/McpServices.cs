@@ -6,42 +6,83 @@ using Npgsql;
 
 namespace Ai;
 
-public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClient> Clients, ConnectionRow? Source, IReadOnlyList<McpCall> Calls);
+/// <summary>One agent of the list: the agent, its owner's name (null: none), the apps it saw at its last tool list and how many requests wait for a person.</summary>
+public sealed record McpClientRow(McpClient Client, string? Owner, IReadOnlyList<McpClientApp> Apps, int Waiting, bool Expired);
+public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClientRow> Clients, string? Next, ConnectionRow? Source, IReadOnlyList<McpCall> Calls);
+
+/// <summary>Which agents the list shows: the ones after <see cref="After"/> (the lower-cased name of the last one of the page before; empty: from the start), filtered by <see cref="Show"/> (<c>active</c>, <c>blocked</c>, <c>expired</c>, <c>noowner</c>; empty: all).</summary>
+public sealed record McpListRequest(string After = "", string Show = "");
 public sealed record NewMcpClient(string Name, DateTimeOffset? ExpiresAt);
 public sealed record CreatedMcpClient(Guid Id, string Key);
 
-/// <summary>The switch, the clients, the source JulOS (the base's connection with the right tools) and the newest calls of the history: ONE batch (one trip). Permission <c>ai.read</c>. No key is read.</summary>
+/// <summary>
+/// The switch, the agents (with owner, the apps of their last tool list and the number of waiting requests), the source JulOS (the base's connection with the right tools) and the newest calls of the history: ONE batch (one trip).
+/// Permission <c>ai.read</c>. No key is read.
+/// </summary>
 [NoTool("it shows the state and the clients of the MCP door, which is the door the AI itself comes in by")]
-public sealed class ReadMcp(McpSourceStore sources) : Service<None, McpOverview>
+public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Service<McpListRequest, McpOverview>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
 
-    protected override async ValueTask<Result<McpOverview>> Run(Call<None> c)
+    public const int PageSize = 15;          // a row of a dense table with its app tags and buttons is about 3.5 kB: a page of agents keeps the page under its 100 kB (PERF-01)
+
+    /// <summary>The agents of the request ($1 the cursor, $2 the filter), by name: keyset on the lower-cased name, which is unique.</summary>
+    private const string Where = "lower(name) > $1::text and ($2::text = '' or ($2 = 'active' and active and (expires_at is null or expires_at > now())) or ($2 = 'blocked' and not active) or ($2 = 'expired' and expires_at <= now()) or ($2 = 'noowner' and user_id is null))";
+    private const string PageIds = "(select id from mcp_clients where " + Where + " order by lower(name) limit 15)";
+
+    protected override async ValueTask<Result<McpOverview>> Run(Call<McpListRequest> c)
     {
+        var after = c.In.After.ToLowerInvariant(); var show = c.In.Show;
         var batch = c.Sql.Batch();
         var enabled = batch.Add("select enabled from mcp_settings where id", r => r.GetBoolean(0));
-        var clients = batch.Add($"select {McpClientStore.Columns} from mcp_clients order by lower(name) limit 200", r => McpClientStore.Read(r));
+        var clients = batch.Add($"select {McpClientStore.Columns} from mcp_clients where {Where} order by lower(name) limit {PageSize + 1}", r => McpClientStore.Read(r), after, show);
+        var owners = batch.Add($"select c.id, u.name from mcp_clients c join users u on u.id = c.user_id where c.id in {PageIds}", r => (Id: r.GetGuid(0), Name: r.GetString(1)), after, show);
+        var apps = batch.Add($"select client_id, app_key, app_name, state, tools, seen_at from mcp_client_apps where client_id in {PageIds} order by (app_key = 'julos') desc, lower(app_name)", McpClientAppReader.Read, after, show);
+        var waiting = batch.Add($"select client_id, count(*) from mcp_approvals where state in ('waiting', 'gone', 'taking') and client_id in {PageIds} group by client_id", r => (Id: r.GetGuid(0), N: (int)r.GetInt64(1)), after, show);
         var source = batch.Add(AppConnectionStore.ListSql, AppConnectionStore.Read);
-        var calls = batch.Add("select at, client_name, tool, result from mcp_calls order by id desc limit 50", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)));
+        var calls = batch.Add("select at, client_name, tool, result from mcp_calls order by id desc limit 30", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)));
         await batch.RunAsync(c.Ct);
-        return new McpOverview(enabled.Items[0], clients.Items, sources.JulosOf(source.Items), calls.Items);
+        var now = clock.GetUtcNow();
+        var more = clients.Items.Count > PageSize;
+        var shown = clients.Items.Take(PageSize).ToList();
+        var ownerOf = owners.Items.ToDictionary(o => o.Id, o => o.Name);
+        var appsOf = apps.Items.ToLookup(a => a.ClientId, a => a.App);
+        var waitingOf = waiting.Items.ToDictionary(w => w.Id, w => w.N);
+        var rows = shown.Select(k => new McpClientRow(k, ownerOf.GetValueOrDefault(k.Id), [.. appsOf[k.Id]], waitingOf.GetValueOrDefault(k.Id), k.IsExpired(now))).ToList();
+        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, sources.JulosOf(source.Items), calls.Items);
     }
 }
 
-public sealed record McpClientView(McpClient Client, IReadOnlyList<McpCall> Calls);
+/// <summary>Reads a row of <c>mcp_client_apps</c> (client id first).</summary>
+public static class McpClientAppReader
+{
+    public static (Guid ClientId, McpClientApp App) Read(Npgsql.NpgsqlDataReader r) =>
+        (r.GetGuid(0), new McpClientApp(r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetFieldValue<DateTimeOffset>(5)));
+}
 
-/// <summary>One client with its newest calls. Permission <c>ai.read</c>.</summary>
+/// <summary>One request an agent waits for, as the page of the agent shows it: never a value. <see cref="State"/> is <c>waiting</c>, <c>gone</c> (the agent left, it runs after a yes) or <c>taking</c> (it is being run, no cancel).</summary>
+public sealed record McpWaiting(Guid Id, string App, string Tool, string State, DateTimeOffset Since);
+
+public sealed record McpClientView(McpClient Client, bool Expired, string? Owner, IReadOnlyList<McpClientApp> Apps, IReadOnlyList<McpWaiting> Waiting, IReadOnlyList<McpCall> Calls);
+
+/// <summary>One agent: owner, the apps of its last tool list, its waiting requests and its newest calls: ONE batch. Permission <c>ai.read</c>.</summary>
 [NoTool("it shows a client of the MCP door with its key hint")]
-public sealed class ReadMcpClient : Service<Guid, McpClientView>
+public sealed class ReadMcpClient(TimeProvider clock) : Service<Guid, McpClientView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
 
     protected override async ValueTask<Result<McpClientView>> Run(Call<Guid> c)
     {
-        var rows = await c.Sql.QueryAsync($"select {McpClientStore.Columns} from mcp_clients where id = $1", r => McpClientStore.Read(r), c.Ct, c.In);
-        if (rows.Count != 1) return Error.NotFound();
-        var calls = await c.Sql.QueryAsync("select at, client_name, tool, result from mcp_calls where client_name = $1 order by id desc limit 30", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)), c.Ct, rows[0].Name);
-        return new McpClientView(rows[0], calls);
+        var batch = c.Sql.Batch();
+        var rows = batch.Add($"select {McpClientStore.Columns} from mcp_clients where id = $1", r => McpClientStore.Read(r), c.In);
+        var owner = batch.Add("select u.name from mcp_clients c join users u on u.id = c.user_id where c.id = $1", r => r.GetString(0), c.In);
+        var apps = batch.Add("select client_id, app_key, app_name, state, tools, seen_at from mcp_client_apps where client_id = $1 order by (app_key = 'julos') desc, lower(app_name)", McpClientAppReader.Read, c.In);
+        var waiting = batch.Add("select a.id, coalesce(k.app_name, a.app_origin), a.tool, a.state, a.created_at from mcp_approvals a left join mcp_client_apps k on k.client_id = a.client_id and k.app_key = a.app_origin " +
+            "where a.client_id = $1 and a.state in ('waiting', 'gone', 'taking') order by a.created_at limit 50", r => new McpWaiting(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateTimeOffset>(4)), c.In);
+        var calls = batch.Add("select at, client_name, tool, result from mcp_calls where client_name = (select name from mcp_clients where id = $1) order by id desc limit 30", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)), c.In);
+        await batch.RunAsync(c.Ct);
+        if (rows.Items.Count != 1) return Error.NotFound();
+        return new McpClientView(rows.Items[0], rows.Items[0].IsExpired(clock.GetUtcNow()), owner.Items.FirstOrDefault(), [.. apps.Items.Select(a => a.App)], waiting.Items, calls.Items);
     }
 }
 
@@ -197,3 +238,42 @@ public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPers
     }
 }
 
+
+
+/// <summary>
+/// Cancels a request an agent waits for (the button "Cancel" on the agent's page): only for the agent's own person or an administrator, only while it waits or its agent is gone; a request that is being run ("taking") cannot be stopped. It is marked <c>cancel</c>
+/// as a block does, and the worker ends it at JulOS (<c>client_blocked</c>) at once after the commit, so the person is never asked for it. A narrowing: no proof. Permission <c>ai.write</c>.
+/// </summary>
+[NoTool("it ends a request an agent waits for; a person decides that")]
+public sealed class CancelMcpApproval(AuditStore audit) : Service<Guid, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+
+    protected override async ValueTask<Result<None>> Run(Call<Guid> c)
+    {
+        var done = await c.Tx.QueryAsync("update mcp_approvals a set state = 'cancel', updated_at = now() from mcp_clients k where a.id = $1 and k.id = a.client_id and a.state in ('waiting', 'gone') and (k.user_id = $2 or $3) returning k.name || ': ' || a.tool",
+            r => r.GetString(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);
+        if (done.Count == 1) { await audit.AddAsync(c.Caller.Name, "mcp.approval.cancel", c.Client.Address, done[0], c.Ct); return new None(); }
+        // not changed: running (the person may know it, so it is said), or not there / not theirs (the same answer for both)
+        var running = await c.Tx.QueryAsync("select 1 from mcp_approvals a join mcp_clients k on k.id = a.client_id where a.id = $1 and a.state = 'taking' and (k.user_id = $2 or $3)", r => r.GetInt32(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);
+        return running.Count == 1 ? Error.Conflict("approval_running", "This request is being run and cannot be cancelled.") : Error.NotFound();
+    }
+}
+
+public sealed record McpOwnerChoice(McpClient Client, IReadOnlyList<(Guid Id, string Name)> People);
+
+/// <summary>The agent and the people who can be its owner: active and linked to the hub (otherwise JulOS could sign nothing for them). One batch. Administrators only: a permission no role names, as <see cref="SetMcpClientPerson"/>.</summary>
+[NoTool("it lists the people who can own a client of the MCP door")]
+public sealed class ReadMcpOwnerChoice : Service<Guid, McpOwnerChoice>
+{
+    public override ServiceInfo Info => new(Op.Read, "ai.admin");
+
+    protected override async ValueTask<Result<McpOwnerChoice>> Run(Call<Guid> c)
+    {
+        var batch = c.Sql.Batch();
+        var rows = batch.Add($"select {McpClientStore.Columns} from mcp_clients where id = $1", r => McpClientStore.Read(r), c.In);
+        var people = batch.Add("select id, name from users where state = 'active' and hub_sub is not null order by lower(name) limit 200", r => (r.GetGuid(0), r.GetString(1)));
+        await batch.RunAsync(c.Ct);
+        return rows.Items.Count == 1 && rows.Items[0].UserId is null ? new McpOwnerChoice(rows.Items[0], people.Items) : Error.NotFound();          // not there, or it has an owner already
+    }
+}
