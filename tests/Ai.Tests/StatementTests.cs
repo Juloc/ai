@@ -996,6 +996,134 @@ public sealed class StatementTests
     }
 
     /// <summary>Makes <c>await using</c> work for a setup.</summary>
+    // ---------------------------------------------------------------- the page of an agent: the apps it saw, its waiting requests, its owner
+
+    private static async Task<List<(string Key, string State, int Tools)>> SeenApps(Env env) =>
+        [.. await env.Kit.Data.QueryAsync("select app_key, state, tools from mcp_client_apps order by (app_key = 'julos') desc, app_key", r => (r.GetString(0), r.GetString(1), r.GetInt32(2)), TestContext.Current.CancellationToken)];
+
+    [Fact]
+    public async Task A_tool_list_records_what_the_agent_saw_of_each_app_as_of_that_list_and_never_breaks_the_list()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        const string list = """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""";
+        await Rpc(s.S, list);
+        var seen = await SeenApps(env);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(("julos", "allowed"), (seen[0].Key, seen[0].State));
+        Assert.Equal((Notes, "allowed", 4), seen[1]);                                                   // the four tools that fit; the two that did not are not counted
+        world.Refused.Add(Notes);                                                                      // JulOS gives this agent no access to the app any more: hidden, and no tools
+        await Rpc(s.S, list);
+        Assert.Equal((Notes, "hidden", 0), (await SeenApps(env))[1]);
+        world.Refused.Clear();
+        await env.Exec("update users set hub_sub = null");                                              // no person who is linked: the apps are not asked and not named
+        await Rpc(s.S, list);
+        Assert.Equal(["julos"], (await SeenApps(env)).Select(a => a.Key));
+        await env.Exec("drop table mcp_client_apps");                                                  // recording must never break the list
+        var answer = await Rpc(s.S, list);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Contains(McpRules.ApprovalWaitTool, ToolNames(await J(answer)));
+    }
+
+    private static async Task<Guid[]> ThreeRequests(Setup s)
+    {
+        var store = s.Env.Svc<McpApprovalStore>();
+        var ids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+        foreach (var id in ids) await store.AddAsync(id, s.Client, s.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+        await s.Env.Exec("update mcp_approvals set state = 'gone' where id = $1", ids[1]);
+        await s.Env.Exec("update mcp_approvals set state = 'taking' where id = $1", ids[2]);
+        return ids;
+    }
+
+    [Fact]
+    public async Task A_waiting_request_is_cancelled_by_the_own_person_or_an_administrator_never_by_another_person_and_never_while_it_runs()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.WorkerEvery = TimeSpan.FromHours(1)));          // the worker would end a cancelled request before the test looks at it var env = s.S.Env;
+        var env = s.S.Env;
+        var ids = await ThreeRequests(s.S);
+        async Task<string> State(Guid id) => await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals where id = $1", TestContext.Current.CancellationToken, id) ?? "";
+        var (other, otherToken) = await env.Kit.AddPersonAsync("other1", "owner");
+        var (_, adminToken) = await env.Kit.AddPersonAsync("admin2", Roles.Admin);
+        var mine = env.Admin;
+        try
+        {
+            env.Admin = otherToken;                                                                    // somebody else's agent
+            Assert.Equal("not_found", (await env.Run(env.Svc<CancelMcpApproval>(), ids[0])).Error!.Code);
+            Assert.Equal("waiting", await State(ids[0]));
+            env.Admin = mine;                                                                          // the own person
+            Assert.True((await env.Run(env.Svc<CancelMcpApproval>(), ids[0])).Ok);
+            Assert.NotEqual("waiting", await State(ids[0]));                                           // marked "cancel"; the notifier sends the worker at once, which ends it at JulOS and takes the row away
+            Assert.Equal("not_found", (await env.Run(env.Svc<CancelMcpApproval>(), ids[0])).Error!.Code);          // nothing to cancel twice
+            Assert.Equal("approval_running", (await env.Run(env.Svc<CancelMcpApproval>(), ids[2])).Error!.Code);   // being run: it cannot be stopped
+            Assert.Equal("taking", await State(ids[2]));
+            env.Admin = adminToken;                                                                    // any administrator, for a request whose agent is gone
+            Assert.True((await env.Run(env.Svc<CancelMcpApproval>(), ids[1])).Ok);
+            Assert.NotEqual("gone", await State(ids[1]));
+            Assert.Equal("not_found", (await env.Run(env.Svc<CancelMcpApproval>(), Guid.NewGuid())).Error!.Code);
+            await env.Exec("update mcp_clients set user_id = $1", other);                           // and the owner of the agent, who is no administrator
+            var again = Guid.NewGuid();
+            await env.Svc<McpApprovalStore>().AddAsync(again, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+            env.Admin = otherToken;
+            Assert.True((await env.Run(env.Svc<CancelMcpApproval>(), again)).Ok);
+        }
+        finally { env.Admin = mine; }
+        Assert.Equal(0, await env.Scalar("select count(*) from mcp_approvals where state in ('waiting', 'gone')"));          // none is left open; the one that runs stays
+        Assert.Equal("taking", await State(ids[2]));
+    }
+
+    [Fact]
+    public async Task The_page_reads_of_an_agent_show_owner_apps_and_open_requests_and_the_list_counts_them_in_one_read()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.WorkerEvery = TimeSpan.FromHours(1))); var env = s.S.Env;
+        await Rpc(s.S, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        await ThreeRequests(s.S);
+        var view = await env.Run(env.Svc<ReadMcpClient>(), s.S.Client.Id);
+        Assert.True(view.Ok, view.Error?.Code);
+        Assert.Equal(["julos", Notes], view.Value.Apps.Select(a => a.Key));
+        Assert.Equal(3, view.Value.Waiting.Count);
+        Assert.Equal(["Notes"], view.Value.Waiting.Select(w => w.App).Distinct());                       // the name of the app, not its origin
+        Assert.NotNull(view.Value.Owner);
+        var all = await env.Run(env.Svc<ReadMcp>(), new McpListRequest());
+        var row = Assert.Single(all.Value.Clients);
+        Assert.Equal(3, row.Waiting); Assert.Equal(2, row.Apps.Count); Assert.Equal(view.Value.Owner, row.Owner);
+    }
+
+    [Fact]
+    public async Task The_list_of_agents_is_a_page_by_name_with_a_cursor_and_filters_in_the_query()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        await env.Exec("insert into mcp_clients (name, key_hash, key_hint, user_id, active) select 'Agent ' || lpad(g::text, 2, '0'), sha256(('k' || g)::bytea), 'abcd', null, g <> 3 from generate_series(1, 20) g");
+        var first = (await env.Run(env.Svc<ReadMcp>(), new McpListRequest())).Value;
+        Assert.Equal(ReadMcp.PageSize, first.Clients.Count); Assert.NotNull(first.Next);
+        var second = (await env.Run(env.Svc<ReadMcp>(), new McpListRequest(first.Next!))).Value;
+        Assert.Equal(6, second.Clients.Count); Assert.Null(second.Next);                                   // 21 agents in all
+        Assert.Empty(first.Clients.Select(c => c.Client.Id).Intersect(second.Clients.Select(c => c.Client.Id)));
+        Assert.Equal(["Agent 03"], (await env.Run(env.Svc<ReadMcp>(), new McpListRequest("", "blocked"))).Value.Clients.Select(c => c.Client.Name));
+        Assert.Equal(ReadMcp.PageSize, (await env.Run(env.Svc<ReadMcp>(), new McpListRequest("", "noowner"))).Value.Clients.Count);          // the filter holds in the query: a full page of the 20 without an owner
+    }
+
+    [Fact]
+    public async Task The_choice_of_an_owner_lists_only_active_people_linked_to_the_hub_for_administrators_and_only_for_an_agent_without_one()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var id = s.S.Client.Id;
+        Assert.Equal("not_found", (await env.Run(env.Svc<ReadMcpOwnerChoice>(), id)).Error!.Code);        // it has an owner already: it is never moved
+        await env.Exec("update mcp_clients set user_id = null");
+        var (unlinked, _) = await env.Kit.AddPersonAsync("nolink1", Roles.Admin);
+        var (blocked, _) = await env.Kit.AddPersonAsync("blocked1", Roles.Admin);
+        await env.Exec("update users set hub_sub = '6f1c1c8e-7a53-4e4f-9d46-000000000001' where id = $1", blocked);
+        await env.Exec("update users set state = 'blocked' where id = $1", blocked);
+        var (_, ownerToken) = await env.Kit.AddPersonAsync("owner2", "owner");
+        var choice = await env.Run(env.Svc<ReadMcpOwnerChoice>(), id);
+        Assert.True(choice.Ok, choice.Error?.Code);
+        var names = choice.Value.People.Select(p => p.Name).ToArray();
+        Assert.DoesNotContain("nolink1", names); Assert.DoesNotContain("blocked1", names);
+        Assert.Single(names);                                                                          // the signed-in administrator is linked
+        _ = unlinked;
+        var mine = env.Admin; env.Admin = ownerToken;
+        try { Assert.False((await env.Run(env.Svc<ReadMcpOwnerChoice>(), id)).Ok); }                     // not an administrator
+        finally { env.Admin = mine; }
+    }
+
     private sealed class Disposing(Setup s) : IAsyncDisposable
     {
         public Setup S { get; } = s;
