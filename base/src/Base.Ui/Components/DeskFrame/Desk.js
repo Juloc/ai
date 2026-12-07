@@ -2,8 +2,12 @@
 // cannot do: a program the host lists (a link with data-frame) opens in a window of the desk, a window moves by its title bar, resizes from its edges and corners, snaps to the left or right half (drag to the edge, or Alt+Shift+Left/Right),
 // goes to the dock (minimise), fills the work area (maximise, double click on the title bar) and closes; the dock shows a dot for every open program; the layout is kept per device (POST /api/desk, debounced). Without this script
 // nothing is lost: the links open in their own tab (PAGE-01). Windows are made by cloning the server's template and set with createElement and textContent, never from markup (SEC-05); places are set through the style object, which the
-// policy allows (SEC-02). One window per program, at most MAX windows.
+// policy allows (SEC-02). One window per program, at most MAX windows (on a phone at most PHONE_MAX: the oldest leaves the recents like on Android). The switcher (Switch.js, decision 395) shows the windows as thumbnails and cards by classes
+// of this element and calls the few public methods below; a frame that moves in the document is loaded again, so no window is ever moved out of the work area.
 const MAX = 20;
+const PHONE_MAX = 6;            // the programs a phone keeps alive at once
+const PHONE = '(max-width: 599px)';
+const SWITCHING = ['sw-over', 'sw-cards'];     // the modes in which a window is a thumbnail or a card: it is not moved, resized or snapped
 const EDGE = 14;                // px from the edge of the work area that snaps a dragged window
 const SLOP = 4;                 // px a press must move before it is a drag
 const STEP = 0.05;              // the keys move and resize in steps of 5 % of the work area
@@ -41,6 +45,8 @@ class BDesk extends HTMLElement {
     this.addEventListener('pointerdown', this.#pointerdown, true);
     this.addEventListener('keydown', this.#key);
     addEventListener('pagehide', this.#leave);
+    // a phone keeps few programs alive: what is over the cap (the oldest first, the order the server wrote) is let go
+    if (matchMedia(PHONE).matches) for (const win of this.#all.slice(0, Math.max(0, this.#all.length - PHONE_MAX))) win.remove();
     for (const win of this.#all) this.#adopt(win);
     const front = this.#all.find((w) => w.classList.contains('focus')) ?? this.#all.filter((w) => this.#state(w) !== 'min').at(-1);
     if (front) this.#focus(front, false);
@@ -55,6 +61,22 @@ class BDesk extends HTMLElement {
     removeEventListener('pagehide', this.#leave);
     clearTimeout(this.#timer);
   }
+
+  // ---- what the switcher may ask (Switch.js) ----
+
+  /** the windows of the desk in the order they were made */
+  windows() { return this.#all; }
+
+  /** a window to the front (a window in the dock comes back) */
+  raise(win) { this.#focus(win); }
+
+  /** closes a window like its close button */
+  closeWindow(win) { this.#close(win); }
+
+  /** a link of a program the host lists: its window comes to the front or is made; false: nothing was done */
+  openLink(link) { return this.#open(link); }
+
+  get #switching() { return SWITCHING.some((m) => this.classList.contains(m)); }
 
   // ---- what a window is ----
 
@@ -192,8 +214,13 @@ class BDesk extends HTMLElement {
     const href = link.getAttribute('href') ?? '';
     const have = this.#all.find((w) => w.dataset.app === id);
     if (have) { this.#focus(have); return true; }
-    const template = this.querySelector('template');
-    if (!id || !template || this.#all.length >= MAX || !web(href)) return false;
+    const template = this.querySelector('template#d-wtpl');      // by its id: the grid's folder forms are templates too
+    if (!id || !template || !web(href)) return false;
+    if (this.#all.length >= (matchMedia(PHONE).matches ? PHONE_MAX : MAX)) {
+      // a phone lets the oldest program go (the lowest one), a desktop refuses the window
+      if (!matchMedia(PHONE).matches) return false;
+      [...this.#all].sort((a, b) => (parseInt(a.style.zIndex, 10) || Z0) - (parseInt(b.style.zIndex, 10) || Z0))[0]?.remove();
+    }
     const win = document.importNode(template.content.firstElementChild, true);
     const name = link.getAttribute('aria-label') || link.textContent.trim();
     win.setAttribute('aria-label', name);
@@ -245,12 +272,14 @@ class BDesk extends HTMLElement {
   };
 
   #dblclick = (e) => {
+    if (this.#switching) return;
     const bar = e.target.closest('.d-wbar');
     if (bar && !e.target.closest('button, a, summary, .menu')) this.#toggleMax(bar.closest('.d-win'));
   };
 
   #pointerdown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (this.#switching) return;      // a thumbnail or a card is chosen, not moved (Switch.js)
     const win = e.target.closest('.d-work > .d-win');
     if (!win) return;
     if (!win.classList.contains('focus')) this.#focus(win);
@@ -260,6 +289,7 @@ class BDesk extends HTMLElement {
   };
 
   #key = (e) => {
+    if (this.#switching) return;
     const bar = e.target.closest?.('.d-wbar');
     const win = bar?.closest('.d-win');
     if (!win) return;

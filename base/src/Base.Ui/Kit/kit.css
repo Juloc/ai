@@ -3621,6 +3621,84 @@ b-context:defined > b-menu > .menu-wrap:not([open]) > summary:not(:focus-visible
 .l-card { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding: 14px 16px; border-radius: 24px; background: var(--surface); box-shadow: var(--lift-1); font: 500 var(--text-m)/1.2 var(--font); }
 .l-card .ico { --i: 40px; }
 
+/* ---------- the app switcher (decision 395, SHELL-03; Switch.js) ----------
+ * The modes are classes of the desk (sw-strip, sw-over, sw-cards, sw-app) and the custom properties --cw --ch --k (the size of a window and the scale of a thumbnail); a window stays where it is in the document, so its frame lives on:
+ * the thumbnail or the card IS the window, scaled by transform. The scale leaves the layout box as it was, the negative margins take the difference back, so a flex row or a wrap places the scaled windows without any arithmetic. The overlay
+ * on the body catches every press: the program behind it never sees one. No line anywhere: the ring of a chosen window is a shadow, the caption is the window's own title bar made large again (size / scale) and without its ground. */
+.d-switch { display: contents; }
+.d-sw-btn { display: none; }
+b-switch:defined ~ .d-bar .d-sw-btn { display: inline-flex; }
+.d-altab, .d-over-empty, .d-clear, .d-homebar { display: none; }
+.d-altab { position: absolute; left: 50%; translate: -50% 0; top: 52px; z-index: 30; gap: 8px; max-width: calc(100% - 32px); padding: 14px; border-radius: 30px; background: var(--g-strong); backdrop-filter: var(--g-blur); -webkit-backdrop-filter: var(--g-blur); box-shadow: var(--g-edge), var(--lift-3); overflow-x: auto; scrollbar-width: none; }
+.d-desk.sw-strip .d-altab { display: flex; }
+.d-at { display: grid; justify-items: center; align-content: start; gap: 8px; flex: none; width: 92px; padding: 10px 0 9px; border-radius: 20px; font: 500 var(--text-xs)/1.2 var(--font); }
+.d-at .ico { --i: 44px; }
+.d-at > span:last-child { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-at.min { opacity: 0.6; }
+.d-at.sel { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-ink); }
+.d-at.sel > span:last-child { font-weight: 650; }
+.d-desk.sw-over.sw-empty .d-over-empty, .d-desk.sw-cards.sw-empty .d-over-empty { display: grid; position: absolute; inset: 0; z-index: 21; place-items: center; color: var(--text-2); font: 500 var(--text-m)/1.2 var(--font); pointer-events: none; }
+
+/* a window as a thumbnail or a card: the whole work area (or screen) at the scale --k, in a row that wraps (the overview) or runs sideways (the cards) */
+.d-desk.sw-over .d-work { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 30px; padding: 28px 32px 100px; pointer-events: auto; overflow: hidden; background: var(--scrim); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.d-desk.sw-over .d-widgets, .d-desk.sw-over .d-snap, .d-desk.sw-cards .d-widgets, .d-desk.sw-cards .d-snap { display: none; }
+.d-desk.sw-over .d-work > .d-win, .d-desk.sw-cards .d-work > .d-win {
+  position: relative; left: auto; top: auto; display: flex; flex: none; width: var(--cw); height: var(--ch); min-height: 0; margin: 0 calc((var(--k) - 1) * var(--cw)) calc((var(--k) - 1) * var(--ch)) 0;
+  border-radius: 0; background: none; box-shadow: none; transform-origin: 0 0; transform: scale(var(--k)); scroll-snap-align: center; touch-action: pan-x;
+}
+.d-desk.sw-over .d-win > .d-wbar, .d-desk.sw-cards .d-win > .d-wbar { position: relative; justify-content: center; gap: calc(10px / var(--k)); height: calc(40px / var(--k)); padding: 0; border-radius: 0; background: none; color: var(--text); font-size: calc(var(--text-m) / var(--k)); cursor: default; }
+.d-desk.sw-over .d-win > .d-wbar > b-menu, .d-desk.sw-cards .d-win > .d-wbar > b-menu, .d-desk.sw-over .d-win .d-wbar .d-grow, .d-desk.sw-cards .d-win .d-wbar .d-grow, .d-desk.sw-over .d-win > .d-rs, .d-desk.sw-cards .d-win > .d-rs { display: none; }
+.d-desk.sw-over .d-win .d-wbar b, .d-desk.sw-cards .d-win .d-wbar b { font-size: calc(var(--text-m) / var(--k)); }
+.d-desk.sw-over .d-win .d-wbar .ico, .d-desk.sw-cards .d-win .d-wbar .ico { --i: calc(26px / var(--k)); }
+.d-desk.sw-cards .d-win .d-wbar .d-wctl { display: none; }
+.d-desk.sw-over .d-win .d-wbar .d-wctl { display: flex; position: absolute; right: 0; top: 50%; translate: 0 -50%; }
+.d-desk.sw-over .d-win .d-wbar .d-wc:not([data-act="close"]) { display: none; }
+.d-desk.sw-over .d-win .d-wbar .d-wc[data-act="close"] { width: calc(34px / var(--k)); height: calc(34px / var(--k)); border-radius: 50%; background: var(--g-strong); }
+.d-desk.sw-over .d-win .d-wbar .d-wc .icon { width: calc(16px / var(--k)); height: calc(16px / var(--k)); }
+.d-desk.sw-over .d-win > .d-wbody, .d-desk.sw-cards .d-win > .d-wbody { position: relative; border-radius: calc(14px / var(--k)); background: var(--surface); box-shadow: var(--lift-2); }
+.d-desk.sw-cards .d-win > .d-wbody { border-radius: calc(28px / var(--k)); box-shadow: var(--lift-3); }
+.d-desk.sw-over .d-win.live > .d-wbody > iframe, .d-desk.sw-cards .d-win.live > .d-wbody > iframe { border-radius: inherit; }
+.d-desk.sw-over .d-win > .d-wbody::after, .d-desk.sw-cards .d-win > .d-wbody::after { content: ""; position: absolute; inset: 0; z-index: 3; }
+.d-desk.sw-over .d-win.sw-sel > .d-wbody { box-shadow: 0 0 0 calc(3px / var(--k)) var(--accent-ink), var(--lift-3); }
+.d-desk.sw-over .d-win { cursor: pointer; }
+
+@media (max-width: 599px) {
+  .d-desk.sw-cards, .d-desk.sw-app { --home-h: 26px; display: block; position: fixed; inset: 0; z-index: 45; overflow: hidden; font: 400 var(--text-s)/1.35 var(--font); color: var(--text); }
+  .d-desk.sw-cards { background: color-mix(in oklab, var(--surface-2) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .d-desk.sw-app { background: var(--surface); }
+  .d-desk.sw-cards :is(.d-bar, .d-dock, .d-wall), .d-desk.sw-app :is(.d-bar, .d-dock, .d-wall, .d-widgets, .d-snap) { display: none; }
+  .d-desk.sw-cards .d-work { position: absolute; inset: 0; display: flex; flex-wrap: nowrap; justify-content: flex-start; align-content: stretch; align-items: center; gap: 20px; padding: 0 calc((var(--cw) * (1 - var(--k))) / 2) 60px; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .d-desk.sw-cards .d-work > .d-win { translate: 0 var(--dy, 0px); transition: translate 0.2s ease, opacity 0.2s ease; }
+  .d-desk.sw-cards .d-work > .d-win:not([data-frame]) { display: none; }
+  .d-desk.sw-cards .d-work > .d-win.sw-drag { transition: none; }
+  .d-desk.sw-cards .d-work > .d-win.sw-out { translate: 0 -120%; opacity: 0; }
+  .d-desk.sw-cards .d-clear { display: inline-flex; position: absolute; left: 50%; translate: -50% 0; bottom: calc(var(--home-h) + 40px + env(safe-area-inset-bottom)); z-index: 6; }
+  .d-desk.sw-app .d-work { inset: 0 0 calc(var(--home-h) + env(safe-area-inset-bottom)) 0; padding-top: env(safe-area-inset-top); pointer-events: auto; }
+  .d-desk.sw-app .d-work > .d-win { display: none; }
+  .d-desk.sw-app .d-work > .d-win.focus, .d-desk.sw-app .d-work > .d-win.focus.st-min { display: flex; left: 0; top: 0; width: 100%; height: 100%; min-height: 0; border-radius: 0; box-shadow: none; }
+  .d-desk.sw-app .d-win.focus > .d-wbar, .d-desk.sw-app .d-win.focus > .d-rs { display: none; }
+  .d-desk.sw-app .d-win.focus > .d-wbody, .d-desk.sw-app .d-win.focus > .d-wbody > iframe { border-radius: 0; }
+  .d-desk.sw-cards .d-homebar, .d-desk.sw-app .d-homebar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: calc(var(--home-h) + env(safe-area-inset-bottom)); }
+  .d-desk.sw-app .d-homebar { background: var(--surface); }
+  .d-homebar button { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; touch-action: none; cursor: pointer; }
+  .d-homebar i { display: block; width: 120px; height: 4px; border-radius: 2px; background: var(--text); opacity: 0.7; }
+}
+@media (prefers-reduced-motion: reduce) { .d-desk.sw-cards .d-work > .d-win { transition: none; } }
+
+/* the search of the desk (decision 398): a panel like Spotlight on a desktop (centred, near the top), a sheet from the top on a phone; the results are the dense list of the kit, grouped by source. No lines: the groups are told apart by their names and by room */
+.d-spot { position: fixed; inset: 12vh auto auto 50%; translate: -50% 0; margin: 0; z-index: 45; width: min(600px, calc(100vw - 24px)); max-height: min(70dvh, 640px); padding: 14px 14px 10px; border: 0; border-radius: 24px; overflow-y: auto; color: var(--text); background: var(--g-strong); backdrop-filter: var(--g-blur); -webkit-backdrop-filter: var(--g-blur); box-shadow: var(--g-edge), var(--lift-3); }
+.d-spot::backdrop { background: var(--scrim); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+@media (max-width: 599px) { .d-spot { inset: 12px auto auto 50%; max-height: calc(100dvh - 24px); } }
+b-search { display: block; }
+.search-results { display: grid; gap: var(--s3); padding-top: var(--s3); }
+.search-hint, .search-none { margin: 0; padding: var(--s2) var(--s1); color: var(--text-2); font-size: var(--text-s); }
+.search-group { display: grid; gap: var(--s1); }
+.search-group-name { margin: 0; padding: 0 var(--s1); color: var(--text-2); font: 650 var(--text-xs)/1.3 var(--font); letter-spacing: 0.04em; text-transform: uppercase; }
+.search-group .list { margin: 0; }
+.search-group .row .ico { --i: 30px; }
+.search-open { display: block; padding: var(--s2) var(--s1) 0; color: var(--text-2); font-size: var(--text-xs); }
+.search-sources { margin-top: var(--s4); }
+
 /* ---------- the variants of cards and lists (COLOR-01, decision 387) ----------
  * The app's default stands on <html> (data-cards, data-lists); a single card or list names its own as a class (v-flat, v-dense, ...), which wins over the default (the default selectors leave out what has a v- class).
  * NO lines: no border, no divider, no outline as a decoration. Rows are parted by a tint (--surface-1 on every second row) or by space. Only tokens, no colour value. Soft cards and Rows lists are the look above, so they have no rule here. */

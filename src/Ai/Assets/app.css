@@ -4,7 +4,7 @@
 
 /* The agents pages (/mcp): the apps of an agent as small tags in one wrapping line, the two columns of one agent's page (the cards, then the facts), and the facts. */
 .ag-apps { display: flex; flex-wrap: wrap; gap: 6px; }
-@media (min-width: 900px) { .ag-apps { min-width: 18rem; } }
+@media (min-width: 900px) { .ag-apps { min-width: 13rem; } .table.rich:has(.ag-apps) td.c-title { white-space: normal; min-width: 10rem; } }
 .ag-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4, 16px); align-items: start; }
 .ag-main { display: grid; gap: var(--s4, 16px); min-width: 0; }
 .ag-fact { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--r-s, 8px); }

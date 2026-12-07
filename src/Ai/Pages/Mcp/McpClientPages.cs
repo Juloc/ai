@@ -59,26 +59,17 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
     private static readonly Column<McpClientApp>[] AppColumns =
     [
         new("mcp.col.app", static (ref Html h, McpClientApp r) => h.Text(r.Name)),
-        new("mcp.col.state", static (ref Html h, McpClientApp r) => AppState(ref h, r.State)),
+        new("mcp.col.state", static (ref Html h, McpClientApp r) => McpTags.AppState(ref h, r.State)),
         new("mcp.col.tools", static (ref Html h, McpClientApp r) => { if (r.State == McpClientAppStore.Allowed) h.Text(r.Tools.ToString(System.Globalization.CultureInfo.InvariantCulture)); else h.Text("–"); }) { End = true },
         new("mcp.col.reason", static (ref Html h, McpClientApp r) => h.T(r.Key == McpClientAppStore.JulosKey ? "mcp.reason.julos" : "mcp.reason." + r.State)) { From = ColumnFrom.M },
     ];
 
-    private static void AppState(ref Html h, string state)
-    {
-        switch (state)
-        {
-            case McpClientAppStore.Allowed: StateTag.Write(ref h, "ok", Ic.Check, "mcp.app.allowed"); break;
-            case McpClientAppStore.Hidden: StateTag.Write(ref h, "no", "eye-off", "mcp.app.hidden"); break;
-            default: StateTag.Write(ref h, "gone", Ic.Alert, "mcp.app.unreachable"); break;
-        }
-    }
 
     private static readonly Column<McpCall>[] CallColumns =
     [
         new("mcp.col.at", static (ref Html h, McpCall r) => h.At(r.At)),
         new("mcp.col.tool", static (ref Html h, McpCall r) => McpPage.Tool(ref h, r.Tool)),
-        new("mcp.col.result", static (ref Html h, McpCall r) => StateTag.Result(ref h, r.Result)),
+        new("mcp.col.result", static (ref Html h, McpCall r) => McpTags.Result(ref h, r.Result)),
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -144,7 +135,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
 
         var facts = new IComponent[]
         {
-            Fact("mcp.fact.owner", _view.Owner is null ? new StateTag("gone", Ic.Alert, "mcp.no_owner") : new El(Tag.Span, new Icon(Ic.User), new Text(_view.Owner)).Class("ag-who")),
+            Fact("mcp.fact.owner", _view.Owner is null ? new NoOwnerTag() : new El(Tag.Span, new Icon(Ic.User), new Text(_view.Owner)).Class("ag-who")),
             Fact("mcp.fact.state", new ClientTag(k.Active, _view.Expired)),
             Fact("mcp.fact.key", new Say("apps.key_hint", ("hint", k.KeyHint))),
             Fact("mcp.fact.until", k.ExpiresAt is { } e ? new Text(e.ToString("yyyy-MM-dd")) : new T("mcp.no_end")),
@@ -163,9 +154,9 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         {
             switch (r.State)
             {
-                case "gone": StateTag.Write(ref h, "gone", Ic.Alert, "mcp.wait.gone"); break;
-                case "taking": StateTag.Write(ref h, "ok", Ic.Refresh, "mcp.wait.taking"); break;
-                default: StateTag.Write(ref h, "wait", Ic.Clock, "mcp.wait.waiting"); break;
+                case "gone": McpTags.Wait(ref h, "gone"); break;
+                case "taking": McpTags.Wait(ref h, "taking"); break;
+                default: McpTags.Wait(ref h, "waiting"); break;
             }
         }),
     ];
