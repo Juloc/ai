@@ -7,6 +7,9 @@ namespace Ai;
 /// <summary><see cref="UserId"/> is the person the client belongs to (the one who made it): JulOS signs its statements for that person (docs/MCP.md). None: the apps' tools stay hidden for the client.</summary>
 public sealed record McpClient(Guid Id, string Name, string KeyHint, bool Active, DateTimeOffset? ExpiresAt, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, Guid? UserId = null)
 {
+    /// <summary>The chat the current request belongs to (derived id, see <see cref="McpRules.ChatId"/>); set per request, never stored.</summary>
+    public string? Chat { get; init; }
+
     public bool IsExpired(DateTimeOffset now) => ExpiresAt is { } e && e <= now;
 }
 
@@ -57,3 +60,33 @@ public sealed class McpAuditStore(DataSources data)
     }
 }
 
+
+/// <summary>
+/// The chats of the door (table mcp_chats, docs/MCP.md): an MCP session id belongs to one client, lives at most <see cref="Lifetime"/> and ends by DELETE or when the client's door is shut. Only the SHA-256 of the id is stored.
+/// </summary>
+public sealed class McpChatStore(DataSources data, TimeProvider time)
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24), Keep = TimeSpan.FromDays(7);
+
+    /// <summary>A new chat for the client; the id is returned once. Rows older than seven days are pruned here (cheap: an index-free delete on a small table).</summary>
+    public async Task<string> CreateAsync(Guid clientId, CancellationToken ct)
+    {
+        var id = McpRules.NewSessionId();
+        var now = time.GetUtcNow();
+        await data.Write.ExecAsync("delete from mcp_chats where created_at < $1", ct, now - Keep);
+        await data.Write.ExecAsync("insert into mcp_chats (client_id, hash, created_at) values ($1, $2, $3)", ct, clientId, McpRules.SessionHash(id), now);
+        return id;
+    }
+
+    /// <summary>Is this id a chat of THIS client that is not ended and younger than 24 hours?</summary>
+    public async Task<bool> ValidAsync(Guid clientId, string sessionId, CancellationToken ct) =>
+        await data.Read.ScalarAsync<long>("select count(*) from mcp_chats where client_id = $1 and hash = $2 and ended_at is null and created_at > $3", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow() - Lifetime) == 1;
+
+    /// <summary>Ends the chat of this client; false when there is none (unknown, another client's, or already ended).</summary>
+    public async Task<bool> EndAsync(Guid clientId, string sessionId, CancellationToken ct) =>
+        await data.Write.ExecAsync("update mcp_chats set ended_at = $3 where client_id = $1 and hash = $2 and ended_at is null", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow()) == 1;
+
+    /// <summary>Ends every open chat of a client (blocked, re-keyed: in the transaction that shuts the door). Deleting the client removes its chats by the foreign key.</summary>
+    public static async Task EndOfClientAsync(Base.Data.SqlTx tx, Guid clientId, CancellationToken ct) =>
+        await tx.ExecAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null", ct, clientId);
+}

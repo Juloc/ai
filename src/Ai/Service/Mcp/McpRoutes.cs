@@ -24,7 +24,8 @@ public sealed class McpAuthLimiter(TimeProvider time)
 public static class McpRoutes
 {
     public const string Path = "/api/agents/v1";
-    public static readonly (string Method, string Path)[] Declared = [("POST", Path)];
+    public static readonly (string Method, string Path)[] Declared = [("POST", Path), ("DELETE", Path)];
+    public const string SessionHeader = "Mcp-Session-Id";
     private static readonly string[] Versions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
@@ -37,6 +38,7 @@ public static class McpRoutes
     public static void MapMcp(this WebApplication app)
     {
         app.MapPost(Path, (HttpContext ctx) => HandleAsync(ctx));
+        app.MapDelete(Path, (HttpContext ctx) => HandleAsync(ctx));          // ends a chat (the MCP session)
     }
 
     private static async Task Write(HttpContext ctx, int status, Action<Utf8JsonWriter> body)
@@ -134,6 +136,21 @@ public static class McpRoutes
         if (!client.Active) { await Audit("-", "client_blocked"); await Error(ctx, 403, null, -32001, "client_blocked", "Dieser Zugang ist gesperrt."); return; }
         if (client.IsExpired(time.GetUtcNow())) { await Audit("-", "client_expired"); await Error(ctx, 403, null, -32001, "client_expired", "Dieser Zugang ist abgelaufen."); return; }
 
+        // a chat (MCP session): after the key, the rate and the client are checked. Without the header the door is stateless as before; with it the id must be a live chat of THIS client, else 404 (the MCP way to make a client initialize again)
+        var chats = sp.GetRequiredService<McpChatStore>();
+        var sessionId = ctx.Request.Headers[SessionHeader].ToString();
+        if (ctx.Request.Method == HttpMethods.Delete)
+        {
+            if (sessionId.Length == 0 || !await chats.EndAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "Diese Sitzung gibt es nicht (mehr)."); return; }
+            ctx.Response.StatusCode = 204;
+            return;
+        }
+        if (sessionId.Length > 0)
+        {
+            if (!await chats.ValidAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "Diese Sitzung gibt es nicht (mehr). Bitte neu initialisieren."); return; }
+            client = client with { Chat = McpRules.ChatId(sessionId) };
+        }
+
         if (ctx.Request.ContentLength is { } len && len > McpRules.MaxBody) { await Error(ctx, 413, null, -32600, "request_too_large", "Die Anfrage ist zu groß."); return; }
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = McpRules.MaxBody;
         JsonDocument doc;
@@ -160,6 +177,7 @@ public static class McpRoutes
                     var asked = root.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("protocolVersion", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                     var version = asked is not null && Versions.Contains(asked) ? asked : Versions[0];
                     var info = sp.GetRequiredService<AppInfo>();
+                    ctx.Response.Headers[SessionHeader] = await chats.CreateAsync(client.Id, ct);
                     await Write(ctx, 200, w =>
                     {
                         WriteId(w, id);

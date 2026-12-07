@@ -20,6 +20,15 @@ public static partial class McpRules
     /// <summary>A new key: prefix and 256 random bits (URL safe). Shown once; only its SHA-256 is stored.</summary>
     public static string NewKey() => KeyPrefix + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+    /// <summary>A new chat (MCP session) id: 32 random bytes, base64url without padding. Secret: only its hash is stored and only a derived id leaves this app.</summary>
+    public static string NewSessionId() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    public static byte[] SessionHash(string sessionId) => SHA256.HashData(Encoding.UTF8.GetBytes(sessionId));
+
+    /// <summary>The id of the chat that goes to JulOS: base64url(SHA-256("ai-chat:v1:" + session id)) cut to 32 characters. Never the session id itself.</summary>
+    public static string ChatId(string sessionId) =>
+        Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes("ai-chat:v1:" + sessionId))).TrimEnd('=').Replace('+', '-').Replace('/', '_')[..32];
+
     [GeneratedRegex(@"^julos\.[A-Za-z0-9_]{1,60}$", RegexOptions.None, matchTimeoutMilliseconds: 200)]
     private static partial Regex JulosTool();
 

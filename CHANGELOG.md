@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Chats for AI agents: "approve for this chat" is now possible.** The agent door gives every conversation its own chat (the standard MCP session header), so JulOS can remember an approval for one chat of one app until the chat ends, at most 24 hours. Blocking or re-keying a client ends its chats. Agents that do not use the header work as before.
 - **The limits per person now count across all apps** for people who sign in through JulOS (the apps send the same person label everywhere). Base copy moved to its dev (2.0.0-dev.11).
 - **Fixed: parallel calls could together overshoot a budget.** Calls running at the same time did not see each other, so several could pass a budget at 99 % at once. A running call now holds its estimated size against the budget of the app and of the person until it is booked; a single call may still overshoot by its own size.
 - **Internal: the gateway key of a connected app is ended by the base's new hook instead of a database trigger** (same effect, same transaction; migration 010). Base copy moved to its dev (2.0.0-dev.1).
