@@ -161,4 +161,11 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
         var answer = await SendAsync(client, HttpMethod.Post, $"/proposals/{id}/end", w => w.WriteString("code", code), false, ct);
         return answer.Ok ? new(true, null, answer.Status) : new(false, answer.Code, answer.Status);
     }
+
+    /// <summary>A chat ended here (DELETE, or its client blocked, re-keyed, deleted): JulOS closes the person's "yes for this chat" at once (<c>POST chats/end</c>, 204 also when nothing was open). Best effort: the caller never retries and never fails because of it; the 24 hours at JulOS remain the safety net.</summary>
+    public async Task<JulosAnswer<bool>> EndChatAsync(ToolClient client, string chat, CancellationToken ct)
+    {
+        var answer = await SendAsync(client, HttpMethod.Post, "/chats/end", w => w.WriteString("chat", chat), false, ct);
+        return answer.Ok ? new(true, null, answer.Status) : new(false, answer.Code, answer.Status);
+    }
 }
