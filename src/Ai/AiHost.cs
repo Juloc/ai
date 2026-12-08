@@ -31,7 +31,8 @@ public static class AiHost
         BaseApp = BasePageSet.All & ~BasePageSet.Ai,
         // granting half of connect (CONTRACT-03): apps_manage lets the owner's centre make, change and remove app entries; ai lets any app of the family use the AI directly (the hook in Build adds the gateway key to the answer)
         Connect = new ConnectOptions { Scopes = [new(AiRules.ManageScope, "connect.scope.apps_manage"), new(ConnectAiKeys.Scope, "connect.scope.ai")] },
-        AccentHue = 270,                       // the same as --accent-hue in Assets/app.css (CONTRACT-02)
+        AccentHue = 270,                       // the hue for /api/about and the hub tile (CONTRACT-02); the colour is AccentColor
+        AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): graphite like Caddy
         // the menu: the overview, and the settings at the foot (and in the person menu)
         Places =
         [
