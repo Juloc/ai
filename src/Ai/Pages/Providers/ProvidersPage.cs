@@ -167,7 +167,7 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
                 new Button("providers.selftest", ButtonKind.Outline) { IconName = Ic.Activity, Name = "do", Value = "codex-selftest" },
                 new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
                 login.State is "starting" or "waiting" ? new Button("providers.login_cancel", ButtonKind.Quiet) { IconName = Ic.X, Name = "do", Value = "codex-cancel" } : new Text(""),
-                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("form-actions").Class("reverse")));
+                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("form-actions").Class("ag-actions")));
         return new Card("provider.codex", [.. items]);
     }
 }

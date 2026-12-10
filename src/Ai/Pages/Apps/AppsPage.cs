@@ -11,7 +11,7 @@ public sealed class AppsPage(ReadApps read) : Page
 
     private static readonly Column<AppRow>[] Columns =
     [
-        new("apps.col.name", static (ref Html h, AppRow r) => h.Text(r.App.Name)) { Link = static (ref Html h, AppRow r) => h.SetUrl(Attr.Href, "/apps/", r.App.Id) },
+        new("apps.col.name", static (ref Html h, AppRow r) => h.Text(r.App.Name)) { Link = static (ref Html h, AppRow r) => h.SetUrl(Attr.Href, "/apps/", r.App.Id), Wrap = true },
         new("apps.col.state", static (ref Html h, AppRow r) => Badge.Write(ref h, r.App.Active ? "apps.active" : "apps.blocked", r.App.Active ? "ok" : "neutral")),
         new("apps.col.day", static (ref Html h, AppRow r) => { h.Num(r.DayUsed, 0); if (r.App.DailyTokens is { } d) { h.Text(" / "); h.Num(d, 0); } }) { From = ColumnFrom.M },
         new("apps.col.month", static (ref Html h, AppRow r) => { h.Num(r.MonthUsed, 0); if (r.App.MonthlyTokens is { } m) { h.Text(" / "); h.Num(m, 0); } }) { From = ColumnFrom.M },

@@ -21,7 +21,7 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
 
     private static readonly Column<McpClientRow>[] Columns =
     [
-        new("mcp.col.name", static (ref Html h, McpClientRow r) => h.Text(r.Client.Name)) { Link = static (ref Html h, McpClientRow r) => h.SetUrl(Attr.Href, "/mcp/", r.Client.Id) },
+        new("mcp.col.name", static (ref Html h, McpClientRow r) => h.Text(r.Client.Name)) { Link = static (ref Html h, McpClientRow r) => h.SetUrl(Attr.Href, "/mcp/", r.Client.Id), Wrap = true },
         new("mcp.col.owner", static (ref Html h, McpClientRow r) => Owner(ref h, r.Owner)) { From = ColumnFrom.M },
         new("mcp.col.apps", static (ref Html h, McpClientRow r) => Apps(ref h, r.Apps)) { From = ColumnFrom.M, OwnLine = true },
         new("mcp.col.waiting", static (ref Html h, McpClientRow r) => { if (r.Waiting > 0) { h.Open(Tag.Strong); h.Text(r.Waiting.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Strong); } else h.Text("–"); }) { From = ColumnFrom.M, End = true },

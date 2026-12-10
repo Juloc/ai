@@ -61,7 +61,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         new("mcp.col.app", static (ref Html h, McpClientApp r) => h.Text(r.Name)),
         new("mcp.col.state", static (ref Html h, McpClientApp r) => McpTags.AppState(ref h, r.State)),
         new("mcp.col.tools", static (ref Html h, McpClientApp r) => { if (r.State == McpClientAppStore.Allowed) h.Text(r.Tools.ToString(System.Globalization.CultureInfo.InvariantCulture)); else h.Text("–"); }) { End = true },
-        new("mcp.col.reason", static (ref Html h, McpClientApp r) => h.T(r.Key == McpClientAppStore.JulosKey ? "mcp.reason.julos" : "mcp.reason." + r.State)) { From = ColumnFrom.M },
+        new("mcp.col.reason", static (ref Html h, McpClientApp r) => h.T(r.Key == McpClientAppStore.JulosKey ? "mcp.reason.julos" : "mcp.reason." + r.State)) { From = ColumnFrom.M, OwnLine = true },
     ];
 
 
