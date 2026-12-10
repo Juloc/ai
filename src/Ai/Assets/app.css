@@ -22,3 +22,16 @@
 .ag-door-text .muted { margin: 0; }
 .ag-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; }
 .ag-note .icon { flex: none; margin-top: 2px; }
+
+/* Phone (375 px), found by the walkthrough. A row's second line (.t-sub-m) is one nowrap line that is cut at the edge: a long name in it used to push the state tag out of sight.
+ * The parts with a tag keep their size, the plain text parts (a client's name, a tool) give way with an ellipsis, so the tag is always there. */
+.t-sub-m > span { min-width: 0; }
+.t-sub-m > span:has(.badge) { flex: none; }
+.t-sub-m > span:not(:has(.badge)) { overflow: hidden; text-overflow: ellipsis; }
+/* the filter chips of /mcp: the base scrolls them sideways under a fade, which cut the last chip off; here they wrap inside the page width */
+.chips.swipe { flex-wrap: wrap; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+/* the hint under a switch ("AI on") is the base's one cut line; it is a sentence the person has to read, so it wraps */
+.switch-text .field-hint { white-space: normal; overflow: visible; text-overflow: clip; }
+.switch-text > span:first-child { white-space: normal; }
+/* the Codex card has five steps: one wrapping row in reading order (the sign-in, which Enter sends, first), not five rows right-aligned in reverse */
+.form-actions.ag-actions { justify-content: flex-start; }

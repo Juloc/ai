@@ -172,6 +172,14 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Push switch", "The switch \"Push on this device\" of the account page (decision 403): it asks the browser for the permission and makes the subscription for the phone push, then tells the app's doors. It is written only where push can work (the app has an address and the base's worker) and is shown only with script and a browser that has service workers and push; without script the account page lists the devices with a form to remove each. Here it is the real one: it subscribes this browser for the signed-in person, as on the account page.", typeof(PushSwitch))]
+    private static IComponent PushSwitchExample()
+    {
+        // show
+        return new El(Tag.Div, new PushSwitch()).Class("stack");
+        // end
+    }
+
     [Example("Frame", "Dialog in two columns", "The body of a large dialog (size l, 940 px) in two columns. Wide the columns stand side by side; below 760 px the second stands under the first.", typeof(DialogCard), typeof(DialogCols))]
     private static IComponent DialogColsExample()
     {
@@ -228,6 +236,19 @@ internal static partial class CatalogueExamples
             new Dictionary<string, string> { ["proxy.cert_warn_days"] = "500", ["proxy.hosts"] = "a.example.com\nnot a host" },
             new Dictionary<string, string> { ["proxy.cert_warn_days"] = "out_of_range", ["proxy.hosts"] = "invalid" }, focus: false);
         return new SettingsGroup("catalog.p7d.set.title", ProxyFields, new Dictionary<string, string>(), failed, "/base/catalog");
+        // end
+    }
+
+    [Example("Forms", "Settings under one form", "Several cards under ONE form and no button of their own: the page's action pill saves it (a Button with FormId = SettingsForm.DefaultId). A section may have a note under its card. SettingsForm { Save = true } puts a Save at the end instead.", typeof(SettingsForm), typeof(SettingsSection))]
+    private static IComponent SettingsFormExample()
+    {
+        // show
+        // the page's action pill holds the button that sends the form: it names it, so the form works without script (PAGE-01)
+        return new El(Tag.Div,
+            new SettingsForm(
+                [new SettingsSection("catalog.p7d.set.title", [ProxyFields[0], ProxyFields[1]]) { NoteKey = "catalog.p7d.set.warn_hint" }, new SettingsSection("catalog.p7d.set.title", [ProxyFields[2], ProxyFields[3]])],
+                new Dictionary<string, string>(), FormState.Empty, "/base/catalog"),
+            new ActionBar(null, null, new Button("common.save") { FormId = SettingsForm.DefaultId, IconName = Ic.Check }) { Pill = true }).Class("stack");
         // end
     }
 
@@ -305,6 +326,19 @@ internal static partial class CatalogueExamples
             new DeskDock(desk.Dock, [apps[0], apps[2]], "/base/catalog") { Inline = true },
             new DeskWin(apps[0], desk.Windows[0], new Text("The page of the app, with its own shell.")) { Focus = true },
             new Launcher(desk, apps, "/base/catalog") { Inline = true, Glance = new Text("Mon, 7 Dec, 2 tasks open") }).Class("stack");
+        // end
+    }
+
+    [Example("Frame", "Widget tiles", "The three sizes of a widget tile on the desk and on a phone's home (SHELL-04, decision 402): 1x1 (one cell), 2x1 (two cells side by side) and 2x2 (a block of four), each a box of a fixed height, so a tile never changes its room (SHELL-02). WidgetFrame(entry, size, action) writes one: a skeleton of the exact box, the content, a grip that only the script shows (Widgets.js orders the tiles by dragging) and the context menu (the sizes the widget has, earlier, later, remove; posts to the desktop page, kind widget and widget_move). The content of an app's widget is its own Widget part (a Part that draws for ?size=), shown in a sandboxed frame of the tile's size, never as foreign markup in the desk; a host's own tile may pass its own content (WidgetEntry.Content) as here. The person chooses at /base/catalog/desk?widgets=1.", typeof(WidgetFrame), typeof(WidgetEntry), typeof(Widget), typeof(WidgetSize))]
+    private static IComponent WidgetTilesExample()
+    {
+        // show
+        var number = new WidgetEntry("todo", "Todo", "open", "Open tasks", [WidgetSize.Small, WidgetSize.Wide], "/base/catalog", new El(Tag.Div, new El(Tag.B, new Text("7")), new El(Tag.Span, new Text("tasks open"))).Class("d-big"));
+        var dates = new WidgetEntry("calendar", "Calendar", "today", "Today", [WidgetSize.Wide, WidgetSize.Large], "/base/catalog", new RowList(new ListRow(null, new Text("Dentist"), new Text("10:30")), new ListRow(null, new Text("Training"), new Text("18:30"))) { Variant = ListVariant.Dense });
+        return new El(Tag.Div,
+            new WidgetFrame(number, WidgetSize.Small, "/base/catalog"),
+            new WidgetFrame(dates, WidgetSize.Wide, "/base/catalog"),
+            new WidgetFrame(dates, WidgetSize.Large, "/base/catalog")).Class("wg-showcase");
         // end
     }
 

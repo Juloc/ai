@@ -90,9 +90,9 @@ internal sealed class AppearancePage(SaveSettings save, ShellInfo? shell = null)
 /// list takes the setting back to its default (every private network counts as a proxy). A wrong line stands at the field.
 /// </summary>
 [Page("/settings/installation", BasePermissions.Settings, MaxBody = 8192)]
-internal sealed class InstallationSettingsPage(ReadInstallationSettings read, SaveInstallationSettings save, ShellInfo? shell = null) : Page
+internal sealed class InstallationSettingsPage(ReadInstallationSettings read, SaveInstallationSettings save, RegistrationPolicy registration, BaseAppOptions options, ShellInfo? shell = null) : Page
 {
-    private string _proxies = "", _zone = "", _site = "";
+    private string _proxies = "", _zone = "", _site = "", _registration = RegistrationWords.Of(RegistrationMode.Invite), _filesMax = "", _filesQuota = "";
 
     public override async ValueTask Load(PageContext c)
     {
@@ -107,6 +107,16 @@ internal sealed class InstallationSettingsPage(ReadInstallationSettings read, Sa
         {
             try { _site = JsonSerializer.Deserialize<string>(siteJson) ?? ""; }
             catch (JsonException) { _site = ""; }
+        }
+        if (registration.Enabled && settings.Value.TryGetValue(RegistrationPolicy.SettingKey, out var modeJson))
+        {
+            try { _registration = JsonSerializer.Deserialize<string>(modeJson) ?? _registration; }
+            catch (JsonException) { /* a value that is no word is mode 1, as the policy reads it */ }
+        }
+        if (options.Files is not null)
+        {
+            _filesMax = settings.Value.GetValueOrDefault(FileRules.MaxMbKey, "");
+            _filesQuota = settings.Value.GetValueOrDefault(FileRules.QuotaMbKey, "");
         }
         if (settings.Value.TryGetValue(Zones.Key, out var zoneJson))
         {
@@ -123,7 +133,15 @@ internal sealed class InstallationSettingsPage(ReadInstallationSettings read, Sa
         var zoneChange = zone.Length == 0 ? SettingChange.Reset(Zones.Key) : SettingChange.Text(Zones.Key, zone);
         var site = form.Get("site").Trim();
         var siteChange = site.Length == 0 ? SettingChange.Reset(PasskeySite.SettingKey) : SettingChange.Text(PasskeySite.SettingKey, site);
-        var result = await c.Run(save, new SaveSettingsInput([change, zoneChange, siteChange]));
+        var changes = new List<SettingChange> { change, zoneChange, siteChange };
+        if (registration.Enabled && form.Get(RegistrationPolicy.SettingKey) is { Length: > 0 } mode) changes.Add(SettingChange.Text(RegistrationPolicy.SettingKey, mode));       // how people come in (decision 401); a form without the field leaves it alone
+        // the file part (decision 407): two whole numbers; empty takes the setting back to its default
+        if (options.Files is not null)
+        {
+            changes.Add(NumberChange(FileRules.MaxMbKey, form.Get("files_max")));
+            changes.Add(NumberChange(FileRules.QuotaMbKey, form.Get("files_quota")));
+        }
+        var result = await c.Run(save, new SaveSettingsInput(changes));
         if (result.Ok) return PageResult.Redirect("/settings/installation", "settings.saved");
         // the rule refuses a line that is no address or network (or too many lines): it stands at the field in words, as the 0.x card showed it
         var error = result.Error!;
@@ -133,22 +151,41 @@ internal sealed class InstallationSettingsPage(ReadInstallationSettings read, Sa
             if (wrong.ContainsKey(ProxyTrust.SettingKey)) fields["proxies"] = "install.proxies_bad";
             if (wrong.ContainsKey(Zones.Key)) fields[Zones.Key] = "install.zone_bad";
             if (wrong.ContainsKey(PasskeySite.SettingKey)) fields["site"] = "install.site_bad";
+            if (wrong.ContainsKey(RegistrationPolicy.SettingKey)) fields[RegistrationPolicy.SettingKey] = "install.registration_bad";
+            if (wrong.ContainsKey(FileRules.MaxMbKey)) fields["files_max"] = "install.files_bad";
+            if (wrong.ContainsKey(FileRules.QuotaMbKey)) fields["files_quota"] = "install.files_bad";
             error = new Error(error.Kind, error.Code, error.Message, fields);
         }
         return PageResult.Again(error);
     }
 
+    /// <summary>A whole number setting from a field: empty takes it back to its default, anything else goes to the rule (which refuses what is no number in range).</summary>
+    private static SettingChange NumberChange(string key, string value) =>
+        value.Trim() is { Length: 0 } ? SettingChange.Reset(key) : new SettingChange(key, int.TryParse(value.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : "\"" + "x" + "\"");
+
     public override void Define(PageBody page)
     {
         page.Title("install.title").Layout("narrow stack");
         SettingsBack.Apply(page, shell);
-        page.Add(new Card(null,
-            new ProblemNotice(Form.Problem),
-            new Form("/settings/installation",
-                new FormControl("proxies", "install.proxies", Form, ControlKind.Multiline, start: _proxies).Hint("install.proxies_hint").Raw(),
-                new FormControl("site", "install.site", Form, ControlKind.Text, 200, _site).Hint("install.site_hint").Raw(),
-                new FormControl(Zones.Key, "install.zone", Form, ControlKind.Text, 40, _zone).Hint("install.zone_hint"),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
+        var fields = new List<IComponent>
+        {
+            new FormControl("proxies", "install.proxies", Form, ControlKind.Multiline, start: _proxies).Hint("install.proxies_hint").Raw(),
+            new FormControl("site", "install.site", Form, ControlKind.Text, 200, _site).Hint("install.site_hint").Raw(),
+            new FormControl(Zones.Key, "install.zone", Form, ControlKind.Text, 40, _zone).Hint("install.zone_hint"),
+        };
+        // how people come into the app (decision 401): only for an app that takes people in by itself
+        if (registration.Enabled)
+            fields.Add(new ChoiceTiles(RegistrationPolicy.SettingKey, "install.registration", Form,
+                [new("invite", "install.registration.invite", "install.registration.invite_line"), new("members", "install.registration.members", "install.registration.members_line"),
+                 new("approval", "install.registration.approval", "install.registration.approval_line"), new("open", "install.registration.open", "install.registration.open_line")], _registration));
+        // the space of the file part: the largest file and the space of a person, in MB (decision 407)
+        if (options.Files is not null)
+        {
+            fields.Add(new FormControl("files_max", "install.files_max", Form, ControlKind.Number, 4, _filesMax).Range("1", FileRules.MaxMbLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)).Hint("install.files_max_hint"));
+            fields.Add(new FormControl("files_quota", "install.files_quota", Form, ControlKind.Number, 7, _filesQuota).Range("1", FileRules.QuotaMbLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)).Hint("install.files_quota_hint"));
+        }
+        fields.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"));
+        page.Add(new Card(null, new ProblemNotice(Form.Problem), new Form("/settings/installation", [.. fields])));
     }
 }
 

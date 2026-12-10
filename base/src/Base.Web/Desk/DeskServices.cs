@@ -22,6 +22,33 @@ public sealed record DeskOptions
     /// The apps the host knows for this person (decision 398): what the search source <c>apps</c> looks through. The icon is a path of this server. None: that source finds nothing. Held by the host, asked once per search.
     /// </summary>
     public Func<Caller, IReadOnlyList<AppEntry>>? Apps { get; init; }
+
+    /// <summary>
+    /// The real icons of the apps the host lists (decision 414): given an app id, where the app lives and how to draw its icon when its own picture cannot be had; null for an id the host does not know (the door answers 404). Held by the host, never from a request.
+    /// With it the base maps <see cref="DeskPaths.IconPattern"/>, and the host puts <see cref="DeskPaths.Icon"/> into <see cref="AppEntry.IconHref"/>. None: no door.
+    /// </summary>
+    public Func<string, ForeignAppIcon?>? AppIcons { get; init; }
+}
+
+/// <summary>Where an app lives and how to draw its icon when its own cannot be had (<see cref="DeskOptions.AppIcons"/>).</summary>
+/// <param name="Origin">scheme://host[:port] of the app as the host holds it; an internal address (http://todo.example:8080) is fine, it is never taken from a request.</param>
+/// <param name="Icon">The name of an icon of the base's icon file for the drawn fallback; none or an unknown name draws the grid.</param>
+/// <param name="AccentHue">The hue of the app for the drawn fallback; none draws a neutral grey.</param>
+public sealed record ForeignAppIcon(string Origin, string? Icon = null, int? AccentHue = null);
+
+/// <summary>The addresses of the desk that a host app names (the pages of the desk are the base's own).</summary>
+public static class DeskPaths
+{
+    /// <summary>The search page of the desk (exists only with <see cref="BaseAppOptions.Desk"/>).</summary>
+    public const string Search = "/desk/search";
+
+    /// <summary>The route of the icon door: GET, the session (<see cref="DeskOptions.AppIcons"/>).</summary>
+    public const string IconPattern = "/desk/icons/{id}.png";
+
+    /// <summary>The address of an app's icon on THIS server, for <see cref="AppEntry.IconHref"/> (SEC-02: images only from self). The id is lower-case letters, digits and dashes, up to 64.</summary>
+    public static string Icon(string appId) => IsIconId(appId) ? "/desk/icons/" + appId + ".png" : throw new ArgumentException("An app id is a-z, 0-9 and dash, up to 64 characters.", nameof(appId));
+
+    internal static bool IsIconId(string id) => id.Length is > 0 and <= 64 && id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-');
 }
 
 /// <summary>Marks a service that exists only for an app that sets <see cref="BaseAppOptions.Desk"/>: its address is not mapped otherwise.</summary>
@@ -86,7 +113,7 @@ public sealed class ReadDesk(SettingRules rules) : Service<None, DeskState>
 /// </summary>
 public sealed record DeskChange(string Kind, string? Value = null, bool On = true, string? Name = null, IReadOnlyList<string>? Apps = null, IReadOnlyList<DeskWindow>? Windows = null, string? Widget = null, string? Size = null, string? Was = null, IReadOnlyList<DeskFolder>? Folders = null)
 {
-    public static readonly string[] Kinds = ["pin", "favourite", "folder", "folders", "order", "dock", "windows", "widget", "sources"];
+    public static readonly string[] Kinds = ["pin", "favourite", "folder", "folders", "order", "dock", "windows", "widget", "widget_move", "widgets", "sources"];
 
     /// <summary>The change a form without script posts: the fields <c>kind</c>, <c>value</c>, <c>name</c>, <c>widget</c>, <c>size</c>, <c>apps</c> (one or more), <c>was</c> (the name a folder had) and <c>on</c> (<c>0</c> takes away; anything else adds); a folder form with <c>delete=1</c> sends no apps, so its folder is gone. The windows and all the folders at once are the script's.</summary>
     public static DeskChange FromForm(FormData form) =>
@@ -121,6 +148,12 @@ public sealed class ChangeDesk(SettingRules rules) : Service<DeskChange, None>
                 break;
             case "folders": if (i.Folders is null) v.Fail("folders", Validator.Required); break;
             case "order": if (i.Apps is null) v.Fail("apps", Validator.Required); break;
+            case "widget_move":
+                if (!DeskRules.IsId(i.Value)) v.Fail("value", Validator.NotValid);
+                if (!DeskRules.IsId(i.Widget)) v.Fail("widget", Validator.NotValid);
+                if (i.Name is not ("earlier" or "later")) v.Fail("name", Validator.NotValid);
+                break;
+            case "widgets": if (i.Apps is null) v.Fail("apps", Validator.Required); break;
             case "widget":
                 if (!DeskRules.IsId(i.Value)) v.Fail("value", Validator.NotValid);
                 if (!DeskRules.IsId(i.Widget)) v.Fail("widget", Validator.NotValid);
@@ -149,6 +182,8 @@ public sealed class ChangeDesk(SettingRules rules) : Service<DeskChange, None>
             "folder" => (DeskRules.Folders, Tidy(Folder([.. (await Current(c, DeskRules.Folders)).Folders], i))),
             "folders" => (DeskRules.Folders, Tidy([.. i.Folders!])),
             "order" => (DeskRules.Favourites, Ordered((await Current(c, DeskRules.Favourites)).Favourites, i.Apps!)),
+            "widgets" => (DeskRules.Widgets, Reordered([.. (await Current(c, DeskRules.Widgets)).Widgets], i.Apps!)),
+            "widget_move" => (DeskRules.Widgets, Moved([.. (await Current(c, DeskRules.Widgets)).Widgets], i)),
             _ => (DeskRules.Widgets, Widgets([.. (await Current(c, DeskRules.Widgets)).Widgets], i)),
         };
         var (key, value) = change;
@@ -222,10 +257,36 @@ public sealed class ChangeDesk(SettingRules rules) : Service<DeskChange, None>
         return list;
     }
 
+    /// <summary>A widget is added at the end; one that is there changes its size where it stands (decision 402); <c>on=0</c> takes it away.</summary>
     private static List<DeskWidget> Widgets(List<DeskWidget> list, DeskChange i)
     {
-        list.RemoveAll(w => w.App == i.Value && w.Widget == i.Widget);
-        if (i.On) list.Add(new DeskWidget(i.Value!, i.Widget!, i.Size!));
+        var at = list.FindIndex(w => w.App == i.Value && w.Widget == i.Widget);
+        if (!i.On) { if (at >= 0) list.RemoveAt(at); return list; }
+        var made = new DeskWidget(i.Value!, i.Widget!, i.Size!);
+        if (at >= 0) list[at] = made; else list.Add(made);
         return list;
+    }
+
+    /// <summary>One step earlier or later; at an end nothing happens, and a widget that is not there changes nothing.</summary>
+    private static List<DeskWidget> Moved(List<DeskWidget> list, DeskChange i)
+    {
+        var at = list.FindIndex(w => w.App == i.Value && w.Widget == i.Widget);
+        var to = i.Name == "earlier" ? at - 1 : at + 1;
+        if (at < 0 || to < 0 || to >= list.Count) return list;
+        (list[at], list[to]) = (list[to], list[at]);
+        return list;
+    }
+
+    /// <summary>The order the script sends (<c>app/widget</c> each): the ones named in that order, then the ones it left out as they were; a name that is no widget of the person is ignored, and none is added.</summary>
+    private static List<DeskWidget> Reordered(List<DeskWidget> list, IReadOnlyList<string> keys)
+    {
+        var result = new List<DeskWidget>(list.Count);
+        foreach (var key in keys)
+        {
+            var at = list.FindIndex(w => w.App + "/" + w.Widget == key);
+            if (at >= 0) { result.Add(list[at]); list.RemoveAt(at); }
+        }
+        result.AddRange(list);
+        return result;
     }
 }

@@ -112,7 +112,7 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
                 new FormSwitch("enabled", "providers.enabled", Form, _view.Settings.Enabled, "providers.enabled_hint"),
                 new FormControl("model", "providers.model", Form, maxLength: 200, start: _view.Settings.DefaultModel ?? "").Hint("providers.model_hint").Hints("off").Raw(),
                 new FormControl("reserve", "providers.reserve", Form, ControlKind.Number, start: _view.Settings.CodexReservePercent.ToString()).Hint("providers.reserve_hint").Range("0", "100"),
-                _canWrite ? new El(Tag.Div, new Button("common.save")).Class("form-actions") : new Text(""))));
+                _canWrite ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions") : new Text(""))));
         foreach (var p in _view.Providers) if (p.Id != "codex" && p.Id != AiRules.FakeId) page.Add(KeyCard(p));
         page.Add(CodexCard());
         page.Add(new El(Tag.P, new El(Tag.A, new T("providers.models_link")).Set(Attr.Href, "/models")).Class("muted"));
@@ -131,13 +131,13 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
             result,
         };
         if (!_canWrite) return new Card("provider." + p.Id, [.. items]);
-        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", p.Id), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save")).Class("form-actions")));
+        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", p.Id), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")));
         items.Add(new Form("/providers", new HiddenField("do", "key"), new HiddenField("provider", p.Id),
             new FormControl("key", "providers.key", Form, ControlKind.Password, maxLength: 300).Hint(p.KeySet ? "providers.key_kept" : "providers.key_hint").Hints("off").NoEcho(),
             new El(Tag.Div,
-                new Button("providers.key_save"),
-                new Button("providers.test", ButtonKind.Outline) { Name = "do", Value = "test" },
-                p.KeySet ? new Button("providers.key_clear", ButtonKind.QuietDanger) { Name = "do", Value = "key-clear" } : new Text("")).Class("form-actions").Class("reverse")));
+                new Button("providers.key_save") { IconName = Ic.Check },
+                new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
+                p.KeySet ? new Button("providers.key_clear", ButtonKind.QuietDanger) { IconName = Ic.Trash, Name = "do", Value = "key-clear" } : new Text("")).Class("form-actions").Class("reverse")));
         return new Card("provider." + p.Id, [.. items]);
     }
 
@@ -160,14 +160,14 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
             items.Add(new Notice("", login.Url is null ? new T("providers.login_starting") : new Say("providers.login_waiting", ("url", login.Url), ("code", login.Code ?? "?"))));
         else if (login.State is "failed" or "expired" or "cancelled") items.Add(new Notice("warn", new Say("providers.login_ended", ("state", login.State))));
         if (!_canWrite) return new Card("provider.codex", [.. items]);
-        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", "codex"), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save")).Class("form-actions")));
+        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", "codex"), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")));
         items.Add(new Form("/providers", new HiddenField("provider", "codex"),
             new El(Tag.Div,
-                new Button("providers.login") { Name = "do", Value = "codex-login" },
-                new Button("providers.selftest", ButtonKind.Outline) { Name = "do", Value = "codex-selftest" },
-                new Button("providers.test", ButtonKind.Outline) { Name = "do", Value = "test" },
-                login.State is "starting" or "waiting" ? new Button("providers.login_cancel", ButtonKind.Quiet) { Name = "do", Value = "codex-cancel" } : new Text(""),
-                new Button("providers.logout", ButtonKind.QuietDanger) { Name = "do", Value = "codex-logout" }).Class("form-actions").Class("reverse")));
+                new Button("providers.login") { IconName = Ic.Key, Name = "do", Value = "codex-login" },
+                new Button("providers.selftest", ButtonKind.Outline) { IconName = Ic.Activity, Name = "do", Value = "codex-selftest" },
+                new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
+                login.State is "starting" or "waiting" ? new Button("providers.login_cancel", ButtonKind.Quiet) { IconName = Ic.X, Name = "do", Value = "codex-cancel" } : new Text(""),
+                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("form-actions").Class("ag-actions")));
         return new Card("provider.codex", [.. items]);
     }
 }
