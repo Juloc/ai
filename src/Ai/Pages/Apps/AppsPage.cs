@@ -4,6 +4,8 @@ namespace Ai.Apps;
 
 /// <summary>The apps that use the gateway: name, state, what the key may do, and what they used today and this month against their budgets. The key itself is never here (only its last four characters on the app's page).</summary>
 [Page("/apps", "ai.read")]
+// Budget: the list is capped at 200 apps (ReadApps) and a row of the base's table is about 700 bytes, so a full list is 140 kB (PERF-04).
+[Budget(Kb = 150)]
 public sealed class AppsPage(ReadApps read) : Page
 {
     private IReadOnlyList<AppRow> _apps = [];
