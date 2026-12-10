@@ -52,6 +52,6 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
                 new Form("/usage",
                     new FormControl("day", "usage.limit_day", Form, ControlKind.Number, start: _view.PersonDayTokens?.ToString() ?? ""),
                     new FormControl("month", "usage.limit_month", Form, ControlKind.Number, start: _view.PersonMonthTokens?.ToString() ?? ""),
-                    new El(Tag.Div, new Button("common.save")).Class("form-actions"))));
+                    new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
     }
 }

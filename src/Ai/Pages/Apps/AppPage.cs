@@ -71,13 +71,13 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
             new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
             _canWrite ? new Form("/apps/" + a.Id,
                 new HiddenField("do", a.Active ? "block" : "unblock"),
-                new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary),
-                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger)).Class("form-actions")) : new Text(""),
-            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline)).Class("form-actions")) : new Text("")));
+                new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" },
+                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }).Class("form-actions")) : new Text(""),
+            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }).Class("form-actions")) : new Text("")));
         page.Add(new Card("apps.entry",
             new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
             _canWrite
-                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save")).Class("form-actions")])
+                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")])
                 : new El(Tag.P, new T("apps.read_only")).Class("muted")));
     }
 }

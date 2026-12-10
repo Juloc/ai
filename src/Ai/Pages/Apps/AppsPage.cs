@@ -28,7 +28,7 @@ public sealed class AppsPage(ReadApps read) : Page
     public override void Define(PageBody page)
     {
         page.Title("apps.title").Sub("apps.sub");
-        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "apps.new", ButtonKind.Primary)));
+        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "apps.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         page.Add(new Card("apps.title", new Table<AppRow>(_apps, Columns, "apps.empty")));
     }
 }

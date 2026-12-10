@@ -33,7 +33,7 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
         if (_created is { } made)
         {
             page.Add(new Card("mcp.key_title", new Muted("mcp.key_once"), new CopyText(made.Key, "apps.key_copy"),
-                new El(Tag.Div, new LinkButton("/mcp/" + made.Id, "apps.key_done", ButtonKind.Primary)).Class("form-actions")));
+                new El(Tag.Div, new LinkButton("/mcp/" + made.Id, "apps.key_done", ButtonKind.Primary) { IconName = Ic.Check }).Class("form-actions")));
             return;
         }
         page.Add(new Card("mcp.new",
@@ -41,7 +41,7 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
             new Form("/mcp/new",
                 new FormControl("name", "mcp.name", Form, maxLength: McpRules.MaxNameLength).Required().Hints("off").Raw(),
                 new FormControl("expires", "mcp.expires", Form, ControlKind.Date).Hint("mcp.expires_hint"),
-                new El(Tag.Div, new Button("mcp.create")).Class("form-actions"))));
+                new El(Tag.Div, new Button("mcp.create") { IconName = Ic.Plus }).Class("form-actions"))));
     }
 }
 
@@ -228,6 +228,6 @@ public sealed class McpOwnerPage(ReadMcpOwnerChoice read, SetMcpClientPerson set
                 new FormSelect("user", "mcp.owner_label", Form, [.. _view.People.Select(p => new Choice(p.Id.ToString(), "", Text: p.Name))]).Hint("mcp.owner_hint"),
                 new Notice("warn", new T("mcp.owner_once")),
                 new Muted("mcp.owner_proof"),
-                new El(Tag.Div, new LinkButton("/mcp/" + _view.Client.Id, "common.cancel", ButtonKind.Quiet), new Button("mcp.owner_submit")).Class("form-actions"))));
+                new El(Tag.Div, new LinkButton("/mcp/" + _view.Client.Id, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("mcp.owner_submit") { IconName = Ic.Check }).Class("form-actions"))));
     }
 }
