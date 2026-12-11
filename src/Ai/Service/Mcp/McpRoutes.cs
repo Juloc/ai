@@ -239,8 +239,7 @@ public static class McpRoutes
                     catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("MCP: {Client} {Tool} failed ({Type})", client.Name, name, e.GetType().Name); reply = SourceReply.Unavailable; }
                     // the result code: ok, or what the source said (is_error when it marked the tool result as an error, source_error for a JSON-RPC error), or that it could not be reached;
                     // the approval flow of an app says its own (approval_done, approval_denied, approval_ended), and JulOS's refusal of a statement is not_permitted or source_error
-                    var resultCode = reply.Code.StartsWith("approval_", StringComparison.Ordinal) || reply.Refused is not null ? reply.Code
-                        : !reply.Reached ? "source_unavailable" : reply.Error is not null ? "source_error" : reply.Result is { } rr && rr.ValueKind == JsonValueKind.Object && rr.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
+                    var resultCode = reply.ResultCode;
                     // without a line in the history no data leaves this door
                     // the approval flow writes its own lines (approval_done, approval_denied, approval_ended, approval_unclear) where they happen, also for the worker that runs after the agent left: writing them here again made every outcome appear twice
                     var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);

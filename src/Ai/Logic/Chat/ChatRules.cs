@@ -22,7 +22,7 @@ public static class ChatRules
     /// <summary>The id of the entry "Chat" in ai_apps (made by migration 014); the chat books its usage under it.</summary>
     public static readonly Guid AppId = new("00000000-0000-7000-8000-00000000c4a7");
 
-    public static readonly string[] ErrorCodes = ["provider_error", "provider_unavailable", "provider_not_ready", "plan_limit", "budget_exceeded", "timeout", "no_model", "unknown_model", "stream_failed", "too_many_rounds", "ai_disabled", "bad_request"];
+    public static readonly string[] ErrorCodes = ["provider_error", "provider_unavailable", "provider_not_ready", "plan_limit", "budget_exceeded", "timeout", "no_model", "unknown_model", "stream.failed", "too_many_rounds", "ai_disabled", "turn_running", "bad_request"];
 
     /// <summary>The title of a chat from its first message: blanks collapsed, the first 60 characters (never half a surrogate pair). Empty for an empty text.</summary>
     public static string TitleFrom(string? text)

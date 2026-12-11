@@ -22,6 +22,13 @@ public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string
         return new SourceReply(result, error, error is not null ? "source_error" : "ok", true);
     }
 
+    /// <summary>
+    /// The result code of the history line of a call (the door and the chat write the same words): <c>ok</c>, <c>is_error</c> (the tool result is marked as an error), <c>source_error</c> (a JSON-RPC error), <c>source_unavailable</c> (not reached), or what the source or the approval
+    /// flow said (<c>not_permitted</c>, <c>approval_done</c>, <c>approval_denied</c>, <c>approval_ended</c>, <c>approval_unclear</c>).
+    /// </summary>
+    public string ResultCode => Code.StartsWith("approval_", StringComparison.Ordinal) || Refused is not null ? Code
+        : !Reached ? "source_unavailable" : Error is not null ? "source_error" : Result is { } rr && rr.ValueKind == JsonValueKind.Object && rr.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
+
     public static SourceReply Unavailable => new(null, null, "source_unavailable", false);
     public static SourceReply NoAnswer => new(null, null, "source_unavailable", false, null, true);
     public static SourceReply Refusal(string code) => new(null, null, code == "not_permitted" ? "not_permitted" : "source_error", false, code);
