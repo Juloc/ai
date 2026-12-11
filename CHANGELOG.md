@@ -4,6 +4,11 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **The app fits the phone better.** The last item of the phone bar is no longer cut off, the round "+" button on the apps list no longer covers the bar, and the tables of the apps list and of the usage page are part of the page (the page scrolls, not a small box in it).
+- **The overview shows the numbers that matter:** the tokens of today and of this month over all apps, the apps that are on, and the requests of your AI agents that wait for you; each number leads to its page.
+- **One press for a dangerous step.** Setting or removing a provider key, switching the AI or a provider on, unblocking or deleting an app, a new key, a change that loosens an app, and the same steps for your AI agents are confirmed by their own button. The extra page "Confirm" no longer appears for a step that starts from a form of this app.
+- **Install from the JulOS store.** `store/install.json` describes the app, its database and its Codex container; the images `ghcr.io/juloc/ai` and `ghcr.io/juloc/ai-codex` are built by GitHub on a version tag and are public (docs/DEPLOY.md). A tag with `-dev` no longer sets `latest`.
+
 - Base copy moved to its dev (2.0.0-dev.54), with the security fix of Microsoft.Bcl.Cryptography (10.0.16, advisory GHSA-jhxf-6qff-p2jg) pinned in `Directory.Packages.props`; the apps list declares a 150 kB budget for its 200 rows.
 
 - **Phone fixes from the walkthrough.** Every text button in an action row now has an icon at its start (KIT-03: providers, usage, agents, apps and their forms). On a phone the state tag of a row stays visible (a long name gives way with an ellipsis), the filter chips on the agents page wrap instead of being cut off, the hint under a switch and the reasons in an agent's apps list wrap, long names of apps and agents wrap, and the five steps of the Codex card stand in one wrapping row.
