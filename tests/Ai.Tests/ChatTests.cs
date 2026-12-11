@@ -96,6 +96,24 @@ public sealed class ChatTests
     }
 
     [Fact]
+    public async Task The_chat_agent_of_a_person_never_gets_a_key()
+    {
+        await using var env = await Start();
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        var agent = await env.Svc<ChatAgentStore>().EnsureAsync(admin, "admin1", TestContext.Current.CancellationToken);
+        var before = await env.Kit.Data.ScalarAsync<string>("select encode(key_hash, 'hex') || key_hint from mcp_clients where id = $1", TestContext.Current.CancellationToken, agent.Id);
+
+        // the new-key step does not find it (the person owns it, so only its kind says no), and nothing changed
+        Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<RekeyMcpClient>(), agent.Id)).Error!.Kind);
+        Assert.Equal(before, await env.Kit.Data.ScalarAsync<string>("select encode(key_hash, 'hex') || key_hint from mcp_clients where id = $1", TestContext.Current.CancellationToken, agent.Id));
+        // blocking it stays possible: that is how the person switches the chat's tools off
+        await env.Ok(env.Svc<BlockMcpClient>(), agent.Id);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_clients where kind = 'chat' and active"));
+        // and no key finds it at the door
+        Assert.Null(await env.Svc<McpClientStore>().FindByKeyAsync("jos_agent_not-a-key-of-the-chat-agent-0123456789", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task A_turn_streams_the_answer_stores_both_messages_and_books_the_usage_under_the_chat_app()
     {
         await using var env = await Start();
