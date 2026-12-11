@@ -28,6 +28,19 @@ public sealed class SystemAppsTests
     }
 
     [Fact]
+    public async Task The_door_cannot_change_or_remove_the_built_in_chat_entry()
+    {
+        await using var env = await Start();
+        var (_, manage) = await Connected(env, "Centre", "apps.manage");
+        var url = "/api/system/apps/" + ChatRules.AppId;
+        var change = await Send(env, HttpMethod.Put, url, manage, new { name = "Renamed", allowed = new[] { "fake" } });
+        Assert.Equal(HttpStatusCode.NotFound, change.StatusCode);
+        var remove = await Send(env, HttpMethod.Delete, url, manage);
+        Assert.Equal(HttpStatusCode.NotFound, remove.StatusCode);
+        Assert.Equal(1L, await env.Scalar($"select count(*) from ai_apps where id = '{ChatRules.AppId}' and name = 'Chat' and builtin"));
+    }
+
+    [Fact]
     public async Task Only_a_key_with_apps_manage_may_use_the_door_and_such_a_key_reaches_nothing_else()
     {
         await using var env = await Start();
