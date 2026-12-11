@@ -233,7 +233,7 @@ public sealed class ConnectAiTests
     {
         await using var env = await Start();
         var first = await Connect(env, "Notes", ["ai"]);
-        var entryId = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps", TestContext.Current.CancellationToken);
+        var entryId = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps where not builtin", TestContext.Current.CancellationToken);
         await env.Ok(env.Svc<SetAppActive>(), new AppActive(entryId, false));      // the owner blocks it on purpose
         var again = await Connect(env, "Notes", ["ai"], hold: first.Key, newKey: true);
         Assert.False(again.HasAi);                                                  // no ai field, no wake-up without the step-up
@@ -302,7 +302,7 @@ public sealed class ConnectAiTests
         var gone = new HttpRequestMessage(HttpMethod.Delete, "/api/connect/me"); gone.Headers.Authorization = new AuthenticationHeaderValue("Bearer", first.Key);
         Assert.Equal(HttpStatusCode.NoContent, (await env.Http.SendAsync(gone, TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where not builtin and ended_by_connect and not active"));      // ended by the connection
-        var id = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps", TestContext.Current.CancellationToken);
+        var id = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps where not builtin", TestContext.Current.CancellationToken);
         await env.Ok(env.Svc<UnblockApp>(), new AppActive(id, true));
         await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, false));            // the owner blocks it again, on purpose
         Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin and ended_by_connect"));
