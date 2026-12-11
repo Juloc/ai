@@ -20,7 +20,7 @@ waiting as (
 calls as (
   insert into mcp_calls (client_name, tool, result)
   select 'Agent ' || g, 'notes_add_item', 'ok' from generate_series(1, 10000) g
-  returning 1)
+  returning 1),
 -- the chat page: 10 000 conversations of the person, each with a question and an answer
 chats as (
   insert into chat_conversations (id, user_id, title, model, updated_at)

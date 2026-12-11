@@ -73,7 +73,7 @@ public sealed class ConnectAiTests
         Assert.Equal(HttpStatusCode.OK, without.Status);
         Assert.NotNull(without.Key);                                           // the connect key itself
         Assert.False(without.HasAi);
-        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin"));
 
         var tools = await Connect(env, "Other", ["apps.manage"], newKey: true);
         Assert.False(tools.HasAi);
@@ -84,7 +84,7 @@ public sealed class ConnectAiTests
         Assert.StartsWith(AiRules.KeyPrefix, granted.AiKey);
         Assert.NotEqual(granted.Key, granted.AiKey);                           // two keys of two doors
         Assert.False(granted.AiKept);
-        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where connected_app_id is not null"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where not builtin and connected_app_id is not null"));
 
         // the default entry: the form's defaults, the trusted providers only, only the right ai; the key is stored as a hash only
         var entry = (await env.Run(env.Svc<ReadApps>(), default(Base.Service.None))).Value.Single().App;
@@ -109,7 +109,7 @@ public sealed class ConnectAiTests
         Assert.True(kept.AiKept); Assert.Null(kept.AiKey); Assert.Null(kept.Key);
         Assert.False(kept.Ai.TryGetProperty("key", out _));
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(first.AiKey, "hi")).StatusCode);
-        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where not builtin"));
 
         // another app's key is no proof (even a live one with the right): a fresh key for both, the old gateway key stops
         var other = await Connect(env, "Recipes", ["ai"]);
@@ -130,7 +130,7 @@ public sealed class ConnectAiTests
         var rotated = await Connect(env, "Notes", ["ai"], hold: live.Key, newKey: true);
         Assert.False(rotated.AiKept); Assert.NotNull(rotated.AiKey);
         Assert.Equal("invalid_key", await Code(await env.Chat(live.AiKey, "hi")));
-        Assert.Equal(2L, await env.Scalar("select count(*) from ai_apps"));        // one entry per connected app: Notes and Recipes
+        Assert.Equal(2L, await env.Scalar("select count(*) from ai_apps where not builtin"));        // one entry per connected app: Notes and Recipes
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class ConnectAiTests
         var later = await Connect(env, "Notes", ["ai"], hold: first.Key);          // the base keeps the key and adds the right
         Assert.Null(later.Key);
         Assert.NotNull(later.AiKey); Assert.False(later.AiKept);
-        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where not builtin"));
 
         // asking for another right later says nothing about ai (the old key stays as it is)
         var again = await Connect(env, "Notes", ["apps.manage"], hold: first.Key);
@@ -182,7 +182,7 @@ public sealed class ConnectAiTests
         await OpenToFake(env, "Notes");
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(back.AiKey, "hi")).StatusCode);
         Assert.Equal("invalid_key", await Code(await env.Chat(notes.AiKey, "hi")));
-        Assert.Equal(4L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(4L, await env.Scalar("select count(*) from ai_apps where not builtin"));
     }
 
     [Fact]
@@ -216,16 +216,16 @@ public sealed class ConnectAiTests
         await using var env = await Start();
         var linked = await Connect(env, "Notes", ["ai"]);
         var id = await env.Kit.Data.ScalarAsync<Guid>("select id from connected_apps where name = 'Notes'", TestContext.Current.CancellationToken);
-        await env.Exec("delete from ai_apps");
+        await env.Exec("delete from ai_apps where not builtin");
         await env.Exec("update connected_apps set revoked_at = now(), key_hash = null where id = $1", id);
         // the hook still holds the app as the redeem saw it (live, with ai)
         var seen = Held with { Id = id, BaseUrl = Public };
         Assert.Null(await env.Svc<ConnectAiKeys>().AnswerAsync(seen, keyMade: true, TestContext.Current.CancellationToken));
-        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin"));
         // the same when the right is gone but the row lives on
         await env.Exec("update connected_apps set revoked_at = null, scopes = array['apps.manage'] where id = $1", id);
         Assert.Null(await env.Svc<ConnectAiKeys>().AnswerAsync(seen, keyMade: true, TestContext.Current.CancellationToken));
-        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin"));
     }
 
     [Fact]
@@ -237,7 +237,7 @@ public sealed class ConnectAiTests
         await env.Ok(env.Svc<SetAppActive>(), new AppActive(entryId, false));      // the owner blocks it on purpose
         var again = await Connect(env, "Notes", ["ai"], hold: first.Key, newKey: true);
         Assert.False(again.HasAi);                                                  // no ai field, no wake-up without the step-up
-        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where active"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin and active"));
         var kept = await Connect(env, "Notes", ["ai"], hold: again.Key);
         Assert.False(kept.HasAi);
         Assert.Equal("app_disabled", await Code(await env.Chat(first.AiKey, "hi")));
@@ -284,14 +284,14 @@ public sealed class ConnectAiTests
         await env.NewApp("Notes");
         var linked = await Connect(env, "Notes", ["ai"]);
         Assert.NotNull(linked.AiKey);
-        Assert.Equal(2L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(2L, await env.Scalar("select count(*) from ai_apps where not builtin"));
         var id = await env.Kit.Data.ScalarAsync<Guid>("select id from connected_apps where name = 'Notes'", TestContext.Current.CancellationToken);
         var piece = id.ToString("N")[..8];
-        await env.Exec("delete from ai_apps where connected_app_id is not null");
+        await env.Exec("delete from ai_apps where not builtin and connected_app_id is not null");
         await env.NewApp("Notes " + piece);                                         // the second name is taken too
         var again = await Connect(env, "Notes", ["ai"], newKey: true);
         Assert.NotNull(again.AiKey);
-        Assert.Equal(3L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(3L, await env.Scalar("select count(*) from ai_apps where not builtin"));
     }
 
     [Fact]
@@ -301,13 +301,13 @@ public sealed class ConnectAiTests
         var first = await Connect(env, "Notes", ["ai"]);
         var gone = new HttpRequestMessage(HttpMethod.Delete, "/api/connect/me"); gone.Headers.Authorization = new AuthenticationHeaderValue("Bearer", first.Key);
         Assert.Equal(HttpStatusCode.NoContent, (await env.Http.SendAsync(gone, TestContext.Current.CancellationToken)).StatusCode);
-        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where ended_by_connect and not active"));      // ended by the connection
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where not builtin and ended_by_connect and not active"));      // ended by the connection
         var id = await env.Kit.Data.ScalarAsync<Guid>("select id from ai_apps", TestContext.Current.CancellationToken);
         await env.Ok(env.Svc<UnblockApp>(), new AppActive(id, true));
         await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, false));            // the owner blocks it again, on purpose
-        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where ended_by_connect"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin and ended_by_connect"));
         var again = await Connect(env, "Notes", ["ai"]);
         Assert.False(again.HasAi);
-        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where active"));
+        Assert.Equal(0L, await env.Scalar("select count(*) from ai_apps where not builtin and active"));
     }
 }

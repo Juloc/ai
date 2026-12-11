@@ -1,0 +1,183 @@
+using System.Text.Json.Nodes;
+using Ai.Integrations;
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Base.Web;
+
+namespace Ai;
+
+// The services of the chat (docs/CHAT.md). Permission ai.chat, and EVERY statement names the owner (DATA-03): the chat of another person is the same answer as a chat that is not there (404).
+
+public sealed record ChatListRequest(DateTimeOffset? Before = null);
+public sealed record ChatListView(IReadOnlyList<ChatConversation> Chats, DateTimeOffset? Next);
+public sealed record ChatView(ChatConversation Chat, IReadOnlyList<ChatMessage> Messages, bool Truncated);
+public sealed record ChatAfter(Guid Id, Guid After);
+public sealed record ChatRename(Guid Id, string Title);
+
+/// <summary>The chats of the person, newest first, a page of <see cref="ChatRules.ListSize"/> by the time of the last answer.</summary>
+[NoTool("it shows the private chats of a person")]
+public sealed class ReadChats : Service<ChatListRequest, ChatListView>
+{
+    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+
+    protected override async ValueTask<Result<ChatListView>> Run(Call<ChatListRequest> c)
+    {
+        var rows = await c.Sql.QueryAsync($"select {ChatStore.ConversationColumns} from chat_conversations where user_id = $1 and ($2::timestamptz is null or updated_at < $2::timestamptz) order by updated_at desc limit {ChatRules.ListSize + 1}",
+            r => ChatStore.ReadConversation(r), c.Ct, c.UserId, c.In.Before);
+        return new ChatListView([.. rows.Take(ChatRules.ListSize)], rows.Count > ChatRules.ListSize ? rows[ChatRules.ListSize - 1].UpdatedAt : null);
+    }
+}
+
+/// <summary>One chat of the person with its newest messages (in order). Not theirs or not there: 404.</summary>
+[NoTool("it shows the private chats of a person")]
+public sealed class ReadChat : Service<Guid, ChatView>
+{
+    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+    public const int Shown = 200;
+
+    protected override async ValueTask<Result<ChatView>> Run(Call<Guid> c)
+    {
+        var batch = c.Sql.Batch();
+        var chat = batch.Add($"select {ChatStore.ConversationColumns} from chat_conversations where id = $1 and user_id = $2", r => ChatStore.ReadConversation(r), c.In, c.UserId);
+        var messages = batch.Add($"select {ChatStore.MessageColumns} from (select {ChatStore.MessageColumns}, seq from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2) order by seq desc limit {Shown + 1}) t order by seq",
+            r => ChatStore.ReadMessage(r), c.In, c.UserId);
+        await batch.RunAsync(c.Ct);
+        if (chat.Items.Count != 1) return Error.NotFound();
+        var all = messages.Items;
+        return new ChatView(chat.Items[0], all.Count > Shown ? [.. all.Skip(1)] : all, all.Count > Shown);
+    }
+}
+
+/// <summary>The messages that came after one message of a chat (the turn that message started): what the page swaps in when the answer is done.</summary>
+[NoTool("it shows the private chats of a person")]
+public sealed class ReadChatAfter : Service<ChatAfter, IReadOnlyList<ChatMessage>>
+{
+    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+
+    protected override async ValueTask<Result<IReadOnlyList<ChatMessage>>> Run(Call<ChatAfter> c)
+    {
+        var batch = c.Sql.Batch();
+        var chat = batch.Add("select id from chat_conversations where id = $1 and user_id = $2", r => r.GetGuid(0), c.In.Id, c.UserId);
+        var rows = batch.Add($"select {ChatStore.MessageColumns} from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2) and seq > (select seq from chat_messages where id = $3 and conversation_id = $1) order by seq limit 100",
+            r => ChatStore.ReadMessage(r), c.In.Id, c.UserId, c.In.After);
+        await batch.RunAsync(c.Ct);
+        if (chat.Items.Count != 1) return Error.NotFound();
+        return rows.Items;
+    }
+}
+
+/// <summary>A new, empty chat. The person's other empty chats are removed first, so "New chat" pressed twice leaves one.</summary>
+[NoTool("it makes a private chat of a person")]
+public sealed class CreateChat : Service<None, Guid>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+
+    protected override async ValueTask<Result<Guid>> Run(Call<None> c)
+    {
+        await c.Tx.ExecAsync("delete from chat_conversations c where c.user_id = $1 and not exists (select 1 from chat_messages m where m.conversation_id = c.id)", c.Ct, c.UserId);
+        var id = Ids.New();
+        await c.Tx.ExecAsync("insert into chat_conversations (id, user_id) values ($1, $2)", c.Ct, id, c.UserId);
+        return id;
+    }
+}
+
+[NoTool("it renames a private chat of a person")]
+public sealed class RenameChat : Service<ChatRename, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+
+    protected override Error? Validate(ChatRename input)
+    {
+        var v = new Validator();
+        var title = input.Title?.Trim() ?? "";
+        if (title.Length is 0 or > ChatRules.MaxTitle || title.Any(char.IsControl)) v.Fail("title", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<ChatRename> c) =>
+        await c.Tx.ExecAsync("update chat_conversations set title = $3 where id = $1 and user_id = $2", c.Ct, c.In.Id, c.UserId, c.In.Title.Trim()) == 1 ? new None() : Error.NotFound();
+}
+
+[NoTool("it deletes a private chat of a person for good")]
+public sealed class DeleteChat : Service<Guid, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+
+    protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
+        await c.Tx.ExecAsync("delete from chat_conversations where id = $1 and user_id = $2", c.Ct, c.In, c.UserId) == 1 ? new None() : Error.NotFound();
+}
+
+/// <summary>The models the person can pick (the providers that are on). The call to the providers is an Execute service (kept for a minute).</summary>
+[NoTool("it asks the providers for their models")]
+public sealed class ReadChatModels(ModelCatalog catalog) : Service<None, ModelList>
+{
+    public override ServiceInfo Info => new(Op.Execute, "ai.chat");
+
+    protected override async ValueTask<Result<ModelList>> Run(Call<None> c) => await catalog.ListAsync(null, c.Ct);
+}
+
+/// <summary>What the person sends for one turn. The id is the chat (the address); model and effort are the choice of the composer (null: the chat's own).</summary>
+public sealed record ChatTurnBody(Guid Id, string Text, string? Model = null, string? Effort = null);
+
+/// <summary>The end of a whole turn (the form post): the code of the failure, or null.</summary>
+public sealed record ChatTurnEnd(string? Failed);
+
+/// <summary>
+/// <c>POST /api/chat/{id}/turn</c>: one turn of the chat as a stream of events: <c>start</c> (model, the id of the question), <c>notice</c> (the tools are not in use), <c>text</c> (a piece of the answer), <c>tool</c> (name, state; also while a
+/// write waits), <c>approval</c> (the id of the request that waits for the person's yes), <c>done</c> (the tokens) or <c>error</c> (a fixed code). Everything that can be refused is refused with a status before the first byte (404 for a chat that is not
+/// the person's, 400, 409 while another turn of the chat runs, 429 for a budget, 503). Session and permission <c>ai.chat</c>; the page without script posts the form instead (<see cref="RunChatTurn"/>).
+/// </summary>
+[NoTool("it talks to a model on behalf of a person")]
+[ServiceEndpoint("POST", "/api/chat/{id}/turn", Stream = true, MaxOpen = 3, MaxSeconds = 1800, MaxBody = 256 * 1024)]
+public sealed class StreamChatTurn(ChatEngine engine) : Service<ChatTurnBody, EventStream<SseEvent>>
+{
+    public override ServiceInfo Info => new(Op.Execute, "ai.chat");
+
+    protected override async ValueTask<Result<EventStream<SseEvent>>> Run(Call<ChatTurnBody> c)
+    {
+        var prepared = await engine.PrepareAsync(new ChatTurnInput(c.UserId, c.Caller.Name, c.In.Id, c.In.Text, c.In.Model, c.In.Effort), c.Ct);
+        if (!prepared.Ok) return prepared.Error!;
+        return new EventStream<SseEvent>(Events(engine.Run(prepared.Value, c.Ct), c.Ct)) { SendDone = false };
+    }
+
+    private static async IAsyncEnumerable<SseEvent> Events(IAsyncEnumerable<ChatEvent> events, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var e in events.WithCancellation(ct))
+        {
+            switch (e)
+            {
+                case ChatFailed f: throw new EventStreamException(new Error(ErrorKind.Failed, f.Code, f.Message));
+                default: yield return Sse(e); break;
+            }
+        }
+    }
+
+    internal static SseEvent Sse(ChatEvent e) => e switch
+    {
+        ChatStarted s => new("start", new JsonObject { ["model"] = s.Model, ["messageId"] = s.UserMessageId.ToString() }.ToJsonString()),
+        ChatNotice n => new("notice", new JsonObject { ["code"] = n.Code }.ToJsonString()),
+        ChatText t => new("text", new JsonObject { ["text"] = t.Text }.ToJsonString()),
+        ChatToolStep t => new("tool", new JsonObject { ["name"] = t.Name, ["state"] = t.State }.ToJsonString()),
+        ChatApproval a => new("approval", new JsonObject { ["id"] = a.RequestId.ToString(), ["tool"] = a.Tool }.ToJsonString()),
+        ChatDone d => new("done", new JsonObject { ["inputTokens"] = d.InputTokens, ["outputTokens"] = d.OutputTokens }.ToJsonString()),
+        _ => throw new InvalidOperationException("An event that is not written as an event."),
+    };
+}
+
+/// <summary>The whole turn in one request, for the page without script (PAGE-01): the form post of /chat/{id} runs it and redirects back. The same engine, the same checks; the failure of the answer itself comes back as a code.</summary>
+[NoTool("it talks to a model on behalf of a person")]
+public sealed class RunChatTurn(ChatEngine engine) : Service<ChatTurnBody, ChatTurnEnd>
+{
+    public override ServiceInfo Info => new(Op.Execute, "ai.chat");
+
+    protected override async ValueTask<Result<ChatTurnEnd>> Run(Call<ChatTurnBody> c)
+    {
+        var prepared = await engine.PrepareAsync(new ChatTurnInput(c.UserId, c.Caller.Name, c.In.Id, c.In.Text, c.In.Model, c.In.Effort), c.Ct);
+        if (!prepared.Ok) return prepared.Error!;
+        string? failed = null;
+        await foreach (var e in engine.Run(prepared.Value, c.Ct).WithCancellation(c.Ct))
+            if (e is ChatFailed f) failed = f.Code;
+        return new ChatTurnEnd(failed);
+    }
+}

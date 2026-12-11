@@ -1,0 +1,258 @@
+using System.Buffers;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using Ai.Integrations;
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Base.Ui;
+using Microsoft.Extensions.DependencyInjection;
+using static Ai.Tests.AiGatewayTests;
+
+namespace Ai.Tests;
+
+/// <summary>
+/// The chat (docs/CHAT.md): a person reaches only their own chats (404 for another's, on every way in), the turn endpoint needs the permission ai.chat, a turn stops after the tool rounds that are allowed, a tool result is kept small, and the
+/// answer of a model is written as text, never as markup. Through the real pipeline and a real database, with the fake provider and the fake JulOS (no network).
+/// </summary>
+public sealed class ChatTests
+{
+    private static HttpRequestMessage Post(string url, string token, object body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Cookie", Cookies.SessionName(new AppId(AiHost.AppIdValue), https: false) + "=" + token);
+        request.Headers.Add("Origin", "http://localhost");
+        request.Headers.Add("X-Base", "1");
+        return request;
+    }
+
+    private static async Task<Result<TOut>> RunAs<TIn, TOut>(Env env, string token, Service<TIn, TOut> service, TIn input)
+    {
+        await using var scope = env.Kit.App.Services.CreateAsyncScope();
+        var rs = scope.ServiceProvider.GetRequiredService<RequestScope>();
+        rs.Enter();
+        rs.SetClient(new ClientInfo("192.0.2.7", "test", "192.0.2.7"));
+        await rs.ResolveCallerAsync(token, TestContext.Current.CancellationToken);
+        return await rs.Run(service, input, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<Guid> NewChat(Env env)
+    {
+        var made = await env.Run(env.Svc<CreateChat>(), new None());
+        Assert.True(made.Ok, made.Error?.Code);
+        return made.Value;
+    }
+
+    private static async Task<HttpResponseMessage> Send(Env env, HttpRequestMessage request) => await env.Http.SendAsync(request, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task A_person_cannot_read_post_to_rename_or_delete_the_chat_of_another()
+    {
+        await using var env = await Start();
+        var chat = await NewChat(env);
+        Assert.True((await env.Run(env.Svc<ReadChat>(), chat)).Ok);
+        var (_, other) = await env.Kit.AddPersonAsync("other1", "owner");          // holds ai.chat, but this is not their chat
+
+        // every service: the chat of another is a chat that is not there
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, other, env.Svc<ReadChat>(), chat)).Error!.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, other, env.Svc<DeleteChat>(), chat)).Error!.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, other, env.Svc<RenameChat>(), new ChatRename(chat, "Mine now"))).Error!.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, other, env.Svc<ReadChatAfter>(), new ChatAfter(chat, Guid.NewGuid()))).Error!.Kind);
+        Assert.Empty((await RunAs(env, other, env.Svc<ReadChats>(), new ChatListRequest())).Value.Chats);
+
+        // the page, the part and the turn endpoint of the person: 404, and the model is never asked
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(env, env.Kit.Get("/chat/" + chat, other))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(env, Post($"/api/chat/{chat}/turn", other, new { text = "hello" }))).StatusCode);
+        Assert.Equal(0, env.Fake.Calls);
+        Assert.Equal(0L, await env.Scalar("select count(*) from chat_messages"));
+
+        // the chat is still there, with its name, for its owner
+        var read = await env.Run(env.Svc<ReadChat>(), chat);
+        Assert.True(read.Ok);
+        Assert.Equal("", read.Value.Chat.Title);
+        Assert.Single((await env.Run(env.Svc<ReadChats>(), new ChatListRequest())).Value.Chats);
+    }
+
+    [Fact]
+    public async Task The_turn_endpoint_and_the_pages_refuse_a_person_without_ai_chat()
+    {
+        await using var env = await Start();
+        var chat = await NewChat(env);
+        var (_, member) = await env.Kit.AddPersonAsync("member1", "member-without-chat");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(env, Post($"/api/chat/{chat}/turn", member, new { text = "hello" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(env, env.Kit.Get("/chat", member))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(env, env.Kit.Get("/chat/" + chat, member))).StatusCode);
+        Assert.Equal(ErrorKind.Forbidden, (await RunAs(env, member, env.Svc<CreateChat>(), new None())).Error!.Kind);
+        Assert.Equal(0, env.Fake.Calls);
+
+        // a turn without the session at all is no turn either
+        var anonymous = new HttpRequestMessage(HttpMethod.Post, $"/api/chat/{chat}/turn") { Content = JsonContent.Create(new { text = "hello" }) };
+        anonymous.Headers.Add("Origin", "http://localhost"); anonymous.Headers.Add("X-Base", "1");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(env, anonymous)).StatusCode);
+        Assert.Equal(0, env.Fake.Calls);
+    }
+
+    [Fact]
+    public async Task A_turn_streams_the_answer_stores_both_messages_and_books_the_usage_under_the_chat_app()
+    {
+        await using var env = await Start();
+        var chat = await NewChat(env);
+        var response = await Send(env, Post($"/api/chat/{chat}/turn", env.Admin, new { text = "  hello there  ", model = "fake/echo" }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("event: start", body);
+        Assert.Contains("event: text", body);
+        Assert.Contains("event: done", body);
+        Assert.DoesNotContain("event: error", body);
+        Assert.Equal("echo: hello there", string.Join("", await env.Kit.Data.QueryAsync("select text from chat_messages where role = 'assistant' order by seq", r => r.GetString(0), TestContext.Current.CancellationToken)));
+        Assert.Equal("hello there", (await env.Kit.Data.QueryAsync("select title from chat_conversations where title <> ''", r => r.GetString(0), TestContext.Current.CancellationToken)).Single());
+        Assert.True(await env.Scalar("select count(*) from ai_usage_person") >= 1);
+        Assert.True(await env.Scalar($"select count(*) from ai_usage where app_id = '{ChatRules.AppId}'") >= 1);
+    }
+
+    [Fact]
+    public async Task A_turn_stops_after_the_tool_rounds_that_are_allowed_and_keeps_every_tool_result_small()
+    {
+        await using var env = await Start();
+        var julos = new McpTests.FakeJulos { CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"__BIG__"}],"isError":false}}""".Replace("__BIG__", new string('ä', 50_000)) };
+        env.Svc<ToolHttp>().Create = () => new HttpClient(julos, disposeHandler: false);
+        await env.Ok(env.Svc<EnableMcp>(), default);
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        await McpTests.SaveConnection(env, "https://julos.example", "JulOS", McpTests.JulosKey, [McpRules.JulosScope], admin);
+        await McpTests.SetHub(env, "https://julos.example");
+
+        // a model that never stops asking for the same tool
+        string? tool = null;
+        env.Fake.Script = request =>
+        {
+            tool ??= request.Tools![0].Name;
+            return [new AiChunk(null, null, new AiToolCall(Guid.NewGuid().ToString("N"), tool, "{}")), new AiChunk(null, new AiUsage(10, 5))];
+        };
+        var chat = await NewChat(env);
+        var engine = env.Svc<ChatEngine>();
+        var prepared = await engine.PrepareAsync(new ChatTurnInput(admin, "admin1", chat, "please look", "fake/echo", null), TestContext.Current.CancellationToken);
+        Assert.True(prepared.Ok, prepared.Error?.Code);
+        var events = new List<ChatEvent>();
+        await foreach (var e in engine.Run(prepared.Value, TestContext.Current.CancellationToken)) events.Add(e);
+
+        Assert.Equal(ChatRules.MaxToolRounds, julos.Calls.Count(c => c.Body.Contains("\"tools/call\"")));          // eight, not nine
+        Assert.Equal("too_many_rounds", Assert.IsType<ChatFailed>(events[^1]).Code);
+        Assert.DoesNotContain(events, e => e is ChatDone);
+        Assert.Equal(ChatRules.MaxToolRounds + 1, env.Fake.Requests.Count);
+        Assert.Null(env.Fake.Requests[^1].Tools);          // the last call is made without tools
+
+        // what was stored: the tool results are small (8 KB at most, in bytes), and every one belongs to a step
+        var sizes = await env.Kit.Data.QueryAsync("select octet_length(text) from chat_messages where role = 'tool'", r => r.GetInt32(0), TestContext.Current.CancellationToken);
+        Assert.Equal(ChatRules.MaxToolRounds, sizes.Count);
+        Assert.All(sizes, n => Assert.InRange(n, 1, ChatRules.MaxToolResultBytes));
+        // the chat is its own agent of the person: one row, kind chat, a key nobody holds
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_clients where kind = 'chat'"));
+    }
+
+    [Fact]
+    public void A_tool_result_is_cut_to_the_size_in_bytes_and_stays_valid_text()
+    {
+        Assert.Equal("short", ChatRules.CapToolResult("short"));
+        foreach (var unit in new[] { "a", "ä", "€", "😀" })
+        {
+            var cut = ChatRules.CapToolResult(string.Concat(Enumerable.Repeat(unit, 20_000)));
+            Assert.InRange(Encoding.UTF8.GetByteCount(cut), 1, ChatRules.MaxToolResultBytes);
+            Assert.DoesNotContain('�', cut);
+            Assert.False(char.IsHighSurrogate(cut[^1]));          // never half of a pair
+        }
+        Assert.InRange(Encoding.UTF8.GetByteCount(ChatRules.CapToolInput(new string('x', 100_000))), 1, ChatRules.MaxToolInputBytes + 64);
+    }
+
+    [Fact]
+    public void The_title_is_the_first_sixty_characters_of_the_first_message()
+    {
+        Assert.Equal("", ChatRules.TitleFrom("   "));
+        Assert.Equal("a b c", ChatRules.TitleFrom("  a\n b\t c  "));
+        Assert.Equal(60, ChatRules.TitleFrom(new string('x', 200)).Length);
+        var emoji = ChatRules.TitleFrom(string.Concat(Enumerable.Repeat("😀", 100)));
+        Assert.False(char.IsHighSurrogate(emoji[^1]));
+    }
+
+    // ---- the Markdown of an answer ----
+
+    private static string Md(string text)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var h = new Html(buffer, TextSet.Empty);
+        new Markdown(text).Write(ref h);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    [Theory]
+    [InlineData("<script>alert(1)</script>")]
+    [InlineData("<img src=x onerror=alert(1)>")]
+    [InlineData("**<b onclick=alert(1)>x</b>**")]
+    [InlineData("`<iframe src=https://example.com>`")]
+    [InlineData("```\n<script>alert(1)</script>\n```")]
+    [InlineData("- <a href=\"https://example.com\" onclick=\"x\">y</a>")]
+    [InlineData("# <svg onload=alert(1)>")]
+    [InlineData("[<img src=x onerror=alert(1)>](https://example.com/a)")]
+    public void The_answer_of_a_model_never_writes_markup_of_its_own(string text)
+    {
+        var html = Md(text);
+        Assert.DoesNotContain("<script", html);
+        Assert.DoesNotContain("<img", html);
+        Assert.DoesNotContain("<iframe", html);
+        Assert.DoesNotContain("<svg", html);
+        Assert.DoesNotContain("<b ", html);
+        // the only markup is what the renderer itself writes: any other "<" would be an element made from the text
+        Assert.DoesNotMatch(@"<(?!/?(p|strong|em|code|pre|ul|ol|li|h3|a|br)[ >])", html);
+        Assert.Contains("&lt;", html);
+    }
+
+    [Theory]
+    [InlineData("[x](javascript:alert(1))")]
+    [InlineData("[x](JaVaScRiPt:alert(1))")]
+    [InlineData("[x](http://example.com/plain)")]
+    [InlineData("[x](data:text/html;base64,PHNjcmlwdD4=)")]
+    [InlineData("[x](//example.com/a)")]
+    [InlineData("[x](/relative)")]
+    [InlineData("[x](https://example.com/a b)")]
+    [InlineData("[x](https://example.com/\"onmouseover=alert(1))")]
+    [InlineData("[x](https://user:pass@example.com/)")]
+    [InlineData("[x](ftp://example.com/)")]
+    public void A_link_that_is_not_https_is_only_its_words(string text)
+    {
+        var html = Md(text);
+        Assert.DoesNotContain("<a", html);
+        Assert.DoesNotContain("href", html);
+        Assert.Contains("x", html);
+    }
+
+    [Fact]
+    public void An_https_link_opens_in_a_new_tab_without_giving_the_other_page_the_window()
+    {
+        var html = Md("see [the docs](https://example.com/a?b=1&c=2) now");
+        Assert.Contains("<a href=\"https://example.com/a?b=1&amp;c=2\"", html);
+        Assert.Contains("rel=\"noopener noreferrer\"", html);
+        Assert.Contains("target=\"_blank\"", html);
+        Assert.Contains(">the docs</a>", html);
+    }
+
+    [Fact]
+    public void The_small_Markdown_subset_is_written_as_the_markup_it_stands_for()
+    {
+        Assert.Equal("<p>a <strong>b</strong> <em>c</em> <code>d</code></p>", Md("a **b** *c* `d`"));
+        Assert.Equal("<ul><li>one</li><li>two</li></ul>", Md("- one\n- two"));
+        Assert.Equal("<ol><li>one</li><li>two</li></ol>", Md("1. one\n2. two"));
+        Assert.Contains("<pre><code>x &lt; y\n  z</code></pre>", Md("```csharp\nx < y\n  z\n```"));
+        Assert.Contains("<p>one<br>two</p>", Md("one\ntwo"));
+        Assert.Contains("<p>one</p><p>two</p>", Md("one\n\ntwo"));
+        Assert.Contains("snake_case_name", Md("snake_case_name"));          // an underscore inside a word is no mark
+        Assert.Contains("<h3", Md("## Title"));
+        Assert.DoesNotContain("<h1", Md("# Title"));          // an answer does not make the page's own big headings
+        // an unclosed mark and a very long run of marks stay text and cost no time
+        Assert.Equal("<p>**a</p>", Md("**a"));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Md(new string('*', 200_000) + new string('[', 200_000) + new string('`', 200_000));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"took {watch.Elapsed}");
+    }
+}

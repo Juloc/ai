@@ -141,7 +141,7 @@ public sealed class AiGatewayTests
         var write = new HttpRequestMessage(HttpMethod.Post, "/apps/new") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["name"] = "Own" }) };
         write.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key); write.Headers.Add("X-Base", "1"); write.Headers.Add("Origin", "http://localhost");
         Assert.NotEqual(HttpStatusCode.OK, (await env.Http.SendAsync(write, TestContext.Current.CancellationToken)).StatusCode);
-        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where not builtin"));
 
         // blocked: no access at once; free again: works; new key: the old one is invalid
         await env.Ok(env.Svc<SetAppActive>(), new AppActive(id, false));

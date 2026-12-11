@@ -16,10 +16,10 @@ namespace Ai.Tests;
 /// </summary>
 public sealed class McpTests
 {
-    private const string JulosKey = "jos_tool_fake-julos-key-0123456789abcdef";
+    internal const string JulosKey = "jos_tool_fake-julos-key-0123456789abcdef";
 
     /// <summary>The tool door of JulOS in memory: records what it is sent, answers like JulOS's door would.</summary>
-    private sealed class FakeJulos : HttpMessageHandler
+    internal sealed class FakeJulos : HttpMessageHandler
     {
         public readonly List<(string Method, string Path, string? Auth, string? Client, string? ClientName, string Body)> Calls = [];
         public string CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"hosts\":[]}"}],"isError":false}}""";
