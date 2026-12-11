@@ -48,7 +48,7 @@ insert into mcp_calls (at, client_name, tool, result) values
 insert into chat_conversations (id, user_id, title, model, effort, updated_at) select v.id, u.id, v.title, 'fake/echo', 'low', now() - v.ago
 from (select id from users where 'admin' = any(roles) order by created_at limit 1) u,
   (values
-    ('00000000-0000-7000-8000-0000000000e1'::uuid, 'What can the made-up tools of this example installation do for me today, in short?', interval '5 minutes'),
+    ('00000000-0000-7000-8000-0000000000e1'::uuid, 'What can the made-up tools of this example installation do for me', interval '5 minutes'),
     ('00000000-0000-7000-8000-0000000000e2'::uuid, 'Shopping list', interval '2 hours'),
     ('00000000-0000-7000-8000-0000000000e3'::uuid, '', interval '1 day')) as v (id, title, ago);
 insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, input_tokens, output_tokens, at) values

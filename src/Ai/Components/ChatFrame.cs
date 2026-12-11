@@ -34,6 +34,11 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
         h.Set(DataTurn, $"/api/chat/{chat.Id}/turn"); h.Set(DataPart, $"/chat/{chat.Id}/turn/");
         foreach (var (attr, key) in Texts) h.AttrT(attr, key);
 
+        // rename and delete stand here, not in the head of the page: the head of a phone has no room for actions
+        h.Open(Tag.Div); h.Class("chat-tools"u8);
+        new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit }.Write(ref h);
+        new LinkButton($"/chat/{chat.Id}/delete", "chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }.Write(ref h);
+        h.Close(Tag.Div);
         if (view.Truncated) new Notice("info", new Say("chat.truncated", ("n", ReadChat.Shown.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Write(ref h);
         h.Open(Tag.Div); h.Class("thread"u8); h.Set(Attr.Id, "thread");
         if (view.Messages.Count == 0)
