@@ -85,7 +85,7 @@ public static class BaseApp
         services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration);
         options.Registration?.Check(options.Roles);
         if (options.Desk is not null && options.Connect is not { Enabled: true }) throw new InvalidOperationException("Desk needs Connect: the desk shows the apps that are connected to this one (decision 389). Set BaseAppOptions.Connect too.");
-        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins));
+        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false));
         // the search of the desk (decision 398): the two sources of the base exist only with a desk; the host adds its own with AddSingleton<ISearchSource, ...>
         if (options.Desk is not null)
         {
@@ -96,6 +96,7 @@ public static class BaseApp
         {
             services.TryAddSingleton(_ => Base.Web.Desk.DeskIconHttp.Create());       // a test puts in its own (a fake handler) before AddBase
             services.AddSingleton(sp => new Base.Web.Desk.DeskIcons(appIcons, sp.GetRequiredService<Base.Web.Desk.DeskIconHttp>(), sp.GetRequiredService<TimeProvider>()));
+            services.AddSingleton<Base.Ui.IAppSymbols>(sp => sp.GetRequiredService<Base.Web.Desk.DeskIcons>());       // the desk fills the symbols of foreign apps itself (decision 468)
         }
         services.AddSingleton(sp => new Base.Web.Desk.SearchSources(sp.GetServices<Base.Web.Desk.ISearchSource>()));
         services.AddSingleton(new SettingRules([.. SettingRules.OfTheBase, .. (options.Files is null ? [] : SettingRules.OfFiles), .. (options.Desk is null ? [] : Base.Web.Desk.DeskRules.All), .. (options.Registration is null ? [] : SettingRules.OfRegistration), .. options.Settings]));
@@ -245,6 +246,7 @@ public static class BaseApp
         app.Services.GetRequiredService<Zones>().Apply(instance.GetValueOrDefault(Zones.Key));       // the installation's time zone, the one people on "as this device" see until their device has told
         app.Services.GetRequiredService<PasskeySite>().Apply(instance.GetValueOrDefault(PasskeySite.SettingKey));      // the address passkeys are bound to; none, no passkeys (AUTH-17)
         app.Services.GetRequiredService<RegistrationPolicy>().Apply(instance.GetValueOrDefault(RegistrationPolicy.SettingKey));      // how people come in; mode 1 until an administrator chose (decision 401)
+        await app.Services.GetRequiredService<Base.Accounts.PushStore>().SealOldAsync();      // the push secrets stored before decision 449 are sealed once
         await app.Services.GetRequiredService<HubSettingsStore>().RefreshAsync();      // the origin the security headers name while the hub is connected
         if (proxies.Unset)
             log.LogInformation("Trusted proxies are not set: X-Forwarded-* is believed from every private network. Behind a reverse proxy, restrict it in the app (Installation).");
