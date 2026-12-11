@@ -22,7 +22,8 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
     /// <summary>The cursor of "Older chats": microseconds since 1970 (what PostgreSQL keeps), a dash and the id of the last chat shown. Anything else is no cursor.</summary>
     private static ChatCursor? Cursor(string? text)
     {
-        if (text is null || text.IndexOf('-') is not (> 0 and var dash)) return null;
+        var dash = text?.IndexOf('-') ?? -1;
+        if (text is null || dash <= 0) return null;
         if (!long.TryParse(text.AsSpan(0, dash), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var micro) || micro > 253402300799000000 || !Guid.TryParse(text.AsSpan(dash + 1), out var id)) return null;
         return new ChatCursor(DateTimeOffset.UnixEpoch.AddTicks(micro * 10), id);
     }
