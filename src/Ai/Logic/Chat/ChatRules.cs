@@ -27,6 +27,7 @@ public static class ChatRules
     /// <summary>The title of a chat from its first message: blanks collapsed, the first 60 characters (never half a surrogate pair). Empty for an empty text.</summary>
     public static string TitleFrom(string? text)
     {
+        text = Clean(text);
         if (string.IsNullOrWhiteSpace(text)) return "";
         var one = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (one.Length <= TitleChars) return one;
@@ -35,10 +36,44 @@ public static class ChatRules
         return cut;
     }
 
+    /// <summary>
+    /// Text as it is stored: a character PostgreSQL cannot keep (NUL), the other control characters of C0 and DEL (all but tab and line feed; a carriage return goes too) and a half of a surrogate pair are dropped. A tool or a model may send anything; a
+    /// failed insert after a tool ran must never be the result.
+    /// </summary>
+    public static string Clean(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var clean = true;
+        for (var i = 0; i < text.Length && clean; i++)
+            if (text[i] < ' ' && text[i] is not ('\t' or '\n') || text[i] == '\u007f' || char.IsSurrogate(text[i]) && !(char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) && !(char.IsLowSurrogate(text[i]) && i > 0 && char.IsHighSurrogate(text[i - 1])))
+                clean = false;
+        if (clean) return text;
+        var b = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c < ' ' && c is not ('\t' or '\n') || c == '\u007f') continue;
+            if (char.IsHighSurrogate(c)) { if (i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { b.Append(c).Append(text[i + 1]); i++; } continue; }
+            if (char.IsLowSurrogate(c)) continue;
+            b.Append(c);
+        }
+        return b.ToString();
+    }
+
+    /// <summary>At most <paramref name="max"/> characters (never half of a surrogate pair), for a column with a length check.</summary>
+    public static string Fit(string? text, int max)
+    {
+        var s = Clean(text);
+        if (s.Length <= max) return s;
+        var cut = s[..max];
+        return char.IsHighSurrogate(cut[^1]) ? cut[..^1] : cut;
+    }
+
     /// <summary>A tool result as it is stored and passed on: at most <see cref="MaxToolResultBytes"/> bytes of UTF-8, cut at a character, with a mark where it was cut.</summary>
     public static string CapToolResult(string? text)
     {
-        if (string.IsNullOrEmpty(text)) return "";
+        text = Clean(text);
+        if (text.Length == 0) return "";
         if (Encoding.UTF8.GetByteCount(text) <= MaxToolResultBytes) return text;
         const string mark = "\n[cut: the result was longer than 8 KB]";
         var room = MaxToolResultBytes - Encoding.UTF8.GetByteCount(mark);

@@ -58,7 +58,7 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
     /// </summary>
     public async Task<Result<ChatTurn>> PrepareAsync(ChatTurnInput input, CancellationToken ct)
     {
-        var text = input.Text?.Trim() ?? "";
+        var text = ChatRules.Clean(input.Text).Trim();
         if (text.Length == 0 || text.Length > ChatRules.MaxMessageChars) return Error.Invalid("invalid", "The message is empty or too long.");
         if (await store.FindAsync(input.UserId, input.ConversationId, ct) is not { } conversation) return Error.NotFound();
         var s = await settings.ReadAsync(ct);
@@ -216,7 +216,7 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
             if (round >= ChatRules.MaxToolRounds) { w.TryWrite(new ChatFailed("too_many_rounds", "The model asked for more tool rounds than allowed.")); return; }
 
             // ---- the tools the model called ----
-            messages.Add(new AiMessage("assistant", text.ToString(), ToolCalls: [.. calls]));
+            messages.Add(new AiMessage("assistant", ChatRules.Clean(text.ToString()), ToolCalls: [.. calls]));
             foreach (var call in calls)
             {
                 var original = tools.Names.Original(call.Name);

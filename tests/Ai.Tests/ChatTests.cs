@@ -185,6 +185,33 @@ public sealed class ChatTests
     }
 
     [Fact]
+    public void Text_to_store_loses_control_characters_and_halves_of_pairs_but_keeps_tab_line_feed_and_real_text()
+    {
+        Assert.Equal("a\tb\nc", ChatRules.Clean("a\tb\nc"));
+        Assert.Equal("abc", ChatRules.Clean("a\0b\u0001c\u007f"));
+        Assert.Equal("ab", ChatRules.Clean("a\r\u001bb"));
+        Assert.Equal("a😀ä", ChatRules.Clean("a😀ä"));
+        Assert.Equal("ab", ChatRules.Clean("a\ud83db"));          // half of a pair
+        Assert.Equal("ab", ChatRules.Clean("a\ude00b"));
+        Assert.Equal("", ChatRules.Clean(null));
+        Assert.Equal("x\n[cut", ChatRules.CapToolResult("x\0\n[cut").Split(']')[0]);          // a tool result loses its NUL
+        Assert.Equal(5, ChatRules.Fit("abcdefghij", 5).Length);
+        Assert.False(char.IsHighSurrogate(ChatRules.Fit("abcd😀", 5)[^1]));
+    }
+
+    [Fact]
+    public async Task A_tool_step_with_a_long_name_or_id_or_a_NUL_in_its_result_is_still_stored()
+    {
+        await using var env = await Start();
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        var chat = await NewChat(env);
+        var added = await env.Svc<ChatStore>().AddAsync(admin, chat, "tool", "result\0 with a NUL", TestContext.Current.CancellationToken, new string('n', 300), new string('s', 100), new string('i', 300), "{}");
+        Assert.NotNull(added);
+        var row = (await env.Kit.Data.QueryAsync("select length(tool_name), length(tool_state), length(tool_call_id), text from chat_messages where id = $1", r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetString(3)), TestContext.Current.CancellationToken, added!.Value)).Single();
+        Assert.Equal((100, 30, 100, "result with a NUL"), row);
+    }
+
+    [Fact]
     public void The_title_is_the_first_sixty_characters_of_the_first_message()
     {
         Assert.Equal("", ChatRules.TitleFrom("   "));

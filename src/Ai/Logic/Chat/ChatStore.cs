@@ -38,6 +38,12 @@ public sealed class ChatStore(DataSources data, TimeProvider time)
     public async Task<Guid?> AddAsync(Guid userId, Guid conversation, string role, string text, CancellationToken ct, string? toolName = null, string? toolState = null, string? toolCallId = null, string? toolInput = null, int? inputTokens = null, int? outputTokens = null)
     {
         var id = Ids.New();
+        // what a tool or a model sent is made to fit the columns before the insert: a step that ran is never lost to a failed write
+        text = ChatRules.Clean(text);
+        toolName = toolName is null ? null : ChatRules.Fit(toolName, 100);
+        toolState = toolState is null ? null : ChatRules.Fit(toolState, 30);
+        toolCallId = toolCallId is null ? null : ChatRules.Fit(toolCallId, 100);
+        toolInput = toolInput is null ? null : ChatRules.Clean(toolInput);
         var rows = await data.Write.ExecAsync(
             "insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, input_tokens, output_tokens, at) " +
             "select $3, c.id, $4::text, $5::text, $6::text, $7::text, $8::text, $9::text, $10::int, $11::int, $12 from chat_conversations c where c.id = $2 and c.user_id = $1",
