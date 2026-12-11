@@ -12,6 +12,7 @@ AI is the one place where the AI of your family of apps is set up: the provider 
 
 - **One door for your AI agents.** Claude Code and other agents get a key of their own and reach the tools of JulOS (hosts, terminals) through this door; JulOS keeps every rule it has.
 - **Fallback and reserve.** An app can fall back to another model when a provider is at its limit; a share of your ChatGPT plan stays yours.
+- **A chat of your own.** Talk to the AI in the app, pick the model, and let it use the tools of your agents; every change still asks you first.
 - **PDFs and pictures** for the apps you allow, where the provider takes them.
 
 AI is being built; the first release is not out yet.
