@@ -12,6 +12,9 @@ namespace Ai.Mcp;
 [Page("/mcp", "ai.read", MaxBody = 4096)]
 public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) : Page
 {
+    /// <summary>The purpose of the steps that loosen the door of the agents (switch on, unblock, a new key, an owner, a new agent); their buttons name it (AUTH-15, decision 466).</summary>
+    internal const string McpStepUp = "ai.mcp";
+
     private McpOverview _view = null!;
     private IReadOnlyList<McpClientRow> _rows = [];
     private bool _canWrite;
@@ -90,7 +93,7 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
         if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.new", ButtonKind.Primary) { IconName = Ic.Plus });
         page.Add(new Card(null, new El(Tag.Div,
             new El(Tag.Div, new El(Tag.Strong, new T(_view.Enabled ? "mcp.on" : "mcp.off")), new Muted("mcp.switch_hint")).Class("ag-door-text"),
-            _canWrite ? new Form("/mcp", new HiddenField("do", _view.Enabled ? "off" : "on"), new Button(_view.Enabled ? "mcp.turn_off" : "mcp.turn_on", _view.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }) : new Text("")).Class("ag-door")));
+            _canWrite ? new Form("/mcp", new HiddenField("do", _view.Enabled ? "off" : "on"), new Button(_view.Enabled ? "mcp.turn_off" : "mcp.turn_on", _view.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }) { Confirms = _view.Enabled ? null : McpStepUp } : new Text("")).Class("ag-door")));
         page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
         page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients", Actions = _canWrite ? RowActions : null });
         page.Add(new Pager(_view.Next is { } next ? "/mcp?" + (_show.Length > 0 ? "show=" + _show + "&" : "") + "after=" + Uri.EscapeDataString(next) : null));
@@ -106,9 +109,9 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
     private static void RowActions(ref Html h, McpClientRow r)
     {
         var id = r.Client.Id;
-        RowAction.Post(ref h, "/mcp/", id, "", "apps.new_key", Ic.Key, RowKind.Quiet, "do", "key", "/mcp");
+        RowAction.Post(ref h, "/mcp/", id, "", "apps.new_key", Ic.Key, RowKind.Quiet, "do", "key", "/mcp", McpStepUp);
         if (r.Client.Active) RowAction.Post(ref h, "/mcp/", id, "", "apps.block", "pause", RowKind.Quiet, "do", "block", "/mcp");
-        else RowAction.Post(ref h, "/mcp/", id, "", "apps.unblock", "play", RowKind.Quiet, "do", "unblock", "/mcp");
+        else RowAction.Post(ref h, "/mcp/", id, "", "apps.unblock", "play", RowKind.Quiet, "do", "unblock", "/mcp", McpStepUp);
         RowAction.Link(ref h, "/mcp/", id, "/delete", "common.delete", Ic.Trash, RowKind.Danger);
     }
 }

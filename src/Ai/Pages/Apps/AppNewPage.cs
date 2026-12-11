@@ -35,6 +35,6 @@ public sealed class AppNewPage(CreateApp create) : Page
         }
         page.Add(new Card("apps.new",
             new ProblemNotice(Form.Problem),
-            new Form("/apps/new", [.. AppForm.Fields(Form, null), new El(Tag.Div, new Button("apps.create") { IconName = Ic.Plus }).Class("form-actions")])));
+            new Form("/apps/new", [.. AppForm.Fields(Form, null), new El(Tag.Div, new Button("apps.create") { IconName = Ic.Plus }).Class("form-actions")]) { Confirms = AppPage.AppStepUp }));
     }
 }
