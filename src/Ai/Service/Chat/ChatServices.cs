@@ -9,8 +9,10 @@ namespace Ai;
 
 // The services of the chat (docs/CHAT.md). Permission ai.chat, and EVERY statement names the owner (DATA-03): the chat of another person is the same answer as a chat that is not there (404).
 
-public sealed record ChatListRequest(DateTimeOffset? Before = null);
-public sealed record ChatListView(IReadOnlyList<ChatConversation> Chats, DateTimeOffset? Next);
+/// <summary>The place in the list after which a page goes on: the time of the last answer and the id of the last chat shown (two chats can share a time).</summary>
+public sealed record ChatCursor(DateTimeOffset At, Guid Id);
+public sealed record ChatListRequest(ChatCursor? After = null);
+public sealed record ChatListView(IReadOnlyList<ChatConversation> Chats, ChatCursor? Next);
 public sealed record ChatView(ChatConversation Chat, IReadOnlyList<ChatMessage> Messages, bool Truncated);
 public sealed record ChatAfter(Guid Id, Guid After);
 public sealed record ChatRename(Guid Id, string Title);
@@ -23,9 +25,10 @@ public sealed class ReadChats : Service<ChatListRequest, ChatListView>
 
     protected override async ValueTask<Result<ChatListView>> Run(Call<ChatListRequest> c)
     {
-        var rows = await c.Sql.QueryAsync($"select {ChatStore.ConversationColumns} from chat_conversations where user_id = $1 and ($2::timestamptz is null or updated_at < $2::timestamptz) order by updated_at desc limit {ChatRules.ListSize + 1}",
-            r => ChatStore.ReadConversation(r), c.Ct, c.UserId, c.In.Before);
-        return new ChatListView([.. rows.Take(ChatRules.ListSize)], rows.Count > ChatRules.ListSize ? rows[ChatRules.ListSize - 1].UpdatedAt : null);
+        var rows = await c.Sql.QueryAsync($"select {ChatStore.ConversationColumns} from chat_conversations where user_id = $1 and ($2::timestamptz is null or (updated_at, id) < ($2::timestamptz, $3::uuid)) order by updated_at desc, id desc limit {ChatRules.ListSize + 1}",
+            r => ChatStore.ReadConversation(r), c.Ct, c.UserId, c.In.After?.At, c.In.After?.Id);
+        var shown = rows.Take(ChatRules.ListSize).ToList();
+        return new ChatListView(shown, rows.Count > ChatRules.ListSize ? new ChatCursor(shown[^1].UpdatedAt, shown[^1].Id) : null);
     }
 }
 
@@ -67,7 +70,9 @@ public sealed class ReadChatAfter : Service<ChatAfter, IReadOnlyList<ChatMessage
     }
 }
 
-/// <summary>A new, empty chat. The person's other empty chats are removed first, so "New chat" pressed twice leaves one.</summary>
+/// <summary>
+/// A new chat. The newest empty chat of the person is reused (it may be open in another tab or on the phone, so "New chat" pressed twice gives the same one); empty chats older than ten minutes that are not it are removed, so the list does not collect them.
+/// </summary>
 [NoTool("it makes a private chat of a person")]
 public sealed class CreateChat : Service<None, Guid>
 {
@@ -75,10 +80,12 @@ public sealed class CreateChat : Service<None, Guid>
 
     protected override async ValueTask<Result<Guid>> Run(Call<None> c)
     {
-        await c.Tx.ExecAsync("delete from chat_conversations c where c.user_id = $1 and not exists (select 1 from chat_messages m where m.conversation_id = c.id)", c.Ct, c.UserId);
-        var id = Ids.New();
-        await c.Tx.ExecAsync("insert into chat_conversations (id, user_id) values ($1, $2)", c.Ct, id, c.UserId);
-        return id;
+        var empty = await c.Tx.QueryAsync("select c.id from chat_conversations c where c.user_id = $1 and not exists (select 1 from chat_messages m where m.conversation_id = c.id) order by c.created_at desc limit 1", r => r.GetGuid(0), c.Ct, c.UserId);
+        var keep = empty.Count == 1 ? empty[0] : Ids.New();
+        await c.Tx.ExecAsync("delete from chat_conversations c where c.user_id = $1 and c.id <> $2 and c.created_at < now() - interval '10 minutes' and not exists (select 1 from chat_messages m where m.conversation_id = c.id)", c.Ct, c.UserId, keep);
+        if (empty.Count == 1) { await c.Tx.ExecAsync("update chat_conversations set updated_at = now() where id = $1 and user_id = $2", c.Ct, keep, c.UserId); return keep; }
+        await c.Tx.ExecAsync("insert into chat_conversations (id, user_id) values ($1, $2)", c.Ct, keep, c.UserId);
+        return keep;
     }
 }
 

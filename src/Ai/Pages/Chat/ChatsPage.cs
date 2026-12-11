@@ -14,11 +14,20 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
 
     public override async ValueTask Load(PageContext c)
     {
-        DateTimeOffset? before = long.TryParse(c.Query("before"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var t) ? DateTimeOffset.FromUnixTimeMilliseconds(Math.Min(t, 253402300799000)) : null;
-        var result = await c.Run(read, new ChatListRequest(before));
+        var result = await c.Run(read, new ChatListRequest(Cursor(c.Query("before"))));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
     }
+
+    /// <summary>The cursor of "Older chats": microseconds since 1970 (what PostgreSQL keeps), a dash and the id of the last chat shown. Anything else is no cursor.</summary>
+    private static ChatCursor? Cursor(string? text)
+    {
+        if (text is null || text.IndexOf('-') is not (> 0 and var dash)) return null;
+        if (!long.TryParse(text.AsSpan(0, dash), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var micro) || micro > 253402300799000000 || !Guid.TryParse(text.AsSpan(dash + 1), out var id)) return null;
+        return new ChatCursor(DateTimeOffset.UnixEpoch.AddTicks(micro * 10), id);
+    }
+
+    private static string Text(ChatCursor c) => ((c.At - DateTimeOffset.UnixEpoch).Ticks / 10).ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + c.Id;
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
@@ -33,7 +42,7 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
         if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text"))); return; }
         var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new Moment(x.UpdatedAt)) { Href = "/chat/" + x.Id });
         page.Add(new Card(null, new RowList(rows)) { Flush = true });
-        if (_view.Next is { } next) page.Add(new LinkButton("/chat?before=" + next.ToUnixTimeMilliseconds(), "chat.older", ButtonKind.Outline));
+        if (_view.Next is { } next) page.Add(new LinkButton("/chat?before=" + Text(next), "chat.older", ButtonKind.Outline));
     }
 }
 

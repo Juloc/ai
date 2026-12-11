@@ -96,6 +96,43 @@ public sealed class ChatTests
     }
 
     [Fact]
+    public async Task New_chat_reuses_the_newest_empty_chat_and_only_old_empty_ones_are_removed()
+    {
+        await using var env = await Start();
+        var first = await NewChat(env);
+        Assert.Equal(first, await NewChat(env));          // pressed twice: the same chat (it may be open elsewhere)
+        Assert.Equal(1L, await env.Scalar("select count(*) from chat_conversations"));
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        // a chat with a message is never reused or removed
+        await env.Svc<ChatStore>().AddAsync(admin, first, "user", "hello", TestContext.Current.CancellationToken);
+        var second = await NewChat(env);
+        Assert.NotEqual(first, second);
+        // an empty chat older than ten minutes goes when another empty one is the newest
+        await env.Exec("insert into chat_conversations (id, user_id, created_at) values ($1, $2, now() - interval '1 hour')", Guid.NewGuid(), admin);
+        Assert.Equal(second, await NewChat(env));
+        Assert.Equal(2L, await env.Scalar("select count(*) from chat_conversations"));
+    }
+
+    [Fact]
+    public async Task The_list_of_chats_goes_on_by_time_and_id_without_skipping_chats_that_share_a_time()
+    {
+        await using var env = await Start();
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        // 50 chats, all with the very same time to the microsecond, and some with a fraction of a millisecond
+        await env.Exec("insert into chat_conversations (id, user_id, title, updated_at) select gen_random_uuid(), $1, 'c' || g, timestamptz '2026-12-01 10:00:00.123456+00' - (g / 10) * interval '1 microsecond' from generate_series(1, 50) g", admin);
+        var seen = new List<Guid>();
+        ChatCursor? after = null;
+        do
+        {
+            var page = (await env.Run(env.Svc<ReadChats>(), new ChatListRequest(after))).Value;
+            seen.AddRange(page.Chats.Select(x => x.Id));
+            after = page.Next;
+        } while (after is not null);
+        Assert.Equal(50, seen.Count);
+        Assert.Equal(50, seen.Distinct().Count());
+    }
+
+    [Fact]
     public async Task The_chat_agent_of_a_person_never_gets_a_key()
     {
         await using var env = await Start();
