@@ -1,0 +1,13 @@
+{
+  "label": "KI",
+  "image": "ghcr.io/juloc/ai",
+  "compose": "services:\n  ai:\n    image: {{image}}\n    pull_policy: missing\n    restart: unless-stopped\n    environment:\n      BASE_DB: Host=db;Database=postgres;Username=postgres\n    volumes:\n      - data:/data\n      - codex_sock:/run/codex\n    group_add:\n      - \"10002\"\n    networks:\n      - default\n      - proxy\n    depends_on:\n      - db\n  db:\n    image: postgres:18.7\n    restart: unless-stopped\n    environment:\n      POSTGRES_HOST_AUTH_METHOD: trust\n    volumes:\n      - db:/var/lib/postgresql\n    networks:\n      - default\n  codex:\n    image: ghcr.io/juloc/ai-codex:latest\n    pull_policy: missing\n    restart: unless-stopped\n    read_only: true\n    tmpfs:\n      - /tmp\n    cap_drop:\n      - ALL\n    security_opt:\n      - no-new-privileges:true\n    volumes:\n      - codex_home:/home/codex\n      - codex_sock:/run/codex\n    mem_limit: 2g\n    pids_limit: 512\n    networks:\n      - default\nvolumes:\n  data:\n  db:\n  codex_home:\n  codex_sock:\nnetworks:\n  proxy:\n    external: true\n",
+  "service": "ai",
+  "port": 8080,
+  "database": false,
+  "reach": "home",
+  "protected": false,
+  "exceptions": [],
+  "data_volume": "data",
+  "data_user": 1654
+}
