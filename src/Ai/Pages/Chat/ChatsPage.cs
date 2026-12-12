@@ -117,10 +117,10 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
         if (chat.Title.Length > 0) page.TitleOf(chat.Title); else page.Title("chat.untitled");
         page.Back("/chat");
         // rename and delete: on a phone in the "⋯" of the bottom pill (the head has no room), on a wide screen as two small icon buttons at the end of the head (ChatPage.css shows one set and hides the other)
-        page.Action(new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true });
+        page.Action(new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Dialog = true });
         page.Action(new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" });
         page.Add(new ActionBar(null, null,
-            new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit },
+            new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, Dialog = true },
             new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }) { Layout = "" }));
         page.Add(new ChatFrame(_view, _models));
     }
@@ -160,7 +160,7 @@ public sealed class ChatUndoPage(RestoreChat restore) : Page
     }
 }
 
-/// <summary>The new title of a chat. A chat is named by its first words until the person names it.</summary>
+/// <summary>The new title of a chat, as a dialog over the chat (decision 483). A chat is named by its first words until the person names it.</summary>
 [Page("/chat/{id:guid}/rename", "ai.chat", MaxBody = 4096)]
 public sealed class ChatRenamePage(ReadChat read, RenameChat rename) : Page
 {
@@ -182,10 +182,15 @@ public sealed class ChatRenamePage(ReadChat read, RenameChat rename) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("chat.rename_title").Back($"/chat/{_chat.Id}");
-        page.Add(new Card(null, new Form($"/chat/{_chat.Id}/rename",
-            new FormControl("title", "chat.field.title", Form, ControlKind.Text, ChatRules.MaxTitle, _chat.Title).Required().Autofocus(),
-            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
+        const string id = "rename-form";
+        var back = $"/chat/{_chat.Id}";
+        // a small dialog over the chat with one field (decision 483); without script the same card is a page, and Cancel leads back to the chat
+        page.Title("chat.rename_title").AddDialog(new DialogCard("chat.rename_title", back,
+            [
+                new ProblemNotice(Form.Problem),
+                new Form($"{back}/rename", new FormControl("title", "chat.field.title", Form, ControlKind.Text, ChatRules.MaxTitle, _chat.Title).Required().Autofocus()) { Id = id },
+            ],
+            [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save") { FormId = id, IconName = Ic.Check }], 's'));
     }
 }
 
