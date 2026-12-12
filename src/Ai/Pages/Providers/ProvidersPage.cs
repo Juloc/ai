@@ -11,7 +11,7 @@ namespace Ai.Providers;
 /// (<see cref="ProviderPage"/>: key, test, on or off) over this page (user test 12 Dec, finding 34).
 /// </summary>
 // Budget: the page reads one service for the rows and the models of the providers that are on (an Execute service that the list cache answers; its own work is not counted, PERF-02).
-[Budget(Calls = 3, Trips = 3)]
+[Budget(Calls = 3, Trips = 4)]      // the rows and the model count of each row (user test 12 Dec, finding 34: one row per provider with its state)
 [Page("/providers", "ai.read")]
 public sealed class ProvidersPage(ReadAiOverview read, ReadModels readModels) : Page
 {
