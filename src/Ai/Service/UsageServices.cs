@@ -6,7 +6,7 @@ namespace Ai;
 
 public sealed record UsageRow(DateOnly Day, string App, string Provider, string Model, int Requests, int Ok, int Failed, int Aborted, long TokensIn, long TokensOut);
 /// <summary>The label is cut to its first 8 characters HERE: the rest of the person label never leaves the database.</summary>
-public sealed record PersonUsage(string Label, int Requests, long TokensToday, long TokensMonth, long TokensTotal);
+public sealed record PersonUsage(string Label, int Requests, long TokensToday, long TokensMonth, long TokensTotal, bool IsName = false);
 public sealed record UsageView(IReadOnlyList<UsageRow> Rows, IReadOnlyList<PersonUsage> Persons, long? PersonDayTokens, long? PersonMonthTokens);
 public sealed record PersonLimits(long? DayTokens, long? MonthTokens);
 
@@ -26,12 +26,17 @@ public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
             where u.day > $1 order by u.day desc, a.name, u.provider, u.model limit 100
             """, r => new UsageRow(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7), r.GetInt64(8), r.GetInt64(9)), today.AddDays(-days));
         var persons = batch.Add("""
-            select left(person, 8), sum(requests), coalesce(sum(tokens_in + tokens_out) filter (where day = $2), 0), coalesce(sum(tokens_in + tokens_out) filter (where day >= $3), 0), sum(tokens_in + tokens_out)
+            select person, sum(requests), coalesce(sum(tokens_in + tokens_out) filter (where day = $2), 0), coalesce(sum(tokens_in + tokens_out) filter (where day >= $3), 0), sum(tokens_in + tokens_out)
             from ai_usage_person where day > $1 group by person order by 4 desc, 5 desc limit 50
             """, r => new PersonUsage(r.GetString(0), (int)r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)), today.AddDays(-days), today, new DateOnly(today.Year, today.Month, 1));
+        // the chat books a person under a label made from the person's id: the names of the people of this app tell which label is whose
+        var users = batch.Add("select id, name from users", r => (Id: r.GetGuid(0), Name: r.GetString(1)));
         var limits = batch.Add("select person_day_tokens, person_month_tokens from ai_settings where id", r => (r.IsDBNull(0) ? (long?)null : r.GetInt64(0), r.IsDBNull(1) ? (long?)null : r.GetInt64(1)));
         await batch.RunAsync(c.Ct);
-        return new UsageView(rows.Items, persons.Items, limits.Items[0].Item1, limits.Items[0].Item2);
+        var names = users.Items.ToDictionary(u => ChatRules.PersonLabel(u.Id), u => u.Name);
+        // the full label is never shown: the name of a person of this app, else its first 8 characters (the person is gone, or the label is an app's own)
+        var shown = persons.Items.Select(p => names.TryGetValue(p.Label, out var name) ? p with { Label = name, IsName = true } : p with { Label = p.Label[..Math.Min(8, p.Label.Length)] });
+        return new UsageView(rows.Items, [.. shown], limits.Items[0].Item1, limits.Items[0].Item2);
     }
 }
 

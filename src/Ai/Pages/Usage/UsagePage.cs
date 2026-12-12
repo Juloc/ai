@@ -20,10 +20,10 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
 
     private static readonly Column<PersonUsage>[] PersonColumns =
     [
-        new("usage.col.person", static (ref Html h, PersonUsage r) => h.Text(r.Label + "…")),
-        new("usage.col.requests", static (ref Html h, PersonUsage r) => h.Num(r.Requests, 0)),
-        new("usage.col.today", static (ref Html h, PersonUsage r) => h.Num(r.TokensToday, 0)),
-        new("usage.col.month", static (ref Html h, PersonUsage r) => h.Num(r.TokensMonth, 0)),
+        new("usage.col.person", static (ref Html h, PersonUsage r) => h.Text(r.IsName ? r.Label : r.Label + "…")),
+        new("usage.col.requests", static (ref Html h, PersonUsage r) => { h.T("usage.calls"); h.Text(" "); h.Num(r.Requests, 0); }),
+        new("usage.col.today", static (ref Html h, PersonUsage r) => { h.T("apps.today"); h.Text(" "); h.Num(r.TokensToday, 0); }),
+        new("usage.col.month", static (ref Html h, PersonUsage r) => { h.T("apps.month_short"); h.Text(" "); h.Num(r.TokensMonth, 0); }),
     ];
 
     public override async ValueTask Load(PageContext c)
