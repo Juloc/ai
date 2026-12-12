@@ -1,6 +1,13 @@
 /* The chat page (stopgap until base has a chat part, C-14). Only tokens of the base: the colours follow the look, light and dark. */
 .chat { display: flex; flex-direction: column; gap: var(--s3); width: 100%; max-width: 820px; margin-inline: auto; }
-.chat-tools { display: flex; justify-content: flex-end; gap: var(--s2); }
+/* Rename and delete are written twice: in the head (two icon buttons) and in the bar at the bottom (the "⋯" of the phone's pill). One set shows, by width. */
+@media (max-width: 899px) { .shell-main .page-head:has(> .page-actions) { display: none; } }     /* the phone's head carries the title; without its actions this one would be an empty row */
+@media (min-width: 900px) {
+  .pill-act { display: none; }
+  .shell-main .page-head { max-width: 820px; margin-inline: auto; }     /* the head, the thread and the composer share one centred column */
+  .page-head:has(> .page-actions > .btn.icon-only) { flex-wrap: nowrap; }
+  .page-head:has(> .page-actions > .btn.icon-only) > .page-actions { flex-wrap: nowrap; }
+}
 .thread, .live { display: flex; flex-direction: column; gap: var(--s3); }
 .live[hidden] { display: none; }
 .thread-empty { margin: var(--s6) 0; text-align: center; color: var(--text-3); font: 400 var(--text-m)/1.5 var(--font); }

@@ -113,6 +113,12 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
         var chat = _view.Chat;
         if (chat.Title.Length > 0) page.TitleOf(chat.Title); else page.Title("chat.untitled");
         page.Back("/chat");
+        // rename and delete: on a phone in the "⋯" of the bottom pill (the head has no room), on a wide screen as two small icon buttons at the end of the head (ChatPage.css shows one set and hides the other)
+        page.Action(new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true });
+        page.Action(new LinkButton($"/chat/{chat.Id}/delete", "chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true });
+        page.Add(new ActionBar(null, null,
+            new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit },
+            new LinkButton($"/chat/{chat.Id}/delete", "chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }));
         page.Add(new ChatFrame(_view, _models));
     }
 }
