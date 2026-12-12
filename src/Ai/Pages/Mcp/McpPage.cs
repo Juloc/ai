@@ -5,19 +5,20 @@ using Base.Ui;
 namespace Ai.Mcp;
 
 /// <summary>
-/// The door for the owner's AI agents (docs/MCP.md): the switch, the agents in a dense table (owner, the apps of their last tool list, waiting requests, last use, state, one button per step), the source JulOS (connected with the base's "Connect to another app")
-/// and the newest calls of the history (agent, tool with its app, result; never an argument or an answer). Plain forms to the agent's page; the button pressed is <c>do</c>. Turning the door on is a step with a step-up (AUTH-15).
-/// The filter chips are links (<c>?show=</c>), so the list works without script.
+/// The door for the owner's AI agents (docs/MCP.md): a notice while the door is off (its switch is in the settings, card "KI-Agenten"), the agents in a dense table (owner, the apps of their last tool list, waiting requests, last use, state, one button per step), a notice while JulOS is not connected (connected with the base's "Connect to another app")
+/// and the newest calls of the history, folded (agent, tool with its app, result; never an argument or an answer). The filter chips (links, <c>?show=</c>, so the list works without script) show from 6 agents on.
 /// </summary>
-[Page("/mcp", "ai.read", MaxBody = 4096)]
-public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) : Page
+[Page("/mcp", "ai.read")]
+public sealed class McpPage(ReadMcp read) : Page
 {
-    /// <summary>The purpose of the steps that loosen the door of the agents (switch on, unblock, a new key, an owner, a new agent); their buttons name it (AUTH-15, decision 466).</summary>
+    /// <summary>The purpose of the steps that loosen the door of the agents (switch on, unblock, a new key, an owner, a new agent); their buttons name it (AUTH-15, decision 466). The switch itself is on the settings page.</summary>
     internal const string McpStepUp = "ai.mcp";
 
     private McpOverview _view = null!;
     private IReadOnlyList<McpClientRow> _rows = [];
     private bool _canWrite;
+    /// <summary>The filter chips show from this many agents on; fewer need no filter (user test 12 Dec, finding 35).</summary>
+    private const int FilterFrom = 6;
     private string _show = "";
 
     private static readonly string[] Filters = ["", "active", "blocked", "expired", "noowner"];
@@ -75,34 +76,18 @@ public sealed class McpPage(ReadMcp read, EnableMcp enable, DisableMcp disable) 
         _rows = _view.Clients;
     }
 
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        if (!c.Allows("ai.write")) return PageResult.Fail(Error.Forbidden());
-        _canWrite = true;
-        switch (form.Get("do"))
-        {
-            case "on": { var done = await c.Run(enable, default); return done.Ok ? PageResult.Redirect("/mcp", "mcp.saved") : PageResult.From(done.Error!); }
-            case "off": { var done = await c.Run(disable, default); return done.Ok ? PageResult.Redirect("/mcp", "mcp.saved") : PageResult.From(done.Error!); }
-            default: return PageResult.Fail(Error.Invalid("invalid", "This page takes no such step."));
-        }
-    }
-
     public override void Define(PageBody page)
     {
         page.Title("mcp.title").Sub("mcp.sub");
         if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.new", ButtonKind.Primary) { IconName = Ic.Plus });
-        page.Add(new Card(null, new El(Tag.Div,
-            new El(Tag.Div, new El(Tag.Strong, new T(_view.Enabled ? "mcp.on" : "mcp.off")), new Muted("mcp.switch_hint")).Class("ag-door-text"),
-            _canWrite ? new Form("/mcp", new HiddenField("do", _view.Enabled ? "off" : "on"), new Button(_view.Enabled ? "mcp.turn_off" : "mcp.turn_on", _view.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }) { Confirms = _view.Enabled ? null : McpStepUp } : new Text("")).Class("ag-door")));
-        page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
+        if (!_view.Enabled) page.Add(new Notice("warn", new T("mcp.door_off"), new Text(" "), new LinkButton("/settings", "mcp.door_link", ButtonKind.Quiet)));
+        if (_show.Length > 0 || _rows.Count >= FilterFrom)
+            page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
         page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients", Actions = _canWrite ? RowActions : null });
         page.Add(new Pager(_view.Next is { } next ? "/mcp?" + (_show.Length > 0 ? "show=" + _show + "&" : "") + "after=" + Uri.EscapeDataString(next) : null));
-        var s = _view.Source;
-        var items = new List<IComponent> { new Muted("mcp.source_intro") };
-        items.Add(s is null ? new Notice("warn", new T("mcp.source_none")) : new Notice("ok", new Say("mcp.source_linked", ("base", s.BaseUrl))));
-        if (_canWrite) items.Add(new El(Tag.P, new LinkButton("/settings/connect", "mcp.connect_link", s is null ? ButtonKind.Primary : ButtonKind.Outline) { IconName = Ic.Key }).Class("form-actions"));
-        page.Add(new Card("mcp.source", [.. items]));
-        page.Add(new Card("mcp.calls", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
+        // JulOS: only while it is not connected, and then only the notice that says how (finding 35)
+        if (_view.Source is null) page.Add(new Card("mcp.source", new Notice("warn", new T("mcp.source_none"))));
+        page.Add(new FoldCard("mcp.history", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
     }
 
     /// <summary>The buttons of a row: a new key, block or unblock, delete. Each posts to the agent's page (which asks for the proof where a step needs it) or opens the question.</summary>

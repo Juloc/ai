@@ -1,3 +1,4 @@
+using Ai.Mcp;
 using Ai.Providers;
 using Base.Core;
 using Base.Service;
@@ -12,14 +13,15 @@ namespace Ai.Settings;
 /// Turning the AI on or raising the reserve loosens, so those go to the service that asks for the proof (AUTH-15), as before on the providers page.
 /// </summary>
 // Budget: the card reads the switch (one service) and asks the providers for their models (an Execute service that the list cache answers); the appearance card reads nothing (PERF-02).
-[Budget(Calls = 3, Trips = 4)]      // the AI card (state, models) and the person's appearance (user test 12 Dec: the AI switch moved here)
+[Budget(Calls = 3, Trips = 5)]      // the AI card (state, models), the door of the agents (one read of the agents' page: its switch moved here) and the person's appearance (user test 12 Dec)
 [Page("/settings", Permissions.Session, MaxBody = 4096)]
-public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, SaveAiSettings save, WidenAiSettings widen) : Page
+public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, SaveAiSettings save, WidenAiSettings widen, ReadMcp readMcp, EnableMcp enableMcp, DisableMcp disableMcp) : Page
 {
     private Caller _caller = null!;
     private AiOverview? _view;
     private ModelList _models = new([], [], null);
     private bool _canWrite;
+    private bool? _mcpOn;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -30,12 +32,20 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
         if (result.Ok) _view = result.Value;
         var models = await c.Run(readModels, default);
         if (models.Ok) _models = models.Value;          // the models are for the choice only: without them the choice holds the current model and "none"
+        var door = await c.Run(readMcp, new McpListRequest());
+        if (door.Ok) _mcpOn = door.Value.Enabled;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         if (!c.Allows("ai.write")) return PageResult.Fail(Error.Forbidden());
         _canWrite = true;
+        if (form.Get("do") == "mcp")
+        {
+            // the door of the agents: one button, turning on is the step that asks for the proof (AUTH-15)
+            var door = form.Get("enabled") == "1" ? await c.Run(enableMcp, default) : await c.Run(disableMcp, default);
+            return door.Ok ? PageResult.Redirect("/settings", "mcp.saved") : PageResult.From(door.Error!);
+        }
         var now = await c.Run(read, default);
         if (!now.Ok) return PageResult.From(now.Error!);
         _view = now.Value;
@@ -58,6 +68,7 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
     {
         page.Title("settings.title").Layout("columns");
         if (_view is { } view) page.Add(AiCard(view.Settings));
+        if (_mcpOn is { } door) page.Add(DoorCard(door));
         page.Add(new SettingsAreas());          // a phone has no side menu: the list of areas (providers, people, account, ...)
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
     }
@@ -76,6 +87,17 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
             new FormControl("reserve", "providers.reserve", Form, ControlKind.Number, start: s.CodexReservePercent.ToString()).Hint("providers.reserve_hint").Range("0", "100"),
             new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.switch" });
         return new Card("providers.general", [.. items]);
+    }
+
+    /// <summary>The door of the agents (user test 12 Dec, finding 35: the switch moved here from /mcp): its state and the same one button, with the same step-up for turning on.</summary>
+    private IComponent DoorCard(bool on)
+    {
+        var items = new List<IComponent> { new Muted("mcp.switch_hint"), new Notice(on ? "ok" : "warn", new T(on ? "mcp.on" : "mcp.off")) };
+        if (!_canWrite) return new Card("mcp.title", [.. items]);
+        items.Add(new ProblemNotice(Form.Value("do") == "mcp" ? Form.Problem : null));
+        items.Add(new Form("/settings", new HiddenField("do", "mcp"), new HiddenField("enabled", on ? "0" : "1"),
+            new El(Tag.Div, new Button(on ? "mcp.turn_off" : "mcp.turn_on", on ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = on ? null : McpPage.McpStepUp });
+        return new Card("mcp.title", [.. items]);
     }
 
     /// <summary>"None" and every model the providers offer (the current default too when its provider is off, so saving the card never drops it silently).</summary>
