@@ -163,8 +163,8 @@ function start(root) {
           const named = made.querySelector?.('[data-chat-title]');
           if (named) {
             const title = named.dataset.chatTitle;
-            const head = document.querySelector('.page-head h1, main h1');
-            if (title && head) head.textContent = title;
+            // the page's own head (wide) and the phone's bar title (.shell-title) both carry the name
+            if (title) for (const head of document.querySelectorAll('.page-head h1, main h1, .shell-head .shell-title')) head.textContent = title;
             if (title) document.title = document.title.replace(/^[^·]*/, title + ' ');
             named.remove();
           }

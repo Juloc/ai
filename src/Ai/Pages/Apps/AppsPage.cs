@@ -37,7 +37,7 @@ public sealed class AppsPage(ReadApps read) : Page
     public override void Define(PageBody page)
     {
         page.Title("apps.title").Sub("apps.sub");
-        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "apps.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        if (_canWrite) page.Action(new LinkButton("/apps/new", "apps.new", ButtonKind.Primary) { IconName = Ic.Plus });     // like "Neuer Chat" and "Neuer Client": the head of the page (pattern sheet: "+ New" in the page head)
         page.Add(new Card("apps.title", new Table<AppRow>(_apps, Columns, "apps.empty")));
     }
 }

@@ -56,6 +56,8 @@
 
 /* the composer sticks to the bottom of the screen, above the pill of a phone (the pill steps aside while the field has focus) */
 .composer { position: sticky; z-index: 5; bottom: calc(var(--pill-h) + var(--s3) * 2 + env(safe-area-inset-bottom)); margin-top: var(--s2); }
+/* base 2.0.0-dev.70 puts the page's round "⋯" (rename, delete) ABOVE the phone's pill at its right end: the composer stands above that too, so the "⋯" never covers "Senden" */
+@media (max-width: 899px) { body:has(.pill-act) .composer { bottom: calc(var(--pill-h) + var(--s3) * 2 + var(--touch) + var(--s3) + env(safe-area-inset-bottom)); } }
 body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe-area-inset-bottom)); }
 .composer-box { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2); border-radius: var(--r-xl); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--shadow-float, 0 6px 24px rgb(0 0 0 / 0.14)); }
 .composer-text { width: 100%; min-height: 44px; max-height: 40dvh; resize: none; field-sizing: content; box-sizing: border-box; }
