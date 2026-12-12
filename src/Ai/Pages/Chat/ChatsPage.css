@@ -1,0 +1,2 @@
+/* The form that the round "+" sends (ChatsPage.js) has no place of its own on the page. */
+main form[action="/chat"] { display: none; }

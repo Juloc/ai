@@ -19,7 +19,7 @@ A tool result is stored (and shown to the model) at most **8 KB**; longer result
 
 ## The pages
 
-- `/chat` lists the person's chats, newest first (40 at a time, "Older chats" goes on by time). "New chat" makes an empty chat and removes the person's other empty ones, so pressing it twice leaves one.
+- `/chat` lists the person's chats, newest first (40 at a time, "Older chats" goes on by time). "New chat" makes an empty chat and removes the person's other empty ones, so pressing it twice leaves one. "New chat" is the page's primary link (the round "+" on a phone, a button on a wide screen); it is a link to `/chat/new`, so the base's bar can show it. With script (`ChatsPage.js`) a press sends the list's own hidden form (a POST, SEC-04); without script `/chat/new` is a page with the button.
 - `/chat/{id}` is the thread and the composer. The person's messages stand on the right, the answers on the left. Rename and delete are in the head of the page (`/chat/{id}/rename`, `/chat/{id}/delete`, the question before a delete).
 - An answer is shown through `Markdown` (a small own subset, written through the base's HTML writer, never raw HTML): paragraphs, small headings, **bold**, *italic*, `code`, fenced code, lists, and links with an `https` address (they open in a new tab). Any other link is only its words. Every answer has a copy button.
 - Tool steps are small grey lines between the messages: the name of the tool and its state.

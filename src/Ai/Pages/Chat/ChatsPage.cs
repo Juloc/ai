@@ -39,11 +39,25 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
     public override void Define(PageBody page)
     {
         page.Title("chat.title").Sub("chat.sub");
-        page.Add(new ActionBar(null, null, new Form("/chat", new Button("chat.new") { IconName = Ic.Plus }) { Layout = "" }));
+        // "New chat" is the page's primary link, so the phone shows it as the round "+" and the wide screen as a button (the base's bar takes only links). Creating a chat changes something, so it is a POST (SEC-04):
+        // with script ChatsPage.js sends the form below when the link is pressed (it is hidden by ChatsPage.css); without script the link leads to /chat/new, a page with the button (PAGE-01)
+        page.Add(new ActionBar(null, null, new LinkButton("/chat/new", "chat.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        page.Add(new Form("/chat", new Button("chat.new")) { Layout = "" });
         if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text"))); return; }
         var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new Moment(x.UpdatedAt)) { Href = "/chat/" + x.Id });
         page.Add(new Card(null, new RowList(rows)) { Flush = true });
         if (_view.Next is { } next) page.Add(new LinkButton("/chat?before=" + Text(next), "chat.older", ButtonKind.Outline));
+    }
+}
+
+/// <summary>The page behind the "+" of the list for a person without script: one button that makes the chat (the same POST as the list's own form).</summary>
+[Page("/chat/new", "ai.chat", MaxBody = 4096)]
+public sealed class ChatNewPage : Page
+{
+    public override void Define(PageBody page)
+    {
+        page.Title("chat.new").Back("/chat");
+        page.Add(new Card(null, new Form("/chat", new El(Tag.Div, new Button("chat.new") { IconName = Ic.Plus }).Class("form-actions"))));
     }
 }
 
