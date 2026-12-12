@@ -8,7 +8,7 @@ using Base.Web.Pages;
 namespace Ai.Settings;
 
 /// <summary>
-/// The settings of the app: the card "The AI" on top (the one switch of the whole AI as a single button, the default model as a choice of the models the providers offer, the reserve for the owner), then the base's appearance card (light or dark, colour,
+/// The settings of the app (UI-12: one page in the app's own shell; the providers and the people stand under it, and every page under it goes back here): the card "The AI" on top (the one switch of the whole AI as a single button, the default model as a choice of the models the providers offer, the reserve for the owner), then the base's appearance card (light or dark, colour,
 /// language). The account, the people, the installation and the central sign-in are pages of the base. Any signed-in person may change their own look; the card of the AI is for whoever may read the AI (and change it with <c>ai.write</c>).
 /// Turning the AI on or raising the reserve loosens, so those go to the service that asks for the proof (AUTH-15), as before on the providers page.
 /// </summary>
@@ -69,7 +69,8 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
         page.Title("settings.title").Layout("columns");
         if (_view is { } view) page.Add(AiCard(view.Settings));
         if (_mcpOn is { } door) page.Add(DoorCard(door));
-        page.Add(new SettingsAreas());          // a phone has no side menu: the list of areas (providers, people, account, ...)
+        page.Add(new SettingsAreas { Parent = "/settings" });          // the pages under the settings: the providers and the people (decision 488)
+        page.Add(new SettingsAreas());          // the areas as sections: personal first, then Administration (UI-12)
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
     }
 

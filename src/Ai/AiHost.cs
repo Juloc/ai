@@ -33,7 +33,7 @@ public static class AiHost
         Connect = new ConnectOptions { Scopes = [new(AiRules.ManageScope, "connect.scope.apps_manage"), new(ConnectAiKeys.Scope, "connect.scope.ai")] },
         AccentHue = 270,                       // the hue for /api/about and the hub tile (CONTRACT-02); the colour is AccentColor
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): graphite like Caddy
-        // the menu: five places in the phone's bar (375 px): chat, overview, apps, agents and the settings at the foot. The providers and the people are SETTINGS AREAS of the group "AI" (the side menu under the settings, a list of areas on a phone), not places;
+        // the menu: five places in the phone's bar (375 px): chat, overview, apps, agents and the settings at the foot. The providers and the people stand UNDER the settings (Parent = "/settings", decision 488, UI-12): the settings page lists them, their pages lead back to /settings, and they are not places;
         // the usage is a part of the overview (its page /usage stays, reached from there)
         Places =
         [
@@ -42,9 +42,9 @@ public static class AiHost
             new("/apps", "nav.apps", "grid", "ai.read"),
             new("/mcp", "nav.mcp", "key", "ai.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
-            new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers"),
+            new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers") { Parent = "/settings" },
             // People is the base's own place; the app declares it here so it stands in the same group (the base adds it among the working places otherwise)
-            new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people"),
+            new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people") { Parent = "/settings" },
         ],
         // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
         Roles =
