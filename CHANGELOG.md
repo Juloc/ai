@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.3.0-dev.1 (2026-12-12, dev release)
+
 - **New: Chat.** The owner (and administrators) can now chat with the AI in the app: `/chat` lists your chats, `/chat/{id}` is the conversation. Answers stream in as they are written, with formatted text, a copy button and a stop button; you choose the model and the effort. The chat can use the tools of your agents (JulOS and the connected apps); every change still asks you first, as it does for any agent. It shows up on the agents page as "Chat (you)" and can be blocked there; its usage counts under "Chat" and against your limits. The new permission is `ai.chat` (roles owner and administrator). The Codex bridge cannot use tools, so the chat answers with text only there. See `docs/CHAT.md`.
 - **The app fits the phone better.** The last item of the phone bar is no longer cut off, the round "+" button on the apps list no longer covers the bar, and the tables of the apps list and of the usage page are part of the page (the page scrolls, not a small box in it).
 - **The phone bar holds five places.** Chat, Overview, Apps, Usage and Agents stand in the bar; Providers and People moved to the foot of the side list, next to Settings (and into the person menu on a phone).
