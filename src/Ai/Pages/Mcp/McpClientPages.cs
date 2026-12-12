@@ -10,11 +10,13 @@ namespace Ai.Mcp;
 public sealed class McpNewPage(CreateMcpClient create) : Page
 {
     private CreatedMcpClient? _created;
+    private string _origin = "";
 
     public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        _origin = c.Origin;
         DateTimeOffset? expires = null;
         if (form.Get("expires").Trim() is { Length: > 0 } text)
         {
@@ -32,8 +34,8 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
         page.Title("mcp.new").Back("/mcp").Layout("narrow stack");
         if (_created is { } made)
         {
-            page.Add(new Card("mcp.key_title", new Muted("mcp.key_once"), new CopyText(made.Key, "apps.key_copy"),
-                new El(Tag.Div, new LinkButton("/mcp/" + made.Id, "apps.key_done", ButtonKind.Primary) { IconName = Ic.Check }).Class("form-actions")));
+            page.Add(new Card("mcp.key_title", [new Muted("mcp.key_once"), new CopyText(made.Key, "apps.key_copy"), .. McpTags.HowTo(_origin, made.Key),
+                new El(Tag.Div, new LinkButton("/mcp/" + made.Id, "apps.key_done", ButtonKind.Primary) { IconName = Ic.Check }).Class("form-actions")]));
             return;
         }
         page.Add(new Card("mcp.new",
@@ -55,6 +57,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
     private McpClientView _view = null!;
     private bool _canWrite, _admin;
     private string? _newKey;
+    private string _origin = "";
 
     private static readonly Column<McpClientApp>[] AppColumns =
     [
@@ -93,7 +96,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
             {
                 var made = await c.Run(rekey, id);
                 if (!made.Ok) return PageResult.From(made.Error!);
-                _newKey = made.Value.Key;
+                _newKey = made.Value.Key; _origin = c.Origin;
                 var again = await c.Run(read, id);
                 if (!again.Ok) return PageResult.Fail(again.Error!);
                 _view = again.Value; _canWrite = true; _admin = c.Allows("ai.admin");
@@ -122,7 +125,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
             page.Action(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
         }
         var main = new List<IComponent>();
-        if (_newKey is not null) main.Add(new Card("mcp.key_title", new Muted("mcp.key_once"), new CopyText(_newKey, "apps.key_copy")));
+        if (_newKey is not null) main.Add(new Card("mcp.key_title", [new Muted("mcp.key_once"), new CopyText(_newKey, "apps.key_copy"), .. McpTags.HowTo(_origin, _newKey)]));
         if (_view.Owner is null)
         {
             main.Add(new Notice("warn", new T("mcp.owner_missing"), _admin && _canWrite ? new El(Tag.P, new LinkButton("/mcp/" + k.Id + "/owner", "mcp.owner_set", ButtonKind.Primary) { IconName = Ic.User }).Class("form-actions") : new Text("")));

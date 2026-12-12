@@ -5,6 +5,19 @@ namespace Ai.Mcp;
 /// <summary>The state tags of the agents pages: the words and the states of the app on the base's <see cref="StateTag"/> (KIT-05).</summary>
 public static class McpTags
 {
+    /// <summary>
+    /// What a person needs after making a key: the address of the door (this app's own address and the door's path) and a short example for Claude Code with the key in it. Shown with the key, once; the key is the person's own to copy anyway.
+    /// </summary>
+    public static IComponent[] HowTo(string origin, string key)
+    {
+        var address = origin + Ai.Gateway.McpRoutes.Path;
+        return
+        [
+            new Muted("mcp.use_address"), new CopyText(address, "mcp.copy_address"),
+            new Muted("mcp.use_example"), new CopyText($"claude mcp add --transport http ai {address} --header \"Authorization: Bearer {key}\"", "mcp.copy_example"),
+        ];
+    }
+
     private static void Show(ref Html h, string state, string? key, string? icon = null, string? text = null)
     {
         var t = new StateTag(state) { TextKey = key, Text = text, Icon = icon };
