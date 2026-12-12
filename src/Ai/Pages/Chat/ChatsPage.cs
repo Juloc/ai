@@ -54,6 +54,8 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
 [Page("/chat/new", "ai.chat", MaxBody = 4096)]
 public sealed class ChatNewPage : Page
 {
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
     public override void Define(PageBody page)
     {
         page.Title("chat.new").Back("/chat");
