@@ -69,4 +69,4 @@ The owner, 12 Dec: the AI recognises his patterns and helps him not to buy rubbi
 6. **Weekly quests to life**, once life has a tool for quests.
 7. **Patterns and savings goals**, once Finance and Belege have their read tools (and the trusted provider exists).
 
-**Open for the owner:** Finance plans its own "coach" (a side panel, phase I). The owner's rule is never two ways for the same thing. Proposal: the coach that looks across apps lives in the AI app, and Finance shows only its numbers.
+**Decided (12 Dec, the owner's answer in this chat):** one coach, in the AI app. It looks across all apps. Finance drops its own coach panel and shows its numbers, budgets and savings goals.
