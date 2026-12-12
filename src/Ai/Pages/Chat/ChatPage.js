@@ -19,6 +19,7 @@ function start(root) {
   const effort = form.querySelector('select[name=effort]');
   const data = root.dataset;
   const key = (prefix, name) => root.getAttribute('data-' + prefix + '-' + String(name).replace(/[._]/g, '-')) ?? '';
+  const off = root.dataset.off === '1';          // the AI is off or no provider is on: the page says so and the button stays shut
   let running = false;
   let control = null;
 
@@ -72,7 +73,7 @@ function start(root) {
   // ---- one turn ----
   const setRunning = (on) => {
     running = on;
-    send.disabled = on;
+    send.disabled = on || off;
     stop.hidden = !on;
     box.readOnly = on;
     root.classList.toggle('streaming', on);

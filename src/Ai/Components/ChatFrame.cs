@@ -9,7 +9,7 @@ namespace Ai;
 /// </summary>
 public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
 {
-    private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataChosen = Attr.Data("chosen");
+    private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataChosen = Attr.Data("chosen"), DataOff = Attr.Data("off");
 
     private static readonly string[] States = ["running", "waiting", "ok", "error", "denied", "ended", "unclear", "not_permitted", "unavailable", "unknown_tool", "blocked"];
     private static readonly string[] Notices = ["tools_text_only", "tools_off", "tools_blocked"];
@@ -34,6 +34,10 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
         h.Set(DataTurn, $"/api/chat/{chat.Id}/turn"); h.Set(DataPart, $"/chat/{chat.Id}/turn/");
         foreach (var (attr, key) in Texts) h.AttrT(attr, key);
 
+        // the AI is off, or no provider is on: said before the person writes, with the way to turn it on (the send button is disabled too)
+        var off = !models.AiOn || models.Models.Count == 0;
+        if (off) { h.Set(DataOff, "1"); }
+        if (off) new Notice("warn", new T(!models.AiOn ? "chat.ai_off" : "chat.no_provider"), new Text(" "), new El(Tag.A, new T(!models.AiOn ? "chat.ai_off_link" : "chat.no_provider_link")).Set(Attr.Href, !models.AiOn ? "/settings" : "/providers")).Write(ref h);
         if (view.Truncated) new Notice("info", new Say("chat.truncated", ("n", ReadChat.Shown.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Write(ref h);
         h.Open(Tag.Div); h.Class("thread"u8); h.Set(Attr.Id, "thread");
         if (view.Messages.Count == 0)
@@ -44,11 +48,11 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("live"u8); h.Set(Attr.Id, "live"); h.Set(Attr.Role, "log"); h.Flag(Attr.Hidden); h.Close(Tag.Div);
 
-        new Form($"/chat/{chat.Id}", new Composer(chat, models)) { Layout = "composer", Id = "composer" }.Write(ref h);
+        new Form($"/chat/{chat.Id}", new Composer(chat, models, off)) { Layout = "composer", Id = "composer" }.Write(ref h);
         h.Close(Tag.Div);
     }
 
-    private sealed class Composer(ChatConversation chat, ModelList models) : IComponent
+    private sealed class Composer(ChatConversation chat, ModelList models, bool off) : IComponent
     {
         public void Write(ref Html h)
         {
@@ -63,7 +67,13 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             h.Open(Tag.Div); h.Class("composer-go"u8);
             h.Open(Tag.Button); h.Class("btn"u8); h.Class("quiet"u8); h.Class("composer-stop"u8); h.Set(Attr.Type, "button"); h.Flag(Attr.Hidden);
             Icon.Write(ref h, Ic.X); h.Open(Tag.Span); h.T("chat.stop"); h.Close(Tag.Span); h.Close(Tag.Button);
-            new Button("chat.send") { IconName = "up" }.Write(ref h);
+            if (off)
+            {
+                // the same button, but shut: there is nothing to send to (the notice above says why)
+                h.Open(Tag.Button); h.Class("btn"u8); h.Class("go"u8); h.Set(Attr.Type, "submit"); h.Flag(Attr.Disabled);
+                Icon.Write(ref h, "up"); h.T("chat.send"); h.Close(Tag.Button);
+            }
+            else new Button("chat.send") { IconName = "up" }.Write(ref h);
             h.Close(Tag.Div);
             h.Close(Tag.Div);
             h.Close(Tag.Div);

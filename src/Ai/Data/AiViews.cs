@@ -18,4 +18,4 @@ public sealed record ProviderTest(bool Ok, int Models, string? Code);
 public sealed record ModelView(string Id, string Provider, string Name, string[] Efforts, bool Default, bool Free = false);
 
 /// <summary>The models page: the models of every provider that is on, and the providers that did not answer.</summary>
-public sealed record ModelList(IReadOnlyList<ModelView> Models, IReadOnlyList<string> Unavailable, string? DefaultModel);
+public sealed record ModelList(IReadOnlyList<ModelView> Models, IReadOnlyList<string> Unavailable, string? DefaultModel, bool AiOn = true);

@@ -7,14 +7,14 @@ using Base.Web.Settings;
 namespace Ai.Providers;
 
 /// <summary>
-/// The settings of the AI: the switch and the default model, and one card per provider: switch, key (stored encrypted, never shown again), test; for the Codex bridge the ChatGPT device sign-in and the self-test of its container.
+/// The providers of the AI (the switch of the whole AI and the default model are on the settings page): one card per provider: one button that turns it on or off, key (stored encrypted, never shown again), test; for the Codex bridge the ChatGPT device sign-in and the self-test of its container.
 /// Plain forms to this page; which button was pressed is the field <c>do</c>. "Test", the sign-in and the self-test call another program, so their results stand on the page as the post left it. Saving a key is a step with a
 /// step-up (AUTH-15): the pipeline leads to the confirm page and back.
 /// </summary>
 // Budget: a test or a Codex step calls a provider or the container (Execute services: their own work is not counted); the page reads one service for its look and one for the step (PERF-02).
 [Budget(Calls = 3, Trips = 3)]
 [Page("/providers", "ai.read", MaxBody = 4096)]
-public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettings, WidenAiSettings widenSettings, SetProviderEnabled setEnabled, EnableProvider enableProvider, SetProviderKey setKey, ClearProviderKey clearKey, TestProvider test,
+public sealed class ProvidersPage(ReadAiOverview read, SetProviderEnabled setEnabled, EnableProvider enableProvider, SetProviderKey setKey, ClearProviderKey clearKey, TestProvider test,
     CodexStartLogin login, CodexCancelLogin cancelLogin, CodexLogout logout, CodexSelfTestNow selfTest, ReadCodexReserve readReserve) : Page
 {
     private AiOverview _view = null!;
@@ -45,16 +45,6 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
         var id = form.Get("provider");
         switch (step)
         {
-            case "settings":
-            {
-                var input = new AiSettingsInput(form.Get("enabled") == "1", form.Get("model").Trim(), int.TryParse(form.Get("reserve"), out var rp) ? rp : -1);
-                var now = await c.Run(read, default);
-                if (!now.Ok) return PageResult.From(now.Error!);
-                // switching the AI on or raising the reserve loosens: that goes to the service that asks for the proof
-                var loosens = !now.Value.Settings.Enabled && input.Enabled || input.CodexReservePercent > now.Value.Settings.CodexReservePercent;
-                var saved = loosens ? await c.Run(widenSettings, input) : await c.Run(saveSettings, input);
-                return saved.Ok ? PageResult.Redirect("/providers", "providers.saved") : PageResult.From(saved.Error!);
-            }
             case "switch":
             {
                 var on = form.Get("enabled") == "1";
@@ -104,15 +94,7 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
     public override void Define(PageBody page)
     {
         page.Title("providers.title").Layout("narrow stack");
-        page.Add(new Card("providers.general",
-            new Muted("providers.general_hint"),
-            new ProblemNotice(Form.Value("do") == "settings" ? Form.Problem : null),
-            new Form("/providers",
-                new HiddenField("do", "settings"),
-                new FormSwitch("enabled", "providers.enabled", Form, _view.Settings.Enabled, "providers.enabled_hint"),
-                new FormControl("model", "providers.model", Form, maxLength: 200, start: _view.Settings.DefaultModel ?? "").Hint("providers.model_hint").Hints("off").Raw(),
-                new FormControl("reserve", "providers.reserve", Form, ControlKind.Number, start: _view.Settings.CodexReservePercent.ToString()).Hint("providers.reserve_hint").Range("0", "100"),
-                _canWrite ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions") : new Text("")) { Confirms = "ai.switch" }));
+        page.Add(new El(Tag.P, new El(Tag.A, new T("providers.settings_link")).Set(Attr.Href, "/settings")).Class("muted"));
         foreach (var p in _view.Providers) if (p.Id != "codex" && p.Id != AiRules.FakeId) page.Add(KeyCard(p));
         page.Add(CodexCard());
         page.Add(new El(Tag.P, new El(Tag.A, new T("providers.models_link")).Set(Attr.Href, "/models")).Class("muted"));
@@ -131,7 +113,7 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
             result,
         };
         if (!_canWrite) return new Card("provider." + p.Id, [.. items]);
-        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", p.Id), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.provider" });
+        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", p.Id), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = "ai.provider" });
         items.Add(new Form("/providers", new HiddenField("do", "key"), new HiddenField("provider", p.Id),
             new FormControl("key", "providers.key", Form, ControlKind.Password, maxLength: 300).Hint(p.KeySet ? "providers.key_kept" : "providers.key_hint").Hints("off").NoEcho(),
             new El(Tag.Div,
@@ -160,7 +142,7 @@ public sealed class ProvidersPage(ReadAiOverview read, SaveAiSettings saveSettin
             items.Add(new Notice("", login.Url is null ? new T("providers.login_starting") : new Say("providers.login_waiting", ("url", login.Url), ("code", login.Code ?? "?"))));
         else if (login.State is "failed" or "expired" or "cancelled") items.Add(new Notice("warn", new Say("providers.login_ended", ("state", login.State))));
         if (!_canWrite) return new Card("provider.codex", [.. items]);
-        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", "codex"), new FormSwitch("enabled", "providers.on", Form, p.Enabled), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.provider" });
+        items.Add(new Form("/providers", new HiddenField("do", "switch"), new HiddenField("provider", "codex"), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = "ai.provider" });
         items.Add(new Form("/providers", new HiddenField("provider", "codex"),
             new El(Tag.Div,
                 new Button("providers.login") { IconName = Ic.Key, Name = "do", Value = "codex-login" },

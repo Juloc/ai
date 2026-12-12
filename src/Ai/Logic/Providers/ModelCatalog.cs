@@ -10,7 +10,8 @@ public sealed class ModelCatalog(ProviderRegistry registry, AiSettingsStore sett
 {
     public async Task<ModelList> ListAsync(IReadOnlyList<string>? allowed, CancellationToken ct, bool sensitive = false)
     {
-        var defaultModel = (await settings.ReadAsync(ct)).DefaultModel;
+        var row = await settings.ReadAsync(ct);
+        var defaultModel = row.DefaultModel;
         var models = new List<ModelView>(); var down = new List<string>();
         foreach (var p in await registry.ActiveAsync(ct, forApps: allowed is not null))
         {
@@ -27,6 +28,6 @@ public sealed class ModelCatalog(ProviderRegistry registry, AiSettingsStore sett
             }
             catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException or TimeoutException) { down.Add(p.Id); }
         }
-        return new ModelList(models, down, defaultModel);
+        return new ModelList(models, down, defaultModel, row.Enabled);
     }
 }

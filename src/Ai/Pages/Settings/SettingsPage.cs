@@ -1,25 +1,88 @@
+using Ai.Providers;
+using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Base.Web.Pages;
 
 namespace Ai.Settings;
 
-/// <summary>The settings of the app: the base's appearance card (light or dark, colour, language). The account, the people, the installation and the central sign-in are pages of the base. Any signed-in person may change their own settings.</summary>
+/// <summary>
+/// The settings of the app: the card "The AI" on top (the one switch of the whole AI as a single button, the default model as a choice of the models the providers offer, the reserve for the owner), then the base's appearance card (light or dark, colour,
+/// language). The account, the people, the installation and the central sign-in are pages of the base. Any signed-in person may change their own look; the card of the AI is for whoever may read the AI (and change it with <c>ai.write</c>).
+/// Turning the AI on or raising the reserve loosens, so those go to the service that asks for the proof (AUTH-15), as before on the providers page.
+/// </summary>
+// Budget: the card reads the switch (one service) and asks the providers for their models (an Execute service that the list cache answers); the appearance card reads nothing (PERF-02).
+[Budget(Calls = 3, Trips = 3)]
 [Page("/settings", Permissions.Session, MaxBody = 4096)]
-public sealed class SettingsPage : Page
+public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, SaveAiSettings save, WidenAiSettings widen) : Page
 {
     private Caller _caller = null!;
+    private AiOverview? _view;
+    private ModelList _models = new([], [], null);
+    private bool _canWrite;
 
-    public override ValueTask Load(PageContext c)
+    public override async ValueTask Load(PageContext c)
     {
         _caller = c.Caller!;
-        return ValueTask.CompletedTask;
+        _canWrite = c.Allows("ai.write");
+        if (!c.Allows("ai.read")) return;
+        var result = await c.Run(read, default);
+        if (result.Ok) _view = result.Value;
+        var models = await c.Run(readModels, default);
+        if (models.Ok) _models = models.Value;          // the models are for the choice only: without them the choice holds the current model and "none"
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (!c.Allows("ai.write")) return PageResult.Fail(Error.Forbidden());
+        _canWrite = true;
+        var now = await c.Run(read, default);
+        if (!now.Ok) return PageResult.From(now.Error!);
+        _view = now.Value;
+        var s = now.Value.Settings;
+        // two steps: the one button of the switch (only "enabled" changes), and the card of model and reserve (only those change)
+        var input = form.Get("do") switch
+        {
+            "ai" => new AiSettingsInput(form.Get("enabled") == "1", s.DefaultModel, s.CodexReservePercent),
+            "settings" => new AiSettingsInput(s.Enabled, form.Get("model").Trim(), int.TryParse(form.Get("reserve"), out var rp) ? rp : -1),
+            _ => null,
+        };
+        if (input is null) return PageResult.Fail(Error.Invalid("invalid", "This page takes no such step."));
+        // switching the AI on or raising the reserve loosens: that goes to the service that asks for the proof
+        var loosens = !s.Enabled && input.Enabled || input.CodexReservePercent > s.CodexReservePercent;
+        var saved = loosens ? await c.Run(widen, input) : await c.Run(save, input);
+        return saved.Ok ? PageResult.Redirect("/settings", "providers.saved") : PageResult.From(saved.Error!);
     }
 
     public override void Define(PageBody page)
     {
         page.Title("settings.title").Layout("columns");
+        if (_view is { } view) page.Add(AiCard(view.Settings));
         page.Add(new SettingsAreas());          // a phone has no side menu: the list of areas (providers, people, account, ...)
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
+    }
+
+    private IComponent AiCard(AiSettingsRow s)
+    {
+        var items = new List<IComponent> { new Muted("settings.ai_hint"), new Notice(s.Enabled ? "ok" : "warn", new T(s.Enabled ? "overview.ai_on" : "overview.ai_off")) };
+        if (!_canWrite) return new Card("providers.general", [.. items]);
+        // the one button of the switch, as the door of the agents has it: it says what it does, and turning on is the step that needs the proof (its button is the confirmation)
+        items.Add(new ProblemNotice(Form.Value("do") == "ai" ? Form.Problem : null));
+        items.Add(new Form("/settings", new HiddenField("do", "ai"), new HiddenField("enabled", s.Enabled ? "0" : "1"),
+            new El(Tag.Div, new Button(s.Enabled ? "settings.ai_turn_off" : "settings.ai_turn_on", s.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = s.Enabled ? null : "ai.switch" });
+        items.Add(new ProblemNotice(Form.Value("do") == "settings" ? Form.Problem : null));
+        items.Add(new Form("/settings", new HiddenField("do", "settings"),
+            new FormSelect("model", "providers.model", Form, ModelChoices(s.DefaultModel), s.DefaultModel ?? "").Hint("providers.model_hint"),
+            new FormControl("reserve", "providers.reserve", Form, ControlKind.Number, start: s.CodexReservePercent.ToString()).Hint("providers.reserve_hint").Range("0", "100"),
+            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.switch" });
+        return new Card("providers.general", [.. items]);
+    }
+
+    /// <summary>"None" and every model the providers offer (the current default too when its provider is off, so saving the card never drops it silently).</summary>
+    private Choice[] ModelChoices(string? current)
+    {
+        var ids = _models.Models.Select(m => m.Id).ToList();
+        if (!string.IsNullOrEmpty(current) && !ids.Contains(current)) ids.Insert(0, current);
+        return [new("", "providers.model_none"), .. ids.Select(id => new Choice(id, "providers.model", Text: id))];
     }
 }
