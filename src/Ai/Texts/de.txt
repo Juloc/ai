@@ -173,6 +173,7 @@ mcp.client_card = Schlüssel und Zustand
 mcp.delete_title = Diesen Client löschen?
 mcp.delete_text = Der Client "{name}" wird gelöscht. Sein Schlüssel gilt nicht mehr. Seine Zeilen bleiben im Verlauf.
 mcp.history = Verlauf
+mcp.connect_link = Mit anderer App verbinden
 mcp.door_off = Der Zugang für Agenten ist aus.
 mcp.door_link = Zu den Einstellungen
 mcp.calls = Die letzten Aufrufe

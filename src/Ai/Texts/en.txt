@@ -173,6 +173,7 @@ mcp.client_card = Key and state
 mcp.delete_title = Delete this client?
 mcp.delete_text = The client "{name}" is deleted. Its key stops working. Its lines stay in the history.
 mcp.history = History
+mcp.connect_link = Connect to another app
 mcp.door_off = The door for agents is off.
 mcp.door_link = To the settings
 mcp.calls = The last calls

@@ -86,7 +86,9 @@ public sealed class McpPage(ReadMcp read) : Page
         page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients", Actions = _canWrite ? RowActions : null });
         page.Add(new Pager(_view.Next is { } next ? "/mcp?" + (_show.Length > 0 ? "show=" + _show + "&" : "") + "after=" + Uri.EscapeDataString(next) : null));
         // JulOS: only while it is not connected, and then only the notice that says how (finding 35)
-        if (_view.Source is null) page.Add(new Card("mcp.source", new Notice("warn", new T("mcp.source_none"))));
+        if (_view.Source is null)
+            page.Add(new Card("mcp.source", new Notice("warn", new T("mcp.source_none")),
+                _canWrite ? new El(Tag.P, new LinkButton("/settings/connect", "mcp.connect_link", ButtonKind.Primary) { IconName = Ic.Key }).Class("form-actions") : new Text("")));
         page.Add(new FoldCard("mcp.history", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
     }
 

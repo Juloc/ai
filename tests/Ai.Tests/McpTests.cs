@@ -251,7 +251,7 @@ public sealed class McpTests
         Assert.Contains("JulOS ist nicht verbunden", html); Assert.Contains("href=\"/settings/connect\"", html);
         await Link(env);
         html = await (await env.Kit.Client.SendAsync(env.Kit.Get("/mcp", env.Admin), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("Verbunden mit https://julos.example", html);
+        Assert.DoesNotContain("JulOS ist nicht verbunden", html);       // connected: the card is gone (user test 35)
     }
 
     [Fact]
