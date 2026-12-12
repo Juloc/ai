@@ -224,4 +224,28 @@ public sealed class AiRulesTests
         Assert.True(AppRules.Widens(old, Same() with { Scopes = ["ai", "notify"] }));
         Assert.True(AppRules.Widens(old, Same() with { FallbackModel = "fake/echo-big" }));
     }
+
+    [Fact]
+    public void A_wrong_budget_or_rate_names_its_own_field_and_never_a_field_without_a_control()
+    {
+        static AppInput With(long? daily = null, long? monthly = null, int rate = 30) => new("Notes", ["fake"], daily, monthly, rate, false, ["ai"], false, "");
+        Assert.Null(AppRules.Check(With(), true));
+        Assert.Null(AppRules.Check(With(100, 1000), true));
+        Assert.Equal("invalid", AppRules.Check(With(daily: -1), true)!.Fields!["daily"]);          // a negative or non-number budget is read as -1
+        Assert.Equal("invalid", AppRules.Check(With(monthly: -1), true)!.Fields!["monthly"]);
+        Assert.Equal("out_of_range", AppRules.Check(With(rate: -1), true)!.Fields!["rate"]);
+        Assert.Equal("limit_order", AppRules.Check(With(daily: 2000, monthly: 1000), true)!.Fields!["daily"]);
+        Assert.DoesNotContain("limits", AppRules.Check(With(daily: -1, monthly: -1, rate: 0), true)!.Fields!.Keys);
+    }
+
+    [Fact]
+    public void A_wrong_line_of_the_allowed_models_is_named_by_line_and_entry()
+    {
+        Assert.Null(AiRules.FirstBadAllowedLine("openai\ncodex/gpt-5"));
+        Assert.Null(AiRules.FirstBadAllowedLine(""));
+        Assert.Equal((2, "evil/model"), AiRules.FirstBadAllowedLine("openai\nevil/model\nanthropic"));
+        Assert.Equal((1, "openai/"), AiRules.FirstBadAllowedLine("openai/"));
+        Assert.Equal((3, "openrouter"), AiRules.FirstBadAllowedLine("openai\r\n\r\nopenrouter", sensitive: true));          // a sensitive app may not use a provider that is not trusted
+        Assert.Equal(["ai"], AiRules.OfferedScopes);          // "notify" and "bindings" do nothing yet and are not offered
+    }
 }

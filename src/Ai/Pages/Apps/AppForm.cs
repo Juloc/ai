@@ -7,7 +7,7 @@ namespace Ai.Apps;
 /// <summary>The form of an app, shared by "new" and "change": its fields, how a post is read, and the card that shows a key once.</summary>
 internal static class AppForm
 {
-    public static readonly CheckRow[] ScopeRows = [.. AiRules.Scopes.Select(s => new CheckRow(s, "scope." + s))];
+    public static readonly CheckRow[] ScopeRows = [.. AiRules.OfferedScopes.Select(s => new CheckRow(s, "scope." + s))];
 
     private static long? Num(string s) => long.TryParse(s.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
@@ -20,9 +20,16 @@ internal static class AppForm
         return new AppInput(form.Get("name").Trim(), allowed, Limit("daily"), Limit("monthly"), rate, form.Get("files") == "1", [.. CheckList.Read(form, "scopes", ScopeRows)], form.Get("sensitive") == "1", form.Get("fallback").Trim());
     }
 
+    /// <summary>When the list of allowed models is wrong, a note that names the line and the entry (the field's own message cannot carry them).</summary>
+    private static IComponent AllowedProblem(FormState form) =>
+        form.Error("allowed") is not null && AiRules.FirstBadAllowedLine(form.Value("allowed"), form.Value("sensitive") == "1") is { } bad
+            ? new Notice("warn", new Say("apps.allowed_line", ("line", bad.Line.ToString(CultureInfo.InvariantCulture)), ("entry", bad.Entry)))
+            : new Text("");
+
     public static IComponent[] Fields(FormState form, AiApp? a) =>
     [
         new FormControl("name", "apps.name", form, maxLength: AiRules.MaxNameLength, start: a?.Name ?? "").Required().Hints("off").Raw(),
+        AllowedProblem(form),
         new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Hint("apps.allowed_hint").Hints("off").Raw(),
         new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
         new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a?.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),

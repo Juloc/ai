@@ -28,6 +28,9 @@ public static class AiRules
     /// <summary>Die Rechte eines Schluessels: ai (die KI-API), notify und bindings (beide noch ohne Weg: sie lassen sich speichern, tun aber nichts).</summary>
     public static readonly string[] Scopes = ["ai", "notify", "bindings"];
 
+    /// <summary>The scopes the form of an app offers: only what works today. "notify" and "bindings" stay valid for what is stored and for the system door, but a person is not offered a right that does nothing.</summary>
+    public static readonly string[] OfferedScopes = ["ai"];
+
     /// <summary>The scope of the key that lets JulOS (the owner's centre) make, change and remove app entries through /api/system/apps. Such a key has this scope ONLY and can reach nothing else.</summary>
     /// <summary>The right of connect that lets the centre manage app entries (not a right of an app entry).</summary>
     public const string ManageScope = "apps.manage";
@@ -103,6 +106,23 @@ public static class AiRules
             if (!list.Contains(a)) list.Add(a);
         }
         return list.Count > 40 ? (null, "Zu viele Einträge.") : ([.. list], null);
+    }
+
+    /// <summary>
+    /// The first entry of the text of the allowed models that is wrong, with its line (counted from 1, as the person sees the lines of the field): an unknown provider, a bad model, or (for a sensitive app) a provider that is not trusted.
+    /// Null when every entry is fine or the text is empty. "fake" counts as known here: whether the test provider is on is not this rule's to know, the service still refuses it.
+    /// </summary>
+    public static (int Line, string Entry)? FirstBadAllowedLine(string? text, bool sensitive = false)
+    {
+        var lines = (text ?? "").Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+            foreach (var raw in lines[i].Split([',', ' ', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var provider = raw.Contains('/') ? raw[..raw.IndexOf('/')] : raw;
+                var known = ProviderIds.Contains(provider) || provider == FakeId;
+                if (!known || raw.Length > 200 || raw.Contains('/') && !TrySplitModel(raw, out _, out _) || sensitive && !IsTrusted(provider)) return (i + 1, AiTextShort(raw));
+            }
+        return null;
     }
 
     private static string AiTextShort(string s) => s.Length <= 40 ? s : s[..40] + "…";

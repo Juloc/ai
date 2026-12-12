@@ -26,7 +26,11 @@ public static class AppRules
         if (AiRules.ValidateAllowed(i.Allowed, fakeEnabled).Error is not null) v.Fail("allowed", Validator.NotValid);
         // a sensitive app (money, documents, health) may not use a provider that is not trusted at all, not only as a fallback
         else if (i.Sensitive && i.Allowed.Any(a => !AiRules.IsTrusted(a.Trim().Split('/')[0]))) v.Fail("allowed", Validator.NotValid);
-        if (AiRules.ValidateLimits(i.DailyTokens, i.MonthlyTokens, i.RatePerMinute) is not null) v.Fail("limits", Validator.NotValid);
+        // each limit is its own field, so the form says which one is wrong (a bare "limits" had no field and the page came back with no message)
+        if (i.DailyTokens is <= 0) v.Fail("daily", Validator.NotValid);
+        if (i.MonthlyTokens is <= 0) v.Fail("monthly", Validator.NotValid);
+        else if (i.DailyTokens is { } d && i.MonthlyTokens is { } m && d > m) v.Fail("daily", "limit_order");
+        if (i.RatePerMinute is < 1 or > AiRules.MaxRatePerMinute) v.Fail("rate", Validator.OutOfRange);
         if (AiRules.ValidateScopes(i.Scopes).Error is not null) v.Fail("scopes", Validator.NotValid);
         else if (AiRules.ValidateFallback(i.FallbackModel, i.Allowed.Select(a => a.Trim()).ToArray(), i.Sensitive) is not null) v.Fail("fallback", Validator.NotValid);
         return v.Error;
