@@ -11,6 +11,21 @@ The owner, 12 Dec: the apps and the AI should help him make his life better, so 
   - Every write, send or entry in another app is a card, and only the person's press runs it.
 - **Its own memory.** The AI keeps what it learned about the person, in short sentences. The person sees all of it on one page and can change or delete any line. An administrator cannot read another person's memory, and it is never shared between people.
 
+## Patterns, and finding joy without buying
+
+The owner, 12 Dec: the AI recognises his patterns and helps him not to buy rubbish, and to find positive things another way, so that he builds money and a life.
+
+- **Patterns.** Examples: buying to lift the mood, at certain hours, after a long day or a full calendar. The AI finds them from Finance and Belege (what, when, where, how much), Calendar and To-Do (how full the day was), and later health (sleep, mood). It looks only at that person's own data.
+- **A pattern is a memory line.** It is saved only after his press ("Mir fällt auf: … Soll ich mir das merken?"). It stands on the memory page, where he can change or delete it.
+- **Gentle, never preachy.** At most one hint a day:
+  - Before, when the hour and the kind of day fit a known pattern ("Langer Tag heute. Lust auf einen Spaziergang statt Shopping?").
+  - After, without blame ("Das war der dritte Kauf diese Woche nach 22 Uhr. Willst du ein Sparziel dafür?").
+  - No numbers in the push text.
+  - It can be switched off at any time.
+- **Joy without money.** The weekly look back (Sunday) names what went well that cost nothing: a walk, a training, time with family, tasks done. The source is the apps' own entries.
+- **Savings goals that grow.** The AI proposes a goal as a card ("Was du diesen Monat nicht ausgegeben hast: 120 € → Ziel Urlaub?"). His press makes it in Finance, and the morning overview shows it growing. The money stays in Finance; the AI never moves money.
+- **Off by default.** Finance and Belege data reach the AI only after the person turns their read tools on in that app. Their answers are handled like mail text: not kept in the chat, and sent only to the trusted provider.
+
 ## The owner's answers (12 Dec)
 
 | Question | Answer |
@@ -39,7 +54,10 @@ The owner, 12 Dec: the apps and the AI should help him make his life better, so 
 | XP, levels, streaks, ranks, rewards, badges | **life** | unchanged |
 | Body and routine record, what may be shared | **health** | unchanged. It offers read tools for the person, off until that person turns them on |
 | Mailbox, password, IMAP/SMTP | **Mail** (own app) | the AI only uses Mail's tools |
-| Tools of To-Do, Calendar, Files, Finance | each app | a read tool and write tools behind JulOS approvals |
+| Pattern finding, hints, weekly "joy without money", savings goal cards | **AI** | patterns are memory lines; at most one hint a day; can be switched off |
+| Finance read tools: bookings, sums, budgets, savings goals; write: a savings goal | **Finance** | off until the person turns them on; never IBANs, account numbers or a share's data; answers marked not kept |
+| Belege read tools: receipts with time, shop and items | **Belege** | off until the person turns them on; answers marked not kept |
+| Tools of To-Do, Calendar, Files | each app | a read tool and write tools behind JulOS approvals |
 
 ## Order
 
@@ -49,3 +67,6 @@ The owner, 12 Dec: the apps and the AI should help him make his life better, so 
 4. **Suggestion cards:** task, appointment.
 5. **Trusted provider**, then **Mail** and **health** as sources, once those apps have their tools.
 6. **Weekly quests to life**, once life has a tool for quests.
+7. **Patterns and savings goals**, once Finance and Belege have their read tools (and the trusted provider exists).
+
+**Open for the owner:** Finance plans its own "coach" (a side panel, phase I). The owner's rule is never two ways for the same thing. Proposal: the coach that looks across apps lives in the AI app, and Finance shows only its numbers.
