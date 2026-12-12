@@ -4,8 +4,9 @@ namespace Ai;
 
 /// <summary>
 /// The answer of a model as markup (SEC-02, SEC-05): a small Markdown subset written through the base's HTML writer, so nothing is ever raw. Understood: paragraphs (a line break stays one), headings (all as small headings), **bold**, *italic*,
-/// `code`, fenced code blocks, bullet and numbered lists (one level), and links with an https address. Everything else is text, encoded as text: an HTML tag in the answer shows as the characters it is made of, a link with another scheme
-/// (<c>javascript:</c>, <c>http:</c>, <c>data:</c>) shows only its label. Pure: the same text gives the same markup, and the work is linear (a closing mark is looked for within a short distance only).
+/// `code`, fenced code blocks, bullet and numbered lists (one level), block quotes (lines with ">"), tables (a header line, a line of dashes, rows), links with an https address, and a bare http or https address in the text (made a link;
+/// it opens in a new tab without giving the other page the window). Everything else is text, encoded as text: an HTML tag in the answer shows as the characters it is made of, a link with another scheme
+/// (<c>javascript:</c>, <c>data:</c>) shows only its label, and a written link <c>[x](http://...)</c> must be https. Pure: the same text gives the same markup, and the work is linear (a closing mark is looked for within a short distance only).
 /// // stopgap until base has a chat part (C-14): the base has no part that shows the answer of a model.
 /// </summary>
 public sealed class Markdown(string text) : IComponent
@@ -13,9 +14,12 @@ public sealed class Markdown(string text) : IComponent
     private const int Reach = 1000;          // how far an inline mark looks for its closing mark: a mark that is never closed cannot make the work grow with the square of the text
     private const int MaxDepth = 4, MaxUrl = 2000;
 
-    public void Write(ref Html h)
+    private const int MaxQuoteDepth = 3, MaxColumns = 12, MaxRows = 200;
+
+    public void Write(ref Html h) => Blocks(ref h, text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'), 0);
+
+    private static void Blocks(ref Html h, string[] lines, int quoteDepth)
     {
-        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         var i = 0;
         while (i < lines.Length)
         {
@@ -33,6 +37,36 @@ public sealed class Markdown(string text) : IComponent
                 }
                 i++;          // the closing fence (a missing one ends at the end of the text)
                 h.Close(Tag.Code); h.Close(Tag.Pre);
+                continue;
+            }
+            if (trimmed.StartsWith(">") && quoteDepth < MaxQuoteDepth)
+            {
+                var inner = new List<string>();
+                for (; i < lines.Length && lines[i].AsSpan().TrimStart().StartsWith(">"); i++)
+                {
+                    var t = lines[i].AsSpan().TrimStart()[1..];
+                    inner.Add(t.StartsWith(" ") ? t[1..].ToString() : t.ToString());
+                }
+                h.Open(Tag.Div); h.Class("md-quote"u8);
+                Blocks(ref h, [.. inner], quoteDepth + 1);
+                h.Close(Tag.Div);
+                continue;
+            }
+            if (i + 1 < lines.Length && line.Contains('|') && IsDelimiterRow(lines[i + 1]) && Cells(line).Count is > 0 and <= MaxColumns && Cells(line).Count == Cells(lines[i + 1]).Count)
+            {
+                var head = Cells(line);
+                h.Open(Tag.Div); h.Class("md-table"u8); h.Open(Tag.Table); h.Open(Tag.Thead); h.Open(Tag.Tr);
+                foreach (var cell in head) { h.Open(Tag.Th); Inline(ref h, cell.AsSpan(), 0); h.Close(Tag.Th); }
+                h.Close(Tag.Tr); h.Close(Tag.Thead); h.Open(Tag.Tbody);
+                var rows = 0;
+                for (i += 2; i < lines.Length && lines[i].Contains('|') && lines[i].AsSpan().Trim().Length > 0 && rows < MaxRows; i++, rows++)
+                {
+                    var cells = Cells(lines[i]);
+                    h.Open(Tag.Tr);
+                    for (var c = 0; c < head.Count; c++) { h.Open(Tag.Td); if (c < cells.Count) Inline(ref h, cells[c].AsSpan(), 0); h.Close(Tag.Td); }
+                    h.Close(Tag.Tr);
+                }
+                h.Close(Tag.Tbody); h.Close(Tag.Table); h.Close(Tag.Div);
                 continue;
             }
             if (Heading(trimmed) is { } level)
@@ -68,10 +102,27 @@ public sealed class Markdown(string text) : IComponent
         }
     }
 
+    /// <summary>The cells of a table line: split at "|", the outer bars dropped, each cell trimmed.</summary>
+    private static List<string> Cells(string line)
+    {
+        var t = line.Trim();
+        if (t.StartsWith('|')) t = t[1..];
+        if (t.EndsWith('|')) t = t[..^1];
+        return [.. t.Split('|').Select(c => c.Trim())];
+    }
+
+    /// <summary>The line under a table header: cells of dashes with optional colons ("---", ":--:").</summary>
+    private static bool IsDelimiterRow(string line)
+    {
+        if (!line.Contains('-')) return false;
+        var cells = Cells(line);
+        return cells.Count > 0 && cells.All(c => c.Length >= 1 && c.Trim(':').Length > 0 && c.Trim(':').All(ch => ch == '-'));
+    }
+
     private static bool StartsBlock(string line)
     {
         var t = line.AsSpan().TrimStart();
-        return t.StartsWith("```") || Heading(t) is not null || ListItem(line) is not null;
+        return t.StartsWith("```") || t.StartsWith(">") || Heading(t) is not null || ListItem(line) is not null;
     }
 
     /// <summary>The level (1 to 6) of a heading line: hashes and a space.</summary>
@@ -95,13 +146,20 @@ public sealed class Markdown(string text) : IComponent
         return d > i && d + 1 < line.Length && line[d] is '.' or ')' && line[d + 1] == ' ' ? new Item(true, d + 2) : null;
     }
 
-    private static void Inline(ref Html h, ReadOnlySpan<char> s, int depth)
+    private static void Inline(ref Html h, ReadOnlySpan<char> s, int depth, bool inLink = false)
     {
         var run = 0;          // the start of the plain text not written yet
         var i = 0;
         while (i < s.Length)
         {
             var c = s[i];
+            if (c == 'h' && !inLink && (i == 0 || !char.IsLetterOrDigit(s[i - 1])) && BareUrlAt(s, i) is var length and > 0)
+            {
+                Flush(ref h, s, run, i);
+                var url = s.Slice(i, length);
+                h.Open(Tag.A); h.Set(Attr.Href, url.ToString()); h.NewTab(); h.Text(url); h.Close(Tag.A);
+                i += length; run = i; continue;
+            }
             if (c is not ('`' or '*' or '_' or '[' or '\\')) { i++; continue; }
             if (c == '\\' && i + 1 < s.Length && char.IsAsciiLetterOrDigit(s[i + 1]) == false && !char.IsWhiteSpace(s[i + 1]))
             {
@@ -141,7 +199,7 @@ public sealed class Markdown(string text) : IComponent
                         Flush(ref h, s, run, i);
                         if (SafeUrl(url))
                         {
-                            h.Open(Tag.A); h.Set(Attr.Href, url.ToString()); h.NewTab(); Inline(ref h, label, depth + 1); h.Close(Tag.A);
+                            h.Open(Tag.A); h.Set(Attr.Href, url.ToString()); h.NewTab(); Inline(ref h, label, depth + 1, inLink: true); h.Close(Tag.A);
                         }
                         else Inline(ref h, label, depth + 1);          // any other address is not a link: only its words are shown
                         i = end + 1; run = i; continue;
@@ -151,6 +209,25 @@ public sealed class Markdown(string text) : IComponent
             i++;
         }
         Flush(ref h, s, run, s.Length);
+    }
+
+    /// <summary>The length of a bare web address that starts at <paramref name="at"/> (http:// or https://, up to a blank; closing punctuation after it is not part of it), or 0 when there is none or it is not a safe address.</summary>
+    private static int BareUrlAt(ReadOnlySpan<char> s, int at)
+    {
+        var rest = s[at..];
+        if (!rest.StartsWith("http://", StringComparison.Ordinal) && !rest.StartsWith("https://", StringComparison.Ordinal)) return 0;
+        var end = 0;
+        while (end < rest.Length && !char.IsWhiteSpace(rest[end]) && rest[end] is not ('<' or '>' or '"' or '\\' or '`') && end < MaxUrl) end++;
+        while (end > 0 && rest[end - 1] is '.' or ',' or ';' or ':' or '!' or '?' or ')' or ']' or '\'' or '*') end--;
+        return SafeWebUrl(rest[..end]) ? end : 0;
+    }
+
+    /// <summary>A bare address in the text: http or https, absolute, a host, no user part, no control character.</summary>
+    private static bool SafeWebUrl(ReadOnlySpan<char> url)
+    {
+        if (url.Length < 9 || url.Length > MaxUrl) return false;
+        foreach (var ch in url) if (char.IsControl(ch) || char.IsWhiteSpace(ch)) return false;
+        return Uri.TryCreate(url.ToString(), UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) && u.Host.Length > 0 && u.UserInfo.Length == 0;
     }
 
     private static void Flush(ref Html h, ReadOnlySpan<char> s, int from, int to)

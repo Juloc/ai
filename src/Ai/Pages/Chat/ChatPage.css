@@ -82,3 +82,9 @@ body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe
 
 /* a stopped answer keeps its mark after a reload */
 .msg-stopped { margin: 0; padding-left: var(--s2); color: var(--text-3); font: 500 var(--text-xs)/1.4 var(--font); }
+/* tables and quotes of an answer */
+.md .md-quote { margin: var(--s2) 0 0; padding: 0 0 0 var(--s3); border-left: 3px solid var(--hair); color: var(--text-2); }
+.md .md-table { margin-top: var(--s2); overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: var(--text-s); }
+.md th, .md td { padding: var(--s1) var(--s3); border: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.md th { background: var(--surface-3); font-weight: 600; }

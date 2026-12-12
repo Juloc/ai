@@ -291,7 +291,7 @@ public sealed class ChatTests
         Assert.DoesNotContain("<svg", html);
         Assert.DoesNotContain("<b ", html);
         // the only markup is what the renderer itself writes: any other "<" would be an element made from the text
-        Assert.DoesNotMatch(@"<(?!/?(p|strong|em|code|pre|ul|ol|li|h3|a|br)[ >])", html);
+        Assert.DoesNotMatch(@"<(?!/?(p|strong|em|code|pre|ul|ol|li|h3|a|br|div|table|thead|tbody|tr|th|td)[ >])", html);
         Assert.Contains("&lt;", html);
     }
 
@@ -312,6 +312,31 @@ public sealed class ChatTests
         Assert.DoesNotContain("<a", html);
         Assert.DoesNotContain("href", html);
         Assert.Contains("x", html);
+    }
+
+    [Fact]
+    public void A_table_a_quote_and_a_bare_address_are_drawn_and_nothing_else_is_markup()
+    {
+        var table = Md("| A | B |\n|---|:--:|\n| 1 | <script>x</script> |\n| 2 | **b** |");
+        Assert.Contains("<table>", table);
+        Assert.Contains("<th>A</th>", table);
+        Assert.Contains("<td>1</td>", table);
+        Assert.Contains("<strong>b</strong>", table);
+        Assert.DoesNotContain("<script", table);
+        Assert.Contains("&lt;script&gt;", table);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(table, "<th>").Count);
+
+        var quote = Md("> Zitat eins\n> Zitat zwei\n\nDanach");
+        Assert.Contains("class=\"md-quote\"", quote);
+        Assert.Contains("Zitat eins", quote);
+        Assert.Contains("<p>Danach</p>", quote);
+
+        var link = Md("Siehe https://example.com/a?b=1&c=2. Und http://example.org/x, ok");
+        Assert.Contains("<a href=\"https://example.com/a?b=1&amp;c=2\"", link);          // the full stop after the address is not part of it
+        Assert.Contains("<a href=\"http://example.org/x\"", link);
+        Assert.Contains("rel=\"noopener noreferrer\"", link);
+        Assert.DoesNotContain("<a", Md("javascript:alert(1) und ftp://example.com/x und `https://example.com/code`").Replace("<code>https://example.com/code</code>", ""));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(Md("[https://example.com/a](https://example.com/a)"), "<a "));          // no link inside a link
     }
 
     [Fact]
