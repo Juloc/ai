@@ -12,7 +12,7 @@ Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 ## What 0.3.0-dev.1 brought
 
 - Chat for the owner and administrators (`/chat`, permission `ai.chat`), streamed answers, model and effort, tools of JulOS and the apps as a built-in agent of the person, every write through the approval flow ([CHAT.md](CHAT.md)).
-- Phone: five places in the bar (Providers and People at the foot), the round "+" for new chats and apps, tables without an inner scroll box, overview with tokens today and this month, active apps, waiting requests.
+- Phone: five places in the bar (Chat, Overview, Apps, Agents, Settings; Providers and People are settings areas of the group AI, the usage is a part of the Overview), the round "+" for new chats and apps, tables without an inner scroll box, overview with tokens today and this month, active apps, waiting requests.
 - One press: every dangerous step is confirmed by its own button (base decision 466).
 
 ## Open

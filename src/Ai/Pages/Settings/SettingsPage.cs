@@ -19,6 +19,7 @@ public sealed class SettingsPage : Page
     public override void Define(PageBody page)
     {
         page.Title("settings.title").Layout("columns");
+        page.Add(new SettingsAreas());          // a phone has no side menu: the list of areas (providers, people, account, ...)
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
     }
 }

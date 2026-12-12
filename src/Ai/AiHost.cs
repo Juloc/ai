@@ -33,19 +33,18 @@ public static class AiHost
         Connect = new ConnectOptions { Scopes = [new(AiRules.ManageScope, "connect.scope.apps_manage"), new(ConnectAiKeys.Scope, "connect.scope.ai")] },
         AccentHue = 270,                       // the hue for /api/about and the hub tile (CONTRACT-02); the colour is AccentColor
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): graphite like Caddy
-        // the menu: the overview, and the settings at the foot (and in the person menu)
+        // the menu: five places in the phone's bar (375 px): chat, overview, apps, agents and the settings at the foot. The providers and the people are SETTINGS AREAS of the group "AI" (the side menu under the settings, a list of areas on a phone), not places;
+        // the usage is a part of the overview (its page /usage stays, reached from there)
         Places =
         [
             new("/chat", "nav.chat", "bot", "ai.chat"),
-            new("/", "nav.overview", "home", "ai.read"),
+            new("/", "nav.overview", "home", "ai.read", Also: ["/usage"]),
             new("/apps", "nav.apps", "grid", "ai.read"),
-            new("/usage", "nav.usage", "chart", "ai.read"),
             new("/mcp", "nav.mcp", "key", "ai.read"),
-            // the foot places stand beside Settings (side list foot, the person menu), not in the phone bar: the bar holds five places and no more (375 px).
-            // People is the base's own place; the app declares it here so it stands at the foot too (the base adds it among the working places otherwise)
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
-            new("/providers", "nav.providers", "spark", "ai.read", Foot: true),
-            new("/people", "people.title", Ic.User, BasePermissions.People, Foot: true),
+            new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers"),
+            // People is the base's own place; the app declares it here so it stands in the same group (the base adds it among the working places otherwise)
+            new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people"),
         ],
         // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
         Roles =

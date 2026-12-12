@@ -4,10 +4,21 @@ namespace Ai.Overview;
 
 /// <summary>The home of the app: whether the AI is on, and each provider with its switch. Reads one service (one statement batch); nothing asks a provider here.</summary>
 [Page("/", "ai.read")]
-public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals) : Page
+public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, ReadUsage readUsage) : Page
 {
     private AiOverview _view = null!;
     private AiTotals _totals = new(0, 0, 0, 0);
+    private List<DayUsage> _days = [];
+
+    /// <summary>One line of the short usage part: a day with its requests and tokens, all apps together.</summary>
+    private sealed record DayUsage(DateOnly Day, int Requests, long Tokens);
+
+    private static readonly Column<DayUsage>[] DayColumns =
+    [
+        new("usage.col.day", static (ref Html h, DayUsage r) => h.ShortDate(r.Day)),
+        new("usage.col.requests", static (ref Html h, DayUsage r) => h.Num(r.Requests, 0)),
+        new("usage.col.tokens", static (ref Html h, DayUsage r) => h.Num(r.Tokens, 0)),
+    ];
 
     private static readonly Column<ProviderView>[] Columns =
     [
@@ -23,6 +34,10 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals) :
         var totals = await c.Run(readTotals, default);
         if (!totals.Ok) { c.Fail(totals.Error!); return; }
         _totals = totals.Value;
+        // the last 7 days, one line per day (the page /usage has them per app and model)
+        var usage = await c.Run(readUsage, 7);
+        if (!usage.Ok) { c.Fail(usage.Error!); return; }
+        _days = [.. usage.Value.Rows.GroupBy(r => r.Day).OrderByDescending(g => g.Key).Select(g => new DayUsage(g.Key, g.Sum(r => r.Requests), g.Sum(r => r.TokensIn + r.TokensOut)))];
     }
 
     public override void Define(PageBody page)
@@ -35,6 +50,7 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals) :
             new TrioItem(new Count(_totals.ActiveApps), new T("overview.apps_active"), "/apps"),
             new TrioItem(new Count(_totals.WaitingRequests), new T("overview.requests_waiting"), "/mcp")));
         page.Add(new Card("overview.providers", new Table<ProviderView>(_view.Providers, Columns, "overview.empty")));
+        page.Add(new Card("overview.usage", new Table<DayUsage>(_days, DayColumns, "usage.empty"), new El(Tag.P, new El(Tag.A, new T("overview.usage_all")).Set(Attr.Href, "/usage")).Class("muted")));
     }
 }
 
