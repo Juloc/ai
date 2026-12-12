@@ -18,6 +18,8 @@ public static class ChatRules
     /// <summary>How much of the history is sent: the newest part that fits (characters of text), never more than <see cref="MaxHistoryMessages"/> messages.</summary>
     public const int MaxHistoryChars = 120_000, MaxHistoryMessages = 80;
     public const int ListSize = 40;
+    /// <summary>The table whose rows have a bin (decision 484): a deleted chat stays 30 days and can be restored; <c>AddBinPurge</c> removes it after that.</summary>
+    public const string BinTable = "chat_conversations";
     public const string AppName = "Chat";
     /// <summary>The id of the entry "Chat" in ai_apps (made by migration 014); the chat books its usage under it.</summary>
     public static readonly Guid AppId = new("00000000-0000-7000-8000-00000000c4a7");

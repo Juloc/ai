@@ -76,6 +76,38 @@ public sealed class ChatTests
     }
 
     [Fact]
+    public async Task A_deleted_chat_is_in_the_bin_not_listed_not_opened_and_only_its_owner_can_restore_it()
+    {
+        await using var env = await Start();
+        var chat = await NewChat(env);
+        var (_, other) = await env.Kit.AddPersonAsync("other2", "owner");
+        Assert.True((await env.Run(env.Svc<DeleteChat>(), chat)).Ok);
+
+        // in the bin: not listed, not opened, not changed, not deleted twice; the row is still there
+        Assert.Empty((await env.Run(env.Svc<ReadChats>(), new ChatListRequest())).Value.Chats);
+        Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<ReadChat>(), chat)).Error!.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<RenameChat>(), new ChatRename(chat, "Back"))).Error!.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<DeleteChat>(), chat)).Error!.Kind);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(env, env.Kit.Get("/chat/" + chat, env.Admin))).StatusCode);
+        Assert.Equal(1L, await env.Scalar("select count(*) from chat_conversations where deleted_at is not null"));
+
+        // another person cannot take it out of the bin (404, as for a chat that is not there); it stays in the bin
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, other, env.Svc<RestoreChat>(), chat)).Error!.Kind);
+        Assert.Empty((await env.Run(env.Svc<ReadChats>(), new ChatListRequest())).Value.Chats);
+
+        // the owner can, and the chat is listed and opens again; a live chat cannot be "restored"
+        Assert.True((await env.Run(env.Svc<RestoreChat>(), chat)).Ok);
+        Assert.Single((await env.Run(env.Svc<ReadChats>(), new ChatListRequest())).Value.Chats);
+        Assert.True((await env.Run(env.Svc<ReadChat>(), chat)).Ok);
+        Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<RestoreChat>(), chat)).Error!.Kind);
+
+        // after 30 days there is no way back
+        Assert.True((await env.Run(env.Svc<DeleteChat>(), chat)).Ok);
+        await env.Exec("update chat_conversations set deleted_at = now() - interval '31 days' where id = $1", chat);
+        Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<RestoreChat>(), chat)).Error!.Kind);
+    }
+
+    [Fact]
     public async Task The_turn_endpoint_and_the_pages_refuse_a_person_without_ai_chat()
     {
         await using var env = await Start();

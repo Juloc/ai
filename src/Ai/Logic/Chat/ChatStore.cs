@@ -27,11 +27,11 @@ public sealed class ChatStore(DataSources data, TimeProvider time)
 
     /// <summary>The chat of this person, or null (not there, or somebody else's).</summary>
     public async Task<ChatConversation?> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
-        (await data.Read.QueryAsync($"select {ConversationColumns} from chat_conversations where id = $1 and user_id = $2", r => ReadConversation(r), ct, id, userId)).FirstOrDefault();
+        (await data.Read.QueryAsync($"select {ConversationColumns} from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => ReadConversation(r), ct, id, userId)).FirstOrDefault();
 
     /// <summary>The messages of a chat of this person in order, the newest <paramref name="limit"/> of them (oldest first).</summary>
     public async Task<IReadOnlyList<ChatMessage>> MessagesAsync(Guid userId, Guid conversation, int limit, CancellationToken ct) =>
-        await data.Read.QueryAsync($"select {MessageColumns} from (select m.*, m.seq as s from chat_messages m join chat_conversations c on c.id = m.conversation_id where c.id = $1 and c.user_id = $2 order by m.seq desc limit $3) t order by s",
+        await data.Read.QueryAsync($"select {MessageColumns} from (select m.*, m.seq as s from chat_messages m join chat_conversations c on c.id = m.conversation_id where c.id = $1 and c.user_id = $2 and c.deleted_at is null order by m.seq desc limit $3) t order by s",
             r => ReadMessage(r), ct, conversation, userId, limit);
 
     /// <summary>Adds a message to a chat of this person and moves the chat to the top of the list; the id, or null when the chat is not theirs.</summary>
@@ -46,14 +46,14 @@ public sealed class ChatStore(DataSources data, TimeProvider time)
         toolInput = toolInput is null ? null : ChatRules.Clean(toolInput);
         var rows = await data.Write.ExecAsync(
             "insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, input_tokens, output_tokens, at) " +
-            "select $3, c.id, $4::text, $5::text, $6::text, $7::text, $8::text, $9::text, $10::int, $11::int, $12 from chat_conversations c where c.id = $2 and c.user_id = $1",
+            "select $3, c.id, $4::text, $5::text, $6::text, $7::text, $8::text, $9::text, $10::int, $11::int, $12 from chat_conversations c where c.id = $2 and c.user_id = $1 and c.deleted_at is null",
             ct, userId, conversation, id, role, text, toolName, toolState, toolCallId, toolInput, inputTokens, outputTokens, time.GetUtcNow());
         if (rows != 1) return null;
-        await data.Write.ExecAsync("update chat_conversations set updated_at = $3 where id = $2 and user_id = $1", ct, userId, conversation, time.GetUtcNow());
+        await data.Write.ExecAsync("update chat_conversations set updated_at = $3 where id = $2 and user_id = $1 and deleted_at is null", ct, userId, conversation, time.GetUtcNow());
         return id;
     }
 
     /// <summary>The model and effort the person chose for this chat, and, while the chat has no title, the title from the first message.</summary>
     public async Task<bool> SetChoiceAsync(Guid userId, Guid conversation, string model, string? effort, string titleFromFirstMessage, CancellationToken ct) =>
-        await data.Write.ExecAsync("update chat_conversations set model = $3::text, effort = $4::text, title = case when title = '' then $5::text else title end where id = $2 and user_id = $1", ct, userId, conversation, model, effort, titleFromFirstMessage) == 1;
+        await data.Write.ExecAsync("update chat_conversations set model = $3::text, effort = $4::text, title = case when title = '' then $5::text else title end where id = $2 and user_id = $1 and deleted_at is null", ct, userId, conversation, model, effort, titleFromFirstMessage) == 1;
 }

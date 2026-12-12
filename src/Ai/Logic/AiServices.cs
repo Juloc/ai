@@ -1,3 +1,4 @@
+using Base.Web;
 using Ai.Integrations;
 
 namespace Ai;
@@ -19,6 +20,7 @@ public static class AiServices
         services.AddSingleton<ICodexRunner>(sp => new CodexSocketRunner(configuration[CodexSocketSetting] is { Length: > 0 } s ? s : "/run/codex/codex.sock", sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModelCatalog>();
+        services.AddBinPurge(ChatRules.BinTable);          // a deleted chat is kept 30 days (Undo), then removed (decision 484)
         services.AddSingleton<ChatStore>();
         services.AddSingleton<ChatAgentStore>();
         services.AddSingleton<ChatToolbox>();

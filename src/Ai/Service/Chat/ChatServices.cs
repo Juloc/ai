@@ -25,7 +25,7 @@ public sealed class ReadChats : Service<ChatListRequest, ChatListView>
 
     protected override async ValueTask<Result<ChatListView>> Run(Call<ChatListRequest> c)
     {
-        var rows = await c.Sql.QueryAsync($"select {ChatStore.ConversationColumns} from chat_conversations where user_id = $1 and ($2::timestamptz is null or (updated_at, id) < ($2::timestamptz, $3::uuid)) order by updated_at desc, id desc limit {ChatRules.ListSize + 1}",
+        var rows = await c.Sql.QueryAsync($"select {ChatStore.ConversationColumns} from chat_conversations where user_id = $1 and deleted_at is null and ($2::timestamptz is null or (updated_at, id) < ($2::timestamptz, $3::uuid)) order by updated_at desc, id desc limit {ChatRules.ListSize + 1}",
             r => ChatStore.ReadConversation(r), c.Ct, c.UserId, c.In.After?.At, c.In.After?.Id);
         var shown = rows.Take(ChatRules.ListSize).ToList();
         return new ChatListView(shown, rows.Count > ChatRules.ListSize ? new ChatCursor(shown[^1].UpdatedAt, shown[^1].Id) : null);
@@ -42,8 +42,8 @@ public sealed class ReadChat : Service<Guid, ChatView>
     protected override async ValueTask<Result<ChatView>> Run(Call<Guid> c)
     {
         var batch = c.Sql.Batch();
-        var chat = batch.Add($"select {ChatStore.ConversationColumns} from chat_conversations where id = $1 and user_id = $2", r => ChatStore.ReadConversation(r), c.In, c.UserId);
-        var messages = batch.Add($"select {ChatStore.MessageColumns} from (select {ChatStore.MessageColumns}, seq from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2) order by seq desc limit {Shown + 1}) t order by seq",
+        var chat = batch.Add($"select {ChatStore.ConversationColumns} from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => ChatStore.ReadConversation(r), c.In, c.UserId);
+        var messages = batch.Add($"select {ChatStore.MessageColumns} from (select {ChatStore.MessageColumns}, seq from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2 and deleted_at is null) order by seq desc limit {Shown + 1}) t order by seq",
             r => ChatStore.ReadMessage(r), c.In, c.UserId);
         await batch.RunAsync(c.Ct);
         if (chat.Items.Count != 1) return Error.NotFound();
@@ -61,7 +61,7 @@ public sealed class ReadChatTitle : Service<Guid, string>
     protected override async ValueTask<Result<string>> Run(Call<Guid> c)
     {
         var batch = c.Sql.Batch();
-        var rows = batch.Add("select title from chat_conversations where id = $1 and user_id = $2", r => r.GetString(0), c.In, c.UserId);
+        var rows = batch.Add("select title from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => r.GetString(0), c.In, c.UserId);
         await batch.RunAsync(c.Ct);
         return rows.Items.Count == 1 ? rows.Items[0] : Error.NotFound();
     }
@@ -76,8 +76,8 @@ public sealed class ReadChatAfter : Service<ChatAfter, IReadOnlyList<ChatMessage
     protected override async ValueTask<Result<IReadOnlyList<ChatMessage>>> Run(Call<ChatAfter> c)
     {
         var batch = c.Sql.Batch();
-        var chat = batch.Add("select id from chat_conversations where id = $1 and user_id = $2", r => r.GetGuid(0), c.In.Id, c.UserId);
-        var rows = batch.Add($"select {ChatStore.MessageColumns} from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2) and seq > (select seq from chat_messages where id = $3 and conversation_id = $1) order by seq limit 100",
+        var chat = batch.Add("select id from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => r.GetGuid(0), c.In.Id, c.UserId);
+        var rows = batch.Add($"select {ChatStore.MessageColumns} from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2 and deleted_at is null) and seq > (select seq from chat_messages where id = $3 and conversation_id = $1) order by seq limit 100",
             r => ChatStore.ReadMessage(r), c.In.Id, c.UserId, c.In.After);
         await batch.RunAsync(c.Ct);
         if (chat.Items.Count != 1) return Error.NotFound();
@@ -95,10 +95,10 @@ public sealed class CreateChat : Service<None, Guid>
 
     protected override async ValueTask<Result<Guid>> Run(Call<None> c)
     {
-        var empty = await c.Tx.QueryAsync("select c.id from chat_conversations c where c.user_id = $1 and not exists (select 1 from chat_messages m where m.conversation_id = c.id) order by c.created_at desc limit 1", r => r.GetGuid(0), c.Ct, c.UserId);
+        var empty = await c.Tx.QueryAsync("select c.id from chat_conversations c where c.user_id = $1 and c.deleted_at is null and not exists (select 1 from chat_messages m where m.conversation_id = c.id) order by c.created_at desc limit 1", r => r.GetGuid(0), c.Ct, c.UserId);
         var keep = empty.Count == 1 ? empty[0] : Ids.New();
         await c.Tx.ExecAsync("delete from chat_conversations c where c.user_id = $1 and c.id <> $2 and c.created_at < now() - interval '10 minutes' and not exists (select 1 from chat_messages m where m.conversation_id = c.id)", c.Ct, c.UserId, keep);
-        if (empty.Count == 1) { await c.Tx.ExecAsync("update chat_conversations set updated_at = now() where id = $1 and user_id = $2", c.Ct, keep, c.UserId); return keep; }
+        if (empty.Count == 1) { await c.Tx.ExecAsync("update chat_conversations set updated_at = now() where id = $1 and user_id = $2 and deleted_at is null", c.Ct, keep, c.UserId); return keep; }
         await c.Tx.ExecAsync("insert into chat_conversations (id, user_id) values ($1, $2)", c.Ct, keep, c.UserId);
         return keep;
     }
@@ -118,16 +118,27 @@ public sealed class RenameChat : Service<ChatRename, None>
     }
 
     protected override async ValueTask<Result<None>> Run(Call<ChatRename> c) =>
-        await c.Tx.ExecAsync("update chat_conversations set title = $3 where id = $1 and user_id = $2", c.Ct, c.In.Id, c.UserId, c.In.Title.Trim()) == 1 ? new None() : Error.NotFound();
+        await c.Tx.ExecAsync("update chat_conversations set title = $3 where id = $1 and user_id = $2 and deleted_at is null", c.Ct, c.In.Id, c.UserId, c.In.Title.Trim()) == 1 ? new None() : Error.NotFound();
 }
 
-[NoTool("it deletes a private chat of a person for good")]
-public sealed class DeleteChat : Service<Guid, None>
+/// <summary>Moves a chat of the person into the bin (decision 484): it is gone from the list and cannot be opened, and <see cref="RestoreChat"/> brings it back within 30 days; the housekeeping removes it for good after that (<c>AddBinPurge("chat_conversations")</c>).</summary>
+[NoTool("it deletes a private chat of a person")]
+public sealed class DeleteChat(TimeProvider clock) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
-        await c.Tx.ExecAsync("delete from chat_conversations where id = $1 and user_id = $2", c.Ct, c.In, c.UserId) == 1 ? new None() : Error.NotFound();
+        await Bin.DeleteAsync(c.Tx, ChatRules.BinTable, c.In, c.UserId, clock.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
+}
+
+/// <summary>The Undo of the toast after a chat was deleted: only the person's own chat, and only within 30 days; anything else is 404.</summary>
+[NoTool("it restores a private chat of a person")]
+public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+
+    protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
+        await Bin.RestoreAsync(c.Tx, ChatRules.BinTable, c.In, c.UserId, clock.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
 }
 
 /// <summary>The models the person can pick (the providers that are on). The call to the providers is an Execute service (kept for a minute).</summary>

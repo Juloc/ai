@@ -118,35 +118,46 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
         page.Back("/chat");
         // rename and delete: on a phone in the "⋯" of the bottom pill (the head has no room), on a wide screen as two small icon buttons at the end of the head (ChatPage.css shows one set and hides the other)
         page.Action(new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true });
-        page.Action(new LinkButton($"/chat/{chat.Id}/delete", "chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true });
+        page.Action(new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" });
         page.Add(new ActionBar(null, null,
             new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit },
-            new LinkButton($"/chat/{chat.Id}/delete", "chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }));
+            new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }) { Layout = "" }));
         page.Add(new ChatFrame(_view, _models));
     }
 }
 
-/// <summary>The question before a chat is deleted for good (DIALOG-01). It is the person's own chat: the delete names the owner.</summary>
-[Page("/chat/{id:guid}/delete", "ai.chat", MaxBody = 4096)]
-public sealed class ChatDeletePage(ReadChat read, DeleteChat delete) : Page
+/// <summary>
+/// What the delete of a chat posts (decision 484): the chat goes to the bin at once, no question (it can be undone), and the toast says "Chat gelöscht" with Undo. Only the person's own chat: another's is a 404 (the service names the owner). It takes no get.
+/// </summary>
+[Page("/chat/{id:guid}/delete", "ai.chat", PostOnly = true, MaxBody = 4096)]
+public sealed class ChatDeletePage(DeleteChat delete) : Page
 {
-    private ChatConversation _chat = null!;
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
 
-    public override async ValueTask Load(PageContext c)
-    {
-        var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
-        if (!result.Ok) { c.Fail(result.Error!); return; }
-        _chat = result.Value.Chat;
-    }
+    public override void Define(PageBody page) { }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var done = await c.Run(delete, c.RouteGuid("id") ?? Guid.Empty);
-        return done.Ok ? PageResult.Redirect("/chat", "chat.deleted") : PageResult.From(done.Error!);
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(delete, id);
+        return done.Ok ? PageResult.Redirect("/chat", "chat.deleted", action: new HintAction($"/chat/{id}/undo", "common.undo", Post: true)) : PageResult.From(done.Error!);
     }
+}
 
-    public override void Define(PageBody page) =>
-        page.Title("chat.delete_title").AddDialog(new Confirm("chat.delete_title", "chat.delete_text", "name", _chat.Title.Length > 0 ? _chat.Title : "…", "common.delete", $"/chat/{_chat.Id}/delete", $"/chat/{_chat.Id}") { IconName = Ic.Trash });
+/// <summary>The Undo of the toast after a chat was deleted: it comes out of the bin and is in the list again. Only the person's own chat and only within 30 days; anything else is 404. It takes no get.</summary>
+[Page("/chat/{id:guid}/undo", "ai.chat", PostOnly = true, MaxBody = 4096)]
+public sealed class ChatUndoPage(RestoreChat restore) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override void Define(PageBody page) { }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(restore, id);
+        return done.Ok ? PageResult.Redirect("/chat/" + id, "chat.restored") : PageResult.From(done.Error!);
+    }
 }
 
 /// <summary>The new title of a chat. A chat is named by its first words until the person names it.</summary>
