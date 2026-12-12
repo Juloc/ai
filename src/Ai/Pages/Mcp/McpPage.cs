@@ -5,7 +5,7 @@ using Base.Ui;
 namespace Ai.Mcp;
 
 /// <summary>
-/// The door for the owner's AI agents (docs/MCP.md): a notice while the door is off (its switch is in the settings, card "KI-Agenten"), the agents in a dense table (owner, the apps of their last tool list, waiting requests, last use, state, one button per step), a notice while JulOS is not connected (connected with the base's "Connect to another app")
+/// The door for the owner's AI agents (docs/MCP.md): a notice while the door is off (its switch is in the settings, card "KI-Agenten"), the agents in a dense table (owner, the apps of their last tool list, waiting requests, last use, state; a row opens the agent's own page, which holds the actions: UI-22), a notice while JulOS is not connected (connected with the base's "Connect to another app")
 /// and the newest calls of the history, folded (agent, tool with its app, result; never an argument or an answer). The filter chips (links, <c>?show=</c>, so the list works without script) show from 6 agents on.
 /// </summary>
 [Page("/mcp", "ai.read")]
@@ -83,22 +83,12 @@ public sealed class McpPage(ReadMcp read) : Page
         if (!_view.Enabled) page.Add(new Notice("warn", new T("mcp.door_off"), new Text(" "), new LinkButton("/settings", "mcp.door_link", ButtonKind.Quiet)));
         if (_show.Length > 0 || _rows.Count >= FilterFrom)
             page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
-        page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients", Actions = _canWrite ? RowActions : null });
+        page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients" });
         page.Add(new Pager(_view.Next is { } next ? "/mcp?" + (_show.Length > 0 ? "show=" + _show + "&" : "") + "after=" + Uri.EscapeDataString(next) : null));
         // JulOS: only while it is not connected, and then only the notice that says how (finding 35)
         if (_view.Source is null)
             page.Add(new Card("mcp.source", new Notice("warn", new T("mcp.source_none")),
                 _canWrite ? new El(Tag.P, new LinkButton("/settings/connect", "mcp.connect_link", ButtonKind.Primary) { IconName = Ic.Key }).Class("form-actions") : new Text("")));
         page.Add(new FoldCard("mcp.history", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
-    }
-
-    /// <summary>The buttons of a row: a new key, block or unblock, delete. Each posts to the agent's page (which asks for the proof where a step needs it) or opens the question.</summary>
-    private static void RowActions(ref Html h, McpClientRow r)
-    {
-        var id = r.Client.Id;
-        RowAction.Post(ref h, "/mcp/", id, "", "apps.new_key", Ic.Key, RowKind.Quiet, "do", "key", "/mcp", McpStepUp);
-        if (r.Client.Active) RowAction.Post(ref h, "/mcp/", id, "", "apps.block", "pause", RowKind.Quiet, "do", "block", "/mcp");
-        else RowAction.Post(ref h, "/mcp/", id, "", "apps.unblock", "play", RowKind.Quiet, "do", "unblock", "/mcp", McpStepUp);
-        RowAction.Link(ref h, "/mcp/", id, "/delete", "common.delete", Ic.Trash, RowKind.Danger);
     }
 }

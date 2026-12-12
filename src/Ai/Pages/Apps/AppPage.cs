@@ -72,12 +72,12 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
             new Notice(a.Active ? "ok" : "warn", new T(a.Active ? "apps.active" : "apps.blocked")),
             new El(Tag.P, new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
             new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
-            // the button of a loosening step is its confirmation (AUTH-15, decision 466): unblocking, a new key and a change that widens; blocking asks for nothing
-            _canWrite ? new Form("/apps/" + a.Id,
-                new HiddenField("do", a.Active ? "block" : "unblock"),
-                new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" },
-                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }).Class("form-actions")) { Confirms = a.Active ? null : AppStepUp } : new Text(""),
-            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }).Class("form-actions")) { Confirms = AppStepUp } : new Text("")));
+            // the actions of the entry's page stand in ONE row, Delete apart at the right (UI-22, decision 486); on a phone the row wraps as a whole. The button of a loosening step is its confirmation (AUTH-15, decision 466): unblocking and a new key ask for the proof, blocking asks for nothing
+            _canWrite ? new El(Tag.Div,
+                new Form("/apps/" + a.Id, new HiddenField("do", a.Active ? "block" : "unblock"),
+                    new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" }) { Layout = "", Confirms = a.Active ? null : AppStepUp },
+                new Form("/apps/" + a.Id, new HiddenField("do", "key"), new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }) { Layout = "", Confirms = AppStepUp },
+                new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true }).Class("form-actions").Class("actions-row") : new Text("")));
         page.Add(new Card("apps.entry",
             new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
             _canWrite

@@ -112,7 +112,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
     }
 
     private IComponent Step(string value, string labelKey, string icon, bool loosens) =>
-        new Form("/mcp/" + _view.Client.Id, new HiddenField("do", value), new Button(labelKey, ButtonKind.Outline) { IconName = icon }) { Confirms = loosens ? McpPage.McpStepUp : null };
+        new Form("/mcp/" + _view.Client.Id, new HiddenField("do", value), new Button(labelKey, ButtonKind.Outline) { IconName = icon }) { Layout = "", Confirms = loosens ? McpPage.McpStepUp : null };
 
     public override void Define(PageBody page)
     {
@@ -120,9 +120,12 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         page.TitleOf(k.Name).Back("/mcp");
         if (_canWrite)
         {
-            if (!k.IsChat) page.Action(Step("key", "apps.new_key", Ic.Key, true));          // the chat agent of a person has no key and gets none
-            page.Action(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play", !k.Active));
-            page.Action(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
+            // the actions of the agent's own page stand in ONE row, Delete apart at the right (UI-22, decision 486); the list's rows carry none
+            var actions = new List<IComponent>();
+            if (!k.IsChat) actions.Add(Step("key", "apps.new_key", Ic.Key, true));          // the chat agent of a person has no key and gets none
+            actions.Add(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play", !k.Active));
+            actions.Add(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true });
+            page.Add(new El(Tag.Div, [.. actions]).Class("form-actions").Class("actions-row"));
         }
         var main = new List<IComponent>();
         if (_newKey is not null) main.Add(new Card("mcp.key_title", [new Muted("mcp.key_once"), new CopyText(_newKey, "apps.key_copy"), .. McpTags.HowTo(_origin, _newKey)]));
