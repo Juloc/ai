@@ -2,6 +2,8 @@
 
 The owner's wish (12 Dec): the AI reads his mail and helps him put his life in order. Built after the current version is released.
 
+> **Changed (12 Dec, the owner's decision):** mail becomes its own family app with its own chief; the AI reaches it only through Mail's tools, like To-Do and Calendar. The mail parts below (mailbox, password, IMAP, SMTP, MailKit) move to the Mail app. The AI keeps the chat side: the morning overview, the approval cards and the suggestion cards.
+
 ## The owner's answers (12 Dec)
 
 - **Mailbox:** Gmail, through IMAP and SMTP with an app password that the owner makes at Google and types into the AI himself.
