@@ -249,11 +249,16 @@ public sealed class ChatTests
     }
 
     [Fact]
-    public void The_title_is_the_first_sixty_characters_of_the_first_message()
+    public void The_title_is_the_start_of_the_first_message_cut_at_a_word_with_an_ellipsis()
     {
         Assert.Equal("", ChatRules.TitleFrom("   "));
         Assert.Equal("a b c", ChatRules.TitleFrom("  a\n b\t c  "));
         Assert.Equal(60, ChatRules.TitleFrom(new string('x', 200)).Length);
+        var cut = ChatRules.TitleFrom("Wie koche ich einen guten Reis, der nicht klebt und trotzdem weich bleibt? Gib mir ein Rezept");
+        Assert.EndsWith("…", cut);
+        Assert.True(cut.Length <= 60);
+        Assert.Equal("Wie koche ich einen guten Reis, der nicht klebt und…", cut);          // cut at a word, never mid-word
+        Assert.Equal("short stays", ChatRules.TitleFrom("short stays"));
         var emoji = ChatRules.TitleFrom(string.Concat(Enumerable.Repeat("😀", 100)));
         Assert.False(char.IsHighSurrogate(emoji[^1]));
     }

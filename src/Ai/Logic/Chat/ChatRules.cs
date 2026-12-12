@@ -24,16 +24,18 @@ public static class ChatRules
 
     public static readonly string[] ErrorCodes = ["provider_error", "provider_unavailable", "provider_not_ready", "plan_limit", "budget_exceeded", "timeout", "no_model", "unknown_model", "stream.failed", "too_many_rounds", "ai_disabled", "turn_running", "bad_request"];
 
-    /// <summary>The title of a chat from its first message: blanks collapsed, the first 60 characters (never half a surrogate pair). Empty for an empty text.</summary>
+    /// <summary>The title of a chat from its first message: blanks collapsed, at most 60 characters, cut at a word with "…" when it is longer (never half a surrogate pair). Empty for an empty text.</summary>
     public static string TitleFrom(string? text)
     {
         text = Clean(text);
         if (string.IsNullOrWhiteSpace(text)) return "";
         var one = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (one.Length <= TitleChars) return one;
-        var cut = one[..TitleChars];
+        var cut = one[..(TitleChars - 1)];          // room for the "…"
         if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1];
-        return cut;
+        // back to the end of the last whole word, when there is one that is not tiny (when the cut fell on a blank the words before it are whole)
+        if (one[cut.Length] != ' ' && cut.LastIndexOf(' ') is var space and >= 15) cut = cut[..space];
+        return cut.TrimEnd(' ', ',', ';', ':', '-') + "…";
     }
 
     /// <summary>

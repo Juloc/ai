@@ -41,13 +41,14 @@ function start(root) {
     const known = (model.selectedOptions[0]?.dataset.efforts ?? '').split(',').filter(Boolean);
     for (const o of effort.options) { const off = o.value !== '' && !known.includes(o.value); o.hidden = off; o.disabled = off; }
     if (effort.selectedOptions[0]?.disabled) effort.value = '';
+    effort.hidden = known.length === 0;          // a model without levels has nothing to choose: the picker is not there
   };
   model?.addEventListener('change', fitEffort);
   fitEffort();
 
   // ---- what is written ----
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-  const toBottom = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+  const toBottom = (smooth = true) => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
   const nearBottom = () => document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 160;
   const bubble = (who, text) => {
     const msg = el('div', 'msg ' + who);
@@ -56,6 +57,7 @@ function start(root) {
     msg.append(b);
     return { msg, p: b.firstChild };
   };
+  let lastText = '';          // what the last turn sent: "Nochmal senden" sends it again
   const note = (text, cls) => { const p = el('p', 'chat-note ' + (cls ?? ''), text); p.setAttribute('role', 'status'); live.append(p); return p; };
   const step = (name, state) => {
     const row = el('div', 'step');
@@ -74,12 +76,14 @@ function start(root) {
   const setRunning = (on) => {
     running = on;
     send.disabled = on || off;
+    send.hidden = on;          // the Stop button takes the place of Send, so nothing around them moves
     stop.hidden = !on;
     box.readOnly = on;
     root.classList.toggle('streaming', on);
   };
 
   async function run(text) {
+    lastText = text;
     setRunning(true);
     thread.querySelector('.thread-empty')?.remove();
     const mine = bubble('me', text);
@@ -154,13 +158,29 @@ function start(root) {
       try {
         const part = await fetch(data.part + messageId, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' } });
         if (part.ok) {
-          thread.append(fragment(await part.text()));          // the markup of the server's own part, the one place that parses markup (SEC-05)
+          const made = fragment(await part.text());          // the markup of the server's own part, the one place that parses markup (SEC-05)
+          // the first turn names the chat: the head shows the name at once
+          const named = made.querySelector?.('[data-chat-title]');
+          if (named) {
+            const title = named.dataset.chatTitle;
+            const head = document.querySelector('.page-head h1, main h1');
+            if (title && head) head.textContent = title;
+            if (title) document.title = document.title.replace(/^[^·]*/, title + ' ');
+            named.remove();
+          }
+          thread.append(made);
         }
       } catch { /* the stored messages show after a reload */ }
     }
     live.replaceChildren();
     live.hidden = true;
-    if (failed) { note(errorText(failed), 'chat-error'); live.hidden = false; }
+    if (failed) {
+      note(errorText(failed), 'chat-error'); live.hidden = false;
+      const again = el('button', 'btn outline', data.tRetry || '');
+      again.type = 'button';
+      again.addEventListener('click', () => { if (!running) run(lastText); });
+      live.append(again);
+    }
     else if (aborted) { note(data.tStopped); live.hidden = false; }
     setRunning(false);
     box.focus({ preventScroll: true });
@@ -174,5 +194,8 @@ function start(root) {
     run(text);
   });
   stop.addEventListener('click', () => control?.abort());
-  toBottom();
+  // a chat opens at its last message: at once (no slow scroll that the layout can still change under), and again when the page and its fonts are done
+  toBottom(false);
+  window.addEventListener('load', () => toBottom(false));
+  document.fonts?.ready.then(() => toBottom(false));
 }

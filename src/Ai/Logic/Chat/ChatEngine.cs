@@ -209,7 +209,7 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
             // what was said is kept, also when the turn did not end well
             Guid? answer = null;
             if (text.Length > 0 || result == "ok" && calls.Count > 0)
-                answer = await store.AddAsync(input.UserId, input.ConversationId, "assistant", text.ToString(), CancellationToken.None, inputTokens: (int)Math.Min(int.MaxValue, tin), outputTokens: (int)Math.Min(int.MaxValue, tout));
+                answer = await store.AddAsync(input.UserId, input.ConversationId, "assistant", text.ToString(), CancellationToken.None, toolState: result == "aborted" ? "stopped" : null, inputTokens: (int)Math.Min(int.MaxValue, tin), outputTokens: (int)Math.Min(int.MaxValue, tout));
             if (result == "aborted") return;
             if (failure is not null) { w.TryWrite(new ChatFailed(failure.Code, failure.Message)); return; }
             if (calls.Count == 0) { w.TryWrite(new ChatDone(totalIn, totalOut)); return; }

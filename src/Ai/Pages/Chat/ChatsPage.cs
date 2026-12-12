@@ -41,9 +41,9 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
         page.Title("chat.title").Sub("chat.sub");
         // "New chat" is the page's primary link, so the phone shows it as the round "+" and the wide screen as a button (the base's bar takes only links). Creating a chat changes something, so it is a POST (SEC-04):
         // with script ChatsPage.js sends the form below when the link is pressed (it is hidden by ChatsPage.css); without script the link leads to /chat/new, a page with the button (PAGE-01)
-        page.Add(new ActionBar(null, null, new LinkButton("/chat/new", "chat.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        page.Action(new LinkButton("/chat/new", "chat.new", ButtonKind.Primary) { IconName = Ic.Plus });
         page.Add(new Form("/chat", new Button("chat.new")) { Layout = "" });
-        if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text"))); return; }
+        if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text", "/chat/new", "chat.new"))); return; }
         var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new ChatWhen(x.UpdatedAt)) { Href = "/chat/" + x.Id });
         page.Add(new Card(null, new RowList(rows)) { Flush = true });
         if (_view.Next is { } next) page.Add(new LinkButton("/chat?before=" + Text(next), "chat.older", ButtonKind.Outline));
@@ -83,8 +83,9 @@ public sealed class ChatTitle(string title) : IComponent
 /// comes back (PAGE-01), the same engine, the same checks. Not the person's chat, or not there: 404.
 /// </summary>
 [Page("/chat/{id:guid}", "ai.chat", MaxBody = 96 * 1024)]
-// Budget: the page reads the chat (ONE batch) and asks the models for the select (an Execute service that the providers' list cache answers); the messages shown are capped at 200 (ReadChat).
-[Budget(Kb = 250)]
+// Budget: the page reads the chat (ONE batch) and asks the models for the select (an Execute service that the providers' list cache answers; it reads the switch and the provider flags on its own connections: two more trips, which is why 5);
+// the messages shown are capped at 200 (ReadChat).
+[Budget(Kb = 250, Trips = 5)]
 public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn run) : Page
 {
     private ChatView _view = null!;
@@ -182,16 +183,29 @@ public sealed class ChatRenamePage(ReadChat read, RenameChat rename) : Page
 /// is always the server's. Only the person's own chat: the read names the owner.
 /// </summary>
 [Part("/chat/{id:guid}/turn/{after:guid}", "ai.chat")]
-public sealed class ChatTurnPart(ReadChatAfter read) : Part
+public sealed class ChatTurnPart(ReadChatAfter read, ReadChatTitle readTitle) : Part
 {
     private IReadOnlyList<ChatMessage> _messages = [];
+    private string _title = "";
 
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, new ChatAfter(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("after") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _messages = result.Value;
+        var title = await c.Run(readTitle, c.RouteGuid("id") ?? Guid.Empty);
+        if (title.Ok) _title = title.Value;
     }
 
-    public override IComponent Define() => new ChatThread(_messages);
+    /// <summary>The messages, and the chat's name as a hidden mark the script takes (the first turn names the chat: the head shows it at once).</summary>
+    public override IComponent Define() => new TitledThread(_title, _messages);
+
+    private sealed class TitledThread(string title, IReadOnlyList<ChatMessage> messages) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            if (title.Length > 0) { h.Open(Tag.Span); h.Flag(Attr.Hidden); h.Set(Attr.Data("chat-title"), title); h.Close(Tag.Span); }
+            new ChatThread(messages).Write(ref h);
+        }
+    }
 }

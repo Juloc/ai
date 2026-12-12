@@ -23,6 +23,7 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages) : IComponent
                 case "assistant" when m.Text.Length > 0:
                     h.Open(Tag.Div); h.Class("msg"u8); h.Class("ai"u8);
                     h.Open(Tag.Div); h.Class("bubble"u8); h.Class("md"u8); new Markdown(m.Text).Write(ref h); h.Close(Tag.Div);
+                    if (m.ToolState == "stopped") { h.Open(Tag.P); h.Class("msg-stopped"u8); h.T("chat.js.stopped"); h.Close(Tag.P); }          // an answer the person stopped keeps its mark after a reload
                     h.Open(Tag.Div); h.Class("msg-copy"u8); new CopyText(m.Text, "chat.copy").Write(ref h); h.Close(Tag.Div);
                     h.Close(Tag.Div);
                     break;

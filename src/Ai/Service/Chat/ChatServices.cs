@@ -52,6 +52,21 @@ public sealed class ReadChat : Service<Guid, ChatView>
     }
 }
 
+/// <summary>The title of one of the person's chats (empty while it has none): for the head of the page after the first turn named the chat.</summary>
+[NoTool("it shows the private chats of a person")]
+public sealed class ReadChatTitle : Service<Guid, string>
+{
+    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+
+    protected override async ValueTask<Result<string>> Run(Call<Guid> c)
+    {
+        var batch = c.Sql.Batch();
+        var rows = batch.Add("select title from chat_conversations where id = $1 and user_id = $2", r => r.GetString(0), c.In, c.UserId);
+        await batch.RunAsync(c.Ct);
+        return rows.Items.Count == 1 ? rows.Items[0] : Error.NotFound();
+    }
+}
+
 /// <summary>The messages that came after one message of a chat (the turn that message started): what the page swaps in when the answer is done.</summary>
 [NoTool("it shows the private chats of a person")]
 public sealed class ReadChatAfter : Service<ChatAfter, IReadOnlyList<ChatMessage>>

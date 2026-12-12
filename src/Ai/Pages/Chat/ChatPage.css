@@ -1,5 +1,7 @@
 /* The chat page (stopgap until base has a chat part, C-14). Only tokens of the base: the colours follow the look, light and dark. */
-.chat { display: flex; flex-direction: column; gap: var(--s3); width: 100%; max-width: 820px; margin-inline: auto; }
+/* the chat fills the height of the screen, so the composer stands at the bottom also while the chat is empty or short (a phone: near the thumb) */
+.chat { display: flex; flex-direction: column; gap: var(--s3); width: 100%; max-width: 820px; margin-inline: auto; min-height: calc(100dvh - 14rem); }
+.chat .thread { flex: 1 1 auto; }
 /* Rename and delete are written twice: in the head (two icon buttons) and in the bar at the bottom (the "⋯" of the phone's pill). One set shows, by width. */
 @media (max-width: 899px) { .shell-main .page-head:has(> .page-actions) { display: none; } }     /* the phone's head carries the title; without its actions this one would be an empty row */
 @media (min-width: 900px) {
@@ -61,14 +63,22 @@ body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe
 .composer-choices { display: flex; align-items: center; gap: var(--s2); min-width: 0; flex: 1 1 auto; }
 .composer-choices select { min-height: 36px; min-width: 0; max-width: 100%; font-size: var(--text-s); }
 .composer-choices select[name=model] { flex: 1 1 auto; }
-.composer-choices select[name=effort] { flex: 0 1 8.5em; }
-.composer-go { display: flex; align-items: center; gap: var(--s2); flex: none; }
+.composer-choices select[name=effort] { flex: 0 0 auto; width: auto; min-width: 5.5em; }
+.composer-choices select[name=effort][hidden] { display: none; }
+.composer-choices select[name=model] { text-overflow: ellipsis; }
+/* Send and Stop take the same place and the same width, so nothing moves while an answer streams; Stop is the strong red button */
+.composer-go { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: none; min-width: 7.5rem; }
+.composer-go .btn { min-width: 7.5rem; justify-content: center; }
+.composer-go [hidden] { display: none; }
 .composer-stop[hidden] { display: none; }
 @media (min-width: 900px) {
   .composer { bottom: var(--s4); }
   body:has(.composer textarea:focus) .composer { bottom: var(--s4); }
 }
 @media (max-width: 420px) {
-  .composer-choices select[name=effort] { flex-basis: 6.5em; }
+  .composer-go, .composer-go .btn { min-width: 6.5rem; }
   .bubble { padding: var(--s3); }
 }
+
+/* a stopped answer keeps its mark after a reload */
+.msg-stopped { margin: 0; padding-left: var(--s2); color: var(--text-3); font: 500 var(--text-xs)/1.4 var(--font); }

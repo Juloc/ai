@@ -13,7 +13,7 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
 
     private static readonly string[] States = ["running", "waiting", "ok", "error", "denied", "ended", "unclear", "not_permitted", "unavailable", "unknown_tool", "blocked"];
     private static readonly string[] Notices = ["tools_text_only", "tools_off", "tools_blocked"];
-    private static readonly string[] Words = ["stopped", "waiting"];
+    private static readonly string[] Words = ["stopped", "waiting", "retry"];
 
     // the attributes and the text keys, made once (the words the script writes: states of a tool step, notices, errors)
     private static readonly (Attr Attr, string Key)[] Texts =
@@ -65,7 +65,7 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             h.Open(Tag.Div); h.Class("composer-bar"u8);
             Choices(ref h);
             h.Open(Tag.Div); h.Class("composer-go"u8);
-            h.Open(Tag.Button); h.Class("btn"u8); h.Class("quiet"u8); h.Class("composer-stop"u8); h.Set(Attr.Type, "button"); h.Flag(Attr.Hidden);
+            h.Open(Tag.Button); h.Class("btn"u8); h.Class("dgo"u8); h.Class("composer-stop"u8); h.Set(Attr.Type, "button"); h.Flag(Attr.Hidden);
             Icon.Write(ref h, Ic.X); h.Open(Tag.Span); h.T("chat.stop"); h.Close(Tag.Span); h.Close(Tag.Button);
             if (off)
             {
@@ -96,12 +96,13 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             h.Close(Tag.Select);
             if (efforts.Length > 0)
             {
+                var known = models.Models.FirstOrDefault(m => m.Id == chosen)?.Efforts ?? efforts;
                 h.Open(Tag.Label); h.Class("sr-only"u8); h.Set(Attr.For, "f-effort"); h.T("chat.effort"); h.Close(Tag.Label);
-                h.Open(Tag.Select); h.Class("select"u8); h.Class("sm"u8); h.Set(Attr.Id, "f-effort"); h.Set(Attr.NameOf, "effort"); h.Set(DataChosen, chat.Effort ?? "");
+                h.Open(Tag.Select); h.Class("select"u8); h.Class("sm"u8); h.Set(Attr.Id, "f-effort"); h.Set(Attr.NameOf, "effort"); h.Set(DataChosen, chat.Effort ?? ""); if (known.Length == 0) h.Flag(Attr.Hidden);
                 h.Open(Tag.Option); h.Set(Attr.Value, ""); h.T("chat.effort_default"); h.Close(Tag.Option);
                 foreach (var e in efforts)
                 {
-                    h.Open(Tag.Option); h.Set(Attr.Value, e); if (e == chat.Effort) h.Flag(Attr.Selected); h.Text(e); h.Close(Tag.Option);
+                    h.Open(Tag.Option); h.Set(Attr.Value, e); if (e == chat.Effort) h.Flag(Attr.Selected); if (!h.TryT("chat.effort." + e)) h.Text(e); h.Close(Tag.Option);
                 }
                 h.Close(Tag.Select);
             }
