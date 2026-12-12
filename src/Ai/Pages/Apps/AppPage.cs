@@ -76,7 +76,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
             _canWrite ? new Form("/apps/" + a.Id,
                 new HiddenField("do", a.Active ? "block" : "unblock"),
                 new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" },
-                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }).Class("form-actions")) { Confirms = a.Active ? null : AppStepUp } : new Text(""),
+                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }).Class("form-actions")) { Confirms = a.Active ? null : AppStepUp } : new Text(""),
             _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }).Class("form-actions")) { Confirms = AppStepUp } : new Text("")));
         page.Add(new Card("apps.entry",
             new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
@@ -86,7 +86,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
     }
 }
 
-/// <summary>The question before an app is deleted for good with its usage (DIALOG-01). A step with a step-up (AUTH-15).</summary>
+/// <summary>The question before an app is deleted for good with its usage: a small dialog over the app's page (decisions 483, 485; with script, else a page). Deleting cannot be undone (it revokes the key), so it is asked, not binned. A step with a step-up (AUTH-15).</summary>
 [Page("/apps/{id:guid}/delete", "ai.write", MaxBody = 4096)]
 public sealed class AppDeletePage(ReadApp read, DeleteApp delete) : Page
 {
@@ -106,5 +106,5 @@ public sealed class AppDeletePage(ReadApp read, DeleteApp delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("apps.delete_title").AddDialog(new Confirm("apps.delete_title", "apps.delete_text", "name", _app.Name, "common.delete", $"/apps/{_app.Id}/delete", $"/apps/{_app.Id}") { IconName = Ic.Trash, Fields = [(Base.Service.StepUpRule.ButtonField, AppPage.AppStepUp)] });
+        page.TitleOf(_app.Name).AddDialog(new Confirm("apps.delete_title", "apps.delete_text", "name", _app.Name, "common.delete_for_good", $"/apps/{_app.Id}/delete", $"/apps/{_app.Id}") { IconName = Ic.Trash, TitleValues = [("name", _app.Name)], Fields = [(Base.Service.StepUpRule.ButtonField, AppPage.AppStepUp)] });
 }

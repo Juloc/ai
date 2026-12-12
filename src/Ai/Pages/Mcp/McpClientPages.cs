@@ -122,7 +122,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         {
             if (!k.IsChat) page.Action(Step("key", "apps.new_key", Ic.Key, true));          // the chat agent of a person has no key and gets none
             page.Action(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play", !k.Active));
-            page.Action(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
+            page.Action(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
         }
         var main = new List<IComponent>();
         if (_newKey is not null) main.Add(new Card("mcp.key_title", [new Muted("mcp.key_once"), new CopyText(_newKey, "apps.key_copy"), .. McpTags.HowTo(_origin, _newKey)]));
@@ -174,7 +174,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
     private static IComponent Fact(string labelKey, IComponent value) => new El(Tag.Div, new El(Tag.Span, new T(labelKey)).Class("muted"), value).Class("ag-fact");
 }
 
-/// <summary>The question before a client is deleted (DIALOG-01); its lines stay in the history by name.</summary>
+/// <summary>The question before a client is deleted: a small dialog over the client's page (decisions 483, 485); it cannot be undone (the key is revoked), so it is asked, not binned. Its lines stay in the history by name.</summary>
 [Page("/mcp/{id:guid}/delete", "ai.write", MaxBody = 4096)]
 public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient delete) : Page
 {
@@ -194,7 +194,7 @@ public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient dele
     }
 
     public override void Define(PageBody page) =>
-        page.Title("mcp.delete_title").AddDialog(new Confirm("mcp.delete_title", "mcp.delete_text", "name", _client.Name, "common.delete", $"/mcp/{_client.Id}/delete", $"/mcp/{_client.Id}") { IconName = Ic.Trash });
+        page.TitleOf(_client.Name).AddDialog(new Confirm("mcp.delete_title", "mcp.delete_text", "name", _client.Name, "common.delete_for_good", $"/mcp/{_client.Id}/delete", $"/mcp/{_client.Id}") { IconName = Ic.Trash, TitleValues = [("name", _client.Name)] });
 }
 
 /// <summary>
