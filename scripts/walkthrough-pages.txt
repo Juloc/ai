@@ -24,6 +24,8 @@
 /base/catalog?only=part-that-arrives-later
 # the pages of the gateway (A2, A3)
 /providers
+/providers/openai
+/providers/codex
 /models
 /apps
 /apps/new
@@ -38,10 +40,9 @@
 /mcp/00000000-0000-7000-8000-0000000000c2/owner
 /mcp/00000000-0000-7000-8000-0000000000c1/delete
 \n
-# the chat: the list, a long chat with tool steps and answers in Markdown, a short one, an empty one, the rename form and the question before a delete
+# the chat: the list, a long chat with tool steps and answers in Markdown, a short one, an empty one, the rename dialog (the delete is a POST with no page)
 /chat
 /chat/00000000-0000-7000-8000-0000000000e1
 /chat/00000000-0000-7000-8000-0000000000e2
 /chat/00000000-0000-7000-8000-0000000000e3
 /chat/00000000-0000-7000-8000-0000000000e2/rename
-/chat/00000000-0000-7000-8000-0000000000e2/delete
