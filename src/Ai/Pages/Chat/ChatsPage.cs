@@ -116,12 +116,10 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
         var chat = _view.Chat;
         if (chat.Title.Length > 0) page.TitleOf(chat.Title); else page.Title("chat.untitled");
         page.Back("/chat");
-        // rename and delete: on a phone in the "⋯" of the bottom pill (the head has no room), on a wide screen as two small icon buttons at the end of the head (ChatPage.css shows one set and hides the other)
-        page.Action(new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Dialog = true });
-        page.Action(new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" });
+        // rename and delete: ONE bar (decision 489): in the page head on a computer, the pill on a phone. Delete is posted at once (the chat goes to the bin, the toast has Undo)
         page.Add(new ActionBar(null, null,
             new LinkButton($"/chat/{chat.Id}/rename", "chat.rename", ButtonKind.Quiet) { IconName = Ic.Edit, Dialog = true },
-            new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }) { Layout = "" }));
+            new Form($"/chat/{chat.Id}/delete", new Button("chat.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }) { Layout = "" }) { Pill = true, InHeadWide = true });
         page.Add(new ChatFrame(_view, _models));
     }
 }
