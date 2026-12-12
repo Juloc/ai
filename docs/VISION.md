@@ -15,7 +15,7 @@ The owner, 12 Dec: the apps and the AI should help him make his life better, so 
 
 The owner, 12 Dec: the AI recognises his patterns and helps him not to buy rubbish, and to find positive things another way, so that he builds money and a life.
 
-- **Patterns.** Examples: buying to lift the mood, at certain hours, after a long day or a full calendar. The AI finds them from Finance and Belege (what, when, where, how much), Calendar and To-Do (how full the day was), and later health (sleep, mood). It looks only at that person's own data.
+- **Patterns.** Examples: buying to lift the mood, at certain hours, after a long day or a full calendar. The AI finds them from Finance and Belege (what, where, how much; the hour comes from Belege, since bank rows carry only the day), Calendar and To-Do (how full the day was), and later health (sleep, mood). It looks only at that person's own data.
 - **A pattern is a memory line.** It is saved only after his press ("Mir fällt auf: … Soll ich mir das merken?"). It stands on the memory page, where he can change or delete it.
 - **Gentle, never preachy.** At most one hint a day:
   - Before, when the hour and the kind of day fit a known pattern ("Langer Tag heute. Lust auf einen Spaziergang statt Shopping?").
@@ -55,7 +55,7 @@ The owner, 12 Dec: the AI recognises his patterns and helps him not to buy rubbi
 | Body and routine record, what may be shared | **health** | unchanged. It offers read tools for the person, off until that person turns them on |
 | Mailbox, password, IMAP/SMTP | **Mail** (own app) | the AI only uses Mail's tools |
 | Pattern finding, hints, weekly "joy without money", savings goal cards | **AI** | patterns are memory lines; at most one hint a day; can be switched off |
-| Finance read tools: bookings, sums, budgets, savings goals; write: a savings goal | **Finance** | off until the person turns them on; never IBANs, account numbers or a share's data; answers marked not kept |
+| Finance tools: read bookings, budgets, forecast and net worth (they exist); still missing are sums per category, weekday or month, savings goals (read and add), and the switch for each person | **Finance** | off until the person turns them on; never IBANs, account numbers or a share's data; answers marked not kept |
 | Belege read tools: receipts with time, shop and items | **Belege** | off until the person turns them on; answers marked not kept |
 | Tools of To-Do, Calendar, Files | each app | a read tool and write tools behind JulOS approvals |
 
