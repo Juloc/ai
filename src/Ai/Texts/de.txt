@@ -106,6 +106,7 @@ apps.used = Heute verbraucht: {day} Tokens, diesen Monat: {month} Tokens.
 apps.block = Sperren
 apps.unblock = Entsperren
 apps.new_key = Neuer Schlüssel
+apps.more = Weitere Einstellungen
 apps.entry = Der Eintrag
 apps.read_only = Du darfst die Apps ansehen, aber nicht ändern.
 apps.delete_title = Diese App löschen?

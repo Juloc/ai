@@ -106,6 +106,7 @@ apps.used = Used today: {day} tokens, this month: {month} tokens.
 apps.block = Block
 apps.unblock = Unblock
 apps.new_key = New key
+apps.more = More settings
 apps.entry = The entry
 apps.read_only = You may look at the apps but not change them.
 apps.delete_title = Delete this app?
