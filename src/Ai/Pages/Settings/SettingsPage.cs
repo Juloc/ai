@@ -12,7 +12,7 @@ namespace Ai.Settings;
 /// Turning the AI on or raising the reserve loosens, so those go to the service that asks for the proof (AUTH-15), as before on the providers page.
 /// </summary>
 // Budget: the card reads the switch (one service) and asks the providers for their models (an Execute service that the list cache answers); the appearance card reads nothing (PERF-02).
-[Budget(Calls = 3, Trips = 3)]
+[Budget(Calls = 3, Trips = 4)]      // the AI card (state, models) and the person's appearance (user test 12 Dec: the AI switch moved here)
 [Page("/settings", Permissions.Session, MaxBody = 4096)]
 public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, SaveAiSettings save, WidenAiSettings widen) : Page
 {

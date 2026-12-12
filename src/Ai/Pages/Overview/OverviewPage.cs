@@ -4,6 +4,7 @@ namespace Ai.Overview;
 
 /// <summary>The home of the app: whether the AI is on, and each provider with its switch. Reads one service (one statement batch); nothing asks a provider here.</summary>
 [Page("/", "ai.read")]
+[Budget(Trips = 4)]      // the state, the totals and the last 7 days of usage (the usage page folded in, user test 12 Dec)
 public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, ReadUsage readUsage) : Page
 {
     private AiOverview _view = null!;

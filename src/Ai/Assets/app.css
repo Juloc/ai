@@ -36,11 +36,6 @@
 /* the Codex card has five steps: one wrapping row in reading order (the sign-in, which Enter sends, first), not five rows right-aligned in reverse */
 .form-actions.ag-actions { justify-content: flex-start; }
 
-/* Phone bar and tables (found at 375 px). The bar holds five places (Providers, People and Settings stand at the foot, see AiHost) and, on a page with actions, the round "+" and the "⋯" after them.
- * The base gives every place 58 px, which with the "+" is wider than 375 px: the last place ("Agents") ended under the fade, cut off. Narrower places (the word stays whole) fit. The shorter label "Agents" is nav.mcp. */
-@media (max-width: 599px) {
-  .shell-tabs .tabs-scroll { gap: 2px; }
-  .shell-tabs .tabs-scroll > .tab { min-width: 0; padding-inline: 4px; }
-}
+/* Tables (found at 375 px). The phone bar is the base's fixed row of four places and "More" (base 2.0.0-dev.70); the app no longer styles it. */
 /* A table sits in a wrapper that scrolls sideways; the rows slide in by 14 px (head-rise), and for that moment the wrapper had a vertical scroll bar of its own: "a small inner scroll box". It never scrolls vertically. */
 .table-wrap { overflow-y: hidden; }
