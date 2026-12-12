@@ -35,3 +35,12 @@
 .switch-text > span:first-child { white-space: normal; }
 /* the Codex card has five steps: one wrapping row in reading order (the sign-in, which Enter sends, first), not five rows right-aligned in reverse */
 .form-actions.ag-actions { justify-content: flex-start; }
+
+/* Phone bar and tables (found at 375 px). The base's bar scrolls sideways under a fade at both ends and gives every place 58 px; the fifth place ("Agents") ended under the fade, cut off, and the round "+" stood beside it.
+ * Narrower places (the word stays whole) let the app's five places show without scrolling; People and Settings scroll in. The shorter label "Agents" is nav.mcp. */
+@media (max-width: 599px) {
+  .shell-tabs .tabs-scroll { gap: 2px; }
+  .shell-tabs .tabs-scroll > .tab { min-width: 0; padding-inline: 4px; }
+}
+/* A table sits in a wrapper that scrolls sideways; the rows slide in by 14 px (head-rise), and for that moment the wrapper had a vertical scroll bar of its own: "a small inner scroll box". It never scrolls vertically. */
+.table-wrap { overflow-y: hidden; }

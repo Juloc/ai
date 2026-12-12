@@ -10,6 +10,9 @@ namespace Ai.Apps;
 [Page("/apps/{id:guid}", "ai.read", MaxBody = 8192, KeepOnStepUp = ["name", "allowed", "daily", "monthly", "rate", "fallback"])]
 public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
 {
+    /// <summary>The purpose of the steps of <see cref="WidenApp"/>, <see cref="UnblockApp"/>, <see cref="RotateAppKey"/> and <see cref="DeleteApp"/>; the form buttons name it (decision 466).</summary>
+    internal const string AppStepUp = "ai.app";
+
     private AppRow _row = null!;
     private bool _canWrite;
     private string? _newKey;
@@ -69,15 +72,16 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
             new Notice(a.Active ? "ok" : "warn", new T(a.Active ? "apps.active" : "apps.blocked")),
             new El(Tag.P, new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
             new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
+            // the button of a loosening step is its confirmation (AUTH-15, decision 466): unblocking, a new key and a change that widens; blocking asks for nothing
             _canWrite ? new Form("/apps/" + a.Id,
                 new HiddenField("do", a.Active ? "block" : "unblock"),
                 new El(Tag.Div, new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" },
-                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }).Class("form-actions")) : new Text(""),
-            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }).Class("form-actions")) : new Text("")));
+                    new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }).Class("form-actions")) { Confirms = a.Active ? null : AppStepUp } : new Text(""),
+            _canWrite ? new Form("/apps/" + a.Id, new HiddenField("do", "key"), new El(Tag.Div, new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }).Class("form-actions")) { Confirms = AppStepUp } : new Text("")));
         page.Add(new Card("apps.entry",
             new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
             _canWrite
-                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")])
+                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")]) { Confirms = AppStepUp }
                 : new El(Tag.P, new T("apps.read_only")).Class("muted")));
     }
 }
@@ -102,5 +106,5 @@ public sealed class AppDeletePage(ReadApp read, DeleteApp delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("apps.delete_title").AddDialog(new Confirm("apps.delete_title", "apps.delete_text", "name", _app.Name, "common.delete", $"/apps/{_app.Id}/delete", $"/apps/{_app.Id}") { IconName = Ic.Trash });
+        page.Title("apps.delete_title").AddDialog(new Confirm("apps.delete_title", "apps.delete_text", "name", _app.Name, "common.delete", $"/apps/{_app.Id}/delete", $"/apps/{_app.Id}") { IconName = Ic.Trash, Fields = [(Base.Service.StepUpRule.ButtonField, AppPage.AppStepUp)] });
 }

@@ -41,7 +41,7 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
             new Form("/mcp/new",
                 new FormControl("name", "mcp.name", Form, maxLength: McpRules.MaxNameLength).Required().Hints("off").Raw(),
                 new FormControl("expires", "mcp.expires", Form, ControlKind.Date).Hint("mcp.expires_hint"),
-                new El(Tag.Div, new Button("mcp.create") { IconName = Ic.Plus }).Class("form-actions"))));
+                new El(Tag.Div, new Button("mcp.create") { IconName = Ic.Plus }).Class("form-actions")) { Confirms = McpPage.McpStepUp }));
     }
 }
 
@@ -108,8 +108,8 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         }
     }
 
-    private IComponent Step(string value, string labelKey, string icon) =>
-        new Form("/mcp/" + _view.Client.Id, new HiddenField("do", value), new Button(labelKey, ButtonKind.Outline) { IconName = icon });
+    private IComponent Step(string value, string labelKey, string icon, bool loosens) =>
+        new Form("/mcp/" + _view.Client.Id, new HiddenField("do", value), new Button(labelKey, ButtonKind.Outline) { IconName = icon }) { Confirms = loosens ? McpPage.McpStepUp : null };
 
     public override void Define(PageBody page)
     {
@@ -117,8 +117,8 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         page.TitleOf(k.Name).Back("/mcp");
         if (_canWrite)
         {
-            page.Action(Step("key", "apps.new_key", Ic.Key));
-            page.Action(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play"));
+            page.Action(Step("key", "apps.new_key", Ic.Key, true));
+            page.Action(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play", !k.Active));
             page.Action(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
         }
         var main = new List<IComponent>();
@@ -227,7 +227,6 @@ public sealed class McpOwnerPage(ReadMcpOwnerChoice read, SetMcpClientPerson set
                 new Muted(new Text(_view.Client.Name)),
                 new FormSelect("user", "mcp.owner_label", Form, [.. _view.People.Select(p => new Choice(p.Id.ToString(), "", Text: p.Name))]).Hint("mcp.owner_hint"),
                 new Notice("warn", new T("mcp.owner_once")),
-                new Muted("mcp.owner_proof"),
-                new El(Tag.Div, new LinkButton("/mcp/" + _view.Client.Id, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("mcp.owner_submit") { IconName = Ic.Check }).Class("form-actions"))));
+                new El(Tag.Div, new LinkButton("/mcp/" + _view.Client.Id, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("mcp.owner_submit") { IconName = Ic.Check }).Class("form-actions")) { Confirms = McpPage.McpStepUp }));
     }
 }
