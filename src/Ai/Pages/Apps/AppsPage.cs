@@ -15,14 +15,14 @@ public sealed class AppsPage(ReadApps read) : Page
     [
         new("apps.col.name", static (ref Html h, AppRow r) => h.Text(r.App.Name)) { Link = static (ref Html h, AppRow r) => h.SetUrl(Attr.Href, "/apps/", r.App.Id), Wrap = true },
         new("apps.col.state", static (ref Html h, AppRow r) => Badge.Write(ref h, r.App.Active ? "apps.active" : "apps.blocked", r.App.Active ? "ok" : "neutral")),
-        new("apps.col.day", static (ref Html h, AppRow r) => Used(ref h, "apps.today", r.DayUsed, r.App.DailyTokens)) { From = ColumnFrom.M },
-        new("apps.col.month", static (ref Html h, AppRow r) => Used(ref h, "apps.month_short", r.MonthUsed, r.App.MonthlyTokens)) { From = ColumnFrom.M },
+        new("apps.col.day", static (ref Html h, AppRow r) => Used(ref h, r.DayUsed, r.App.DailyTokens)) { From = ColumnFrom.M },
+        new("apps.col.month", static (ref Html h, AppRow r) => Used(ref h, r.MonthUsed, r.App.MonthlyTokens)) { From = ColumnFrom.M },
     ];
 
-    /// <summary>"today 216 of 200,000": the cell says which period it is (a phone puts the cells of a row side by side without their headers).</summary>
-    private static void Used(ref Html h, string periodKey, long used, long? limit)
+    /// <summary>"216 of 200,000": the column head says which period it is (user test 12 Dec, finding 21).</summary>
+    private static void Used(ref Html h, long used, long? limit)
     {
-        h.T(periodKey); h.Text(" "); h.Num(used, 0);
+        h.Num(used, 0);
         if (limit is { } l) { h.Text(" "); h.T("apps.of"); h.Text(" "); h.Num(l, 0); }
     }
 
