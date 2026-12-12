@@ -26,15 +26,16 @@ internal static class AppForm
             ? new Notice("warn", new Say("apps.allowed_line", ("line", bad.Line.ToString(CultureInfo.InvariantCulture)), ("entry", bad.Entry)))
             : new Text("");
 
-    private static readonly string[] MoreFields = ["allowed", "daily", "monthly", "rate", "files", "scopes", "sensitive", "fallback"];
+    private static readonly string[] MoreFields = ["daily", "monthly", "rate", "files", "scopes", "sensitive", "fallback"];
 
-    /// <summary>The name, then everything else (models, budgets, rate, pictures, scopes, money/health, fallback) in one closed fold "More settings" (user test 12 Dec, finding 33); it starts open when one of its fields has an error after a post, so the error is seen.</summary>
+    /// <summary>The name and the allowed models (both needed), then everything else (budgets, rate, pictures, scopes, money/health, fallback) in one closed fold "More settings" (user test 12 Dec, finding 33); it starts open when one of its fields has an error after a post, so the error is seen.</summary>
     public static IComponent[] Fields(FormState form, AiApp? a) =>
     [
         new FormControl("name", "apps.name", form, maxLength: AiRules.MaxNameLength, start: a?.Name ?? "").Required().Hints("off").Raw(),
+        // the allowed models are needed (an app without one gets nothing), so they stand open beside the name, not in the fold
+        AllowedProblem(form),
+        new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Required().Hint("apps.allowed_hint").Hints("off").Raw(),
         new FoldCard("apps.more",
-            AllowedProblem(form),
-            new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Hint("apps.allowed_hint").Hints("off").Raw(),
             new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
             new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a?.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
             new FormControl("rate", "apps.rate", form, ControlKind.Number, start: (a?.RatePerMinute ?? 30).ToString()).Range("1", AiRules.MaxRatePerMinute.ToString()),
