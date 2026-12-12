@@ -38,11 +38,14 @@ public static class AiHost
         [
             new("/chat", "nav.chat", "bot", "ai.chat"),
             new("/", "nav.overview", "home", "ai.read"),
-            new("/providers", "nav.providers", "spark", "ai.read"),
             new("/apps", "nav.apps", "grid", "ai.read"),
             new("/usage", "nav.usage", "chart", "ai.read"),
             new("/mcp", "nav.mcp", "key", "ai.read"),
+            // the foot places stand beside Settings (side list foot, the person menu), not in the phone bar: the bar holds five places and no more (375 px).
+            // People is the base's own place; the app declares it here so it stands at the foot too (the base adds it among the working places otherwise)
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+            new("/providers", "nav.providers", "spark", "ai.read", Foot: true),
+            new("/people", "people.title", Ic.User, BasePermissions.People, Foot: true),
         ],
         // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
         Roles =
