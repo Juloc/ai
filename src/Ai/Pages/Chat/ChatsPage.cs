@@ -44,7 +44,7 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
         page.Add(new ActionBar(null, null, new LinkButton("/chat/new", "chat.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         page.Add(new Form("/chat", new Button("chat.new")) { Layout = "" });
         if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text"))); return; }
-        var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new Moment(x.UpdatedAt)) { Href = "/chat/" + x.Id });
+        var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new ChatWhen(x.UpdatedAt)) { Href = "/chat/" + x.Id });
         page.Add(new Card(null, new RowList(rows)) { Flush = true });
         if (_view.Next is { } next) page.Add(new LinkButton("/chat?before=" + Text(next), "chat.older", ButtonKind.Outline));
     }
@@ -59,6 +59,12 @@ public sealed class ChatNewPage : Page
         page.Title("chat.new").Back("/chat");
         page.Add(new Card(null, new Form("/chat", new El(Tag.Div, new Button("chat.new") { IconName = Ic.Plus }).Class("form-actions"))));
     }
+}
+
+/// <summary>When a chat last changed, in words in the person's zone ("5 min ago", "yesterday", else the date; the full time is the title). The base's own way for lists.</summary>
+public sealed class ChatWhen(DateTimeOffset at) : IComponent
+{
+    public void Write(ref Html h) => h.Ago(at);
 }
 
 /// <summary>The title of a chat in a list, or the words for a chat that has no title yet.</summary>
