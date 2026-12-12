@@ -20,6 +20,15 @@ waiting as (
 calls as (
   insert into mcp_calls (client_name, tool, result)
   select 'Agent ' || g, 'notes_add_item', 'ok' from generate_series(1, 10000) g
+  returning 1),
+-- the chat page: 10 000 conversations of the person, each with a question and an answer
+chats as (
+  insert into chat_conversations (id, user_id, title, model, updated_at)
+  select gen_random_uuid(), $1::uuid, 'Made-up chat ' || g, 'fake/echo', now() - (g || ' minutes')::interval from generate_series(1, 10000) g where $1::uuid is not null
+  returning id),
+chat_rows as (
+  insert into chat_messages (id, conversation_id, role, text)
+  select gen_random_uuid(), c.id, r.role, r.text from chats c cross join (values ('user', 'A made-up question'), ('assistant', 'A made-up answer')) as r (role, text)
   returning 1)
 insert into ai_usage (day, app_id, provider, model, requests, ok, tokens_in, tokens_out)
 select current_date - (row_number() over () % 300)::int, id, 'fake', 'echo', 1, 1, 10, 12 from made

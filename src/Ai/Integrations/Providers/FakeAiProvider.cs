@@ -12,6 +12,13 @@ public sealed class FakeAiProvider : IAiProvider
     /// <summary>Tests switch it off to see a provider that takes no PDFs (unsupported_input).</summary>
     public bool Pdf { get; set; } = true;
     public bool SupportsPdf => Pdf;
+    public bool SupportsTools => true;
+
+    /// <summary>Tests (and only tests) script the answer: what the provider says for a request, chunk by chunk (text, tool calls, usage). Null: the echo below.</summary>
+    public Func<AiChatRequest, IReadOnlyList<AiChunk>>? Script { get; set; }
+
+    /// <summary>The requests that reached ChatAsync, newest last (tests look at what the chat sent).</summary>
+    public List<AiChatRequest> Requests { get; } = [];
 
     /// <summary>Zaehlt die Aufrufe von ChatAsync, die den Anbieter wirklich erreicht haben (Tests pruefen damit, dass eine abgelehnte Anfrage ihn nie erreicht).</summary>
     public int Calls;
@@ -32,6 +39,12 @@ public sealed class FakeAiProvider : IAiProvider
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         Interlocked.Increment(ref Calls);
+        lock (Requests) Requests.Add(request);
+        if (Script is { } script)
+        {
+            foreach (var chunk in script(request)) { ct.ThrowIfCancellationRequested(); yield return chunk; }
+            yield break;
+        }
         var last = request.Messages[^1].Text;
         if (last.Contains("FAIL", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Der Anbieter meldet einen Fehler.");
         // PLANLIMIT: the model "echo" is at its limit (the fallback tries "echo-big"); PLANLIMITALL: every model is

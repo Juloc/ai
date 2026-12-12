@@ -1,0 +1,67 @@
+/* The chat page (stopgap until base has a chat part, C-14). Only tokens of the base: the colours follow the look, light and dark. */
+.chat { display: flex; flex-direction: column; gap: var(--s3); width: 100%; max-width: 820px; margin-inline: auto; }
+.chat-tools { display: flex; justify-content: flex-end; gap: var(--s2); }
+.thread, .live { display: flex; flex-direction: column; gap: var(--s3); }
+.live[hidden] { display: none; }
+.thread-empty { margin: var(--s6) 0; text-align: center; color: var(--text-3); font: 400 var(--text-m)/1.5 var(--font); }
+
+.msg { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.msg.me { align-items: flex-end; }
+.msg.ai { align-items: flex-start; }
+.bubble { max-width: min(100%, 680px); padding: var(--s3) var(--s4); border-radius: var(--r-l); font: 400 var(--text-m)/1.55 var(--font); overflow-wrap: anywhere; min-width: 0; }
+.me .bubble { background: var(--accent-fill); color: var(--on-accent); border-bottom-right-radius: var(--r-xs); }
+.ai .bubble { background: var(--surface-1); color: var(--text); border-bottom-left-radius: var(--r-xs); }
+.bubble p { margin: 0; }
+.bubble p + p, .bubble p + ul, .bubble p + ol, .bubble ul + p, .bubble ol + p, .bubble pre + p, .bubble p + pre, .bubble .md-h + p { margin-top: var(--s2); }
+.bubble .plain { white-space: pre-wrap; }
+.md ul, .md ol { margin: var(--s2) 0 0; padding-left: 1.4em; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md li + li { margin-top: 2px; }
+.md-h { margin: var(--s3) 0 var(--s1); font: 650 var(--text-m)/1.35 var(--font); }
+.md-h:first-child { margin-top: 0; }
+.md-h-small { font-weight: 600; font-size: var(--text-s); text-transform: none; }
+.md a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.md code { padding: 1px 5px; border-radius: var(--r-xs); background: var(--surface-3); font: 400 0.9em var(--font-mono); }
+.md pre { margin: var(--s2) 0 0; padding: var(--s3); overflow-x: auto; border-radius: var(--r-m); background: var(--surface-3); }
+.md pre code { padding: 0; background: none; font-size: var(--text-s); line-height: 1.5; white-space: pre; }
+.streaming .live .msg.ai:last-child .bubble::after { content: ""; display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: text-bottom; border-radius: 2px; background: var(--accent); animation: chat-blink 1s steps(2, start) infinite; }
+@keyframes chat-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .streaming .live .msg.ai:last-child .bubble::after { animation: none; } }
+
+/* the copy button of an answer: the text itself stays hidden (it is only there for the copy script) */
+.msg-copy { margin-top: -2px; }
+.msg-copy .copy-text { display: none; }
+.msg-copy .copy { display: inline-flex; }
+
+/* a tool step: one small grey line */
+.step { display: flex; align-items: center; gap: var(--s2); padding-left: var(--s2); color: var(--text-3); font: 500 var(--text-xs)/1.4 var(--font); }
+.step .icon { width: 14px; height: 14px; flex: none; }
+.step-name { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.step-state::before { content: "· "; }
+.step.st-wait { color: var(--warn); }
+.step.st-bad { color: var(--danger); }
+.chat-note { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--surface-1); color: var(--text-2); font: 400 var(--text-s)/1.45 var(--font); }
+.chat-note.chat-wait { background: var(--warn-soft); color: var(--on-warn-soft); }
+.chat-note.chat-error { background: var(--danger-soft); color: var(--on-danger-soft); }
+
+/* the composer sticks to the bottom of the screen, above the pill of a phone (the pill steps aside while the field has focus) */
+.composer { position: sticky; z-index: 5; bottom: calc(var(--pill-h) + var(--s3) * 2 + env(safe-area-inset-bottom)); margin-top: var(--s2); }
+body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe-area-inset-bottom)); }
+.composer-box { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2); border-radius: var(--r-xl); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--shadow-float, 0 6px 24px rgb(0 0 0 / 0.14)); }
+.composer-text { width: 100%; min-height: 44px; max-height: 40dvh; resize: none; field-sizing: content; box-sizing: border-box; }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.composer-choices { display: flex; align-items: center; gap: var(--s2); min-width: 0; flex: 1 1 auto; }
+.composer-choices select { min-height: 36px; min-width: 0; max-width: 100%; font-size: var(--text-s); }
+.composer-choices select[name=model] { flex: 1 1 auto; }
+.composer-choices select[name=effort] { flex: 0 1 8.5em; }
+.composer-go { display: flex; align-items: center; gap: var(--s2); flex: none; }
+.composer-stop[hidden] { display: none; }
+@media (min-width: 900px) {
+  .composer { bottom: var(--s4); }
+  body:has(.composer textarea:focus) .composer { bottom: var(--s4); }
+}
+@media (max-width: 420px) {
+  .composer-choices select[name=effort] { flex-basis: 6.5em; }
+  .bubble { padding: var(--s3); }
+}

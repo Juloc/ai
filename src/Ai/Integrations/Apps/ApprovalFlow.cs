@@ -6,6 +6,9 @@ namespace Ai.Integrations;
 public interface IMcpProgress
 {
     ValueTask ReportAsync(string message, CancellationToken ct);
+
+    /// <summary>The request for the person's approval was made and the call now waits for it (the id JulOS gave it). The door of the agents does not use it (its notices carry the id in their text); the chat tells its person at once.</summary>
+    ValueTask WaitingAsync(Guid request, CancellationToken ct) => ValueTask.CompletedTask;
 }
 
 /// <summary>The times of the waiting (the tests make them short). <see cref="PollSeconds"/> is the long poll at JulOS (25 at most), <see cref="Gap"/> the pause when JulOS answered at once without a change, <see cref="ProgressEvery"/> how often the agent hears
@@ -103,6 +106,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             var id = proposed.Value!.Id;
             await store.AddAsync(id, client, user, target.Origin, tool, CancellationToken.None);
             await Line(client.Name, shownName, "approval_waiting");
+            if (progress is not null) await progress.WaitingAsync(id, ct);
 
             ProposalState? state;
             try { state = await WaitAsync(who, id, progress, ct); }

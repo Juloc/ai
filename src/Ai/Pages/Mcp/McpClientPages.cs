@@ -117,7 +117,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         page.TitleOf(k.Name).Back("/mcp");
         if (_canWrite)
         {
-            page.Action(Step("key", "apps.new_key", Ic.Key, true));
+            if (!k.IsChat) page.Action(Step("key", "apps.new_key", Ic.Key, true));          // the chat agent of a person has no key and gets none
             page.Action(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play", !k.Active));
             page.Action(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
         }

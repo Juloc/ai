@@ -42,3 +42,21 @@ insert into mcp_calls (at, client_name, tool, result) values
   (now() - interval '1 hour', 'Laptop agent with a long name that has to wrap on a phone', 'finance_read_accounts', 'source_unavailable'),
   (now() - interval '3 days', 'Old script', 'todo_read_items', 'not_permitted'),
   (now() - interval '9 days', 'Night agent', 'tools/list', 'client_blocked');
+
+-- Chats for the chat pages: made-up text only. One long conversation with a bold word, a list, a code block, a link, a tool step that waited and one that failed, and two short ones.
+-- They belong to the first administrator (the account the walkthrough signs in with).
+insert into chat_conversations (id, user_id, title, model, effort, updated_at) select v.id, u.id, v.title, 'fake/echo', 'low', now() - v.ago
+from (select id from users where 'admin' = any(roles) order by created_at limit 1) u,
+  (values
+    ('00000000-0000-7000-8000-0000000000e1'::uuid, 'What can the made-up tools of this example installation do for me', interval '5 minutes'),
+    ('00000000-0000-7000-8000-0000000000e2'::uuid, 'Shopping list', interval '2 hours'),
+    ('00000000-0000-7000-8000-0000000000e3'::uuid, '', interval '1 day')) as v (id, title, ago);
+insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, input_tokens, output_tokens, at) values
+  ('00000000-0000-7000-8000-0000000000f1', '00000000-0000-7000-8000-0000000000e1', 'user', E'What can the made-up tools of this example installation do for me today, in short?', null, null, null, null, null, null, now() - interval '6 minutes'),
+  ('00000000-0000-7000-8000-0000000000f2', '00000000-0000-7000-8000-0000000000e1', 'assistant', '', null, null, null, null, 40, 12, now() - interval '6 minutes'),
+  ('00000000-0000-7000-8000-0000000000f3', '00000000-0000-7000-8000-0000000000e1', 'tool', E'{"hosts":["example-one","example-two"]}', 'julos.hosts_list', 'ok', 'call_1', '{}', null, null, now() - interval '6 minutes'),
+  ('00000000-0000-7000-8000-0000000000f4', '00000000-0000-7000-8000-0000000000e1', 'tool', E'The person did not allow this. Nothing was done.', 'todo_add_item', 'denied', 'call_2', '{"title":"Water the plants"}', null, null, now() - interval '5 minutes'),
+  ('00000000-0000-7000-8000-0000000000f5', '00000000-0000-7000-8000-0000000000e1', 'tool', E'The source could not be reached.', 'finance_read_accounts', 'unavailable', 'call_3', '{}', null, null, now() - interval '5 minutes'),
+  ('00000000-0000-7000-8000-0000000000f6', '00000000-0000-7000-8000-0000000000e1', 'assistant', E'## Today\n\nThere are **two example hosts**, and I can:\n\n- list them with `julos.hosts_list`\n- add an item to the *to-do* list (it asks you first)\n\n```\nhosts: example-one, example-two\n```\n\nSee [the example page](https://example.com/docs) for more. A link such as [this](http://example.com) is shown as plain text.', null, null, null, null, 220, 95, now() - interval '5 minutes'),
+  ('00000000-0000-7000-8000-0000000000f7', '00000000-0000-7000-8000-0000000000e2', 'user', 'Make a short shopping list: bread, milk, apples.', null, null, null, null, null, null, now() - interval '2 hours'),
+  ('00000000-0000-7000-8000-0000000000f8', '00000000-0000-7000-8000-0000000000e2', 'assistant', E'1. Bread\n2. Milk\n3. Apples', null, null, null, null, 18, 12, now() - interval '2 hours');

@@ -66,7 +66,7 @@ public sealed class ReadApps(TimeProvider time) : Service<None, IReadOnlyList<Ap
         var rows = await c.Sql.QueryAsync($"""
             select {AiAppStore.Columns}, coalesce(u.day_used, 0), coalesce(u.month_used, 0) from ai_apps
             left join (select app_id, sum(tokens_in + tokens_out) filter (where day = $1) as day_used, sum(tokens_in + tokens_out) as month_used from ai_usage where day >= $2 and day <= $1 group by app_id) u on u.app_id = ai_apps.id
-            order by lower(name) limit 200
+            where not builtin order by lower(name) limit 200
             """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(14), r.GetInt64(15)), c.Ct, today, new DateOnly(today.Year, today.Month, 1));
         return rows;
     }
@@ -83,7 +83,7 @@ public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var rows = await c.Sql.QueryAsync($"""
             select {AiAppStore.Columns}, coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day = $2), 0),
-              coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day >= $3 and day <= $2), 0) from ai_apps where id = $1
+              coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day >= $3 and day <= $2), 0) from ai_apps where id = $1 and not builtin
             """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(14), r.GetInt64(15)), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
         return rows.Count == 1 ? rows[0] : Error.NotFound();
     }
@@ -139,7 +139,7 @@ internal static class AppWrites
         var allowed = AiRules.ValidateAllowed(i.Allowed, fake).Allowed!;
         try
         {
-            var n = await c.Tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, scopes = $8, sensitive = $9, fallback_model = $10 where id = $1",
+            var n = await c.Tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, scopes = $8, sensitive = $9, fallback_model = $10 where id = $1 and not builtin",
                 c.Ct, c.In.Id, i.Name.Trim(), allowed, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim());
             if (n != 1) return Error.NotFound();
         }
@@ -189,7 +189,7 @@ internal static class AppActiveWrite
 {
     public static async ValueTask<Result<None>> Run(Call<AppActive> c, AuditStore audit)
     {
-        var names = await c.Tx.QueryAsync("update ai_apps set active = $2, ended_by_connect = false where id = $1 returning name", r => r.GetString(0), c.Ct, c.In.Id, c.In.Active);
+        var names = await c.Tx.QueryAsync("update ai_apps set active = $2, ended_by_connect = false where id = $1 and not builtin returning name", r => r.GetString(0), c.Ct, c.In.Id, c.In.Active);
         if (names.Count != 1) return Error.NotFound();
         await audit.AddAsync(c.Caller.Name, c.In.Active ? "ai.app.unblock" : "ai.app.block", c.Client.Address, names[0], c.Ct);
         return new None();
@@ -205,7 +205,7 @@ public sealed class RotateAppKey(AuditStore audit) : Service<Guid, NewKey>
     protected override async ValueTask<Result<NewKey>> Run(Call<Guid> c)
     {
         var key = AiRules.NewKey();
-        var names = await c.Tx.QueryAsync("update ai_apps set key_hash = $2, key_hint = $3 where id = $1 returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key));
+        var names = await c.Tx.QueryAsync("update ai_apps set key_hash = $2, key_hint = $3 where id = $1 and not builtin returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key));
         if (names.Count != 1) return Error.NotFound();
         await audit.AddAsync(c.Caller.Name, "ai.app.key", c.Client.Address, names[0], c.Ct);
         return new NewKey(key);
@@ -220,7 +220,7 @@ public sealed class DeleteApp(AuditStore audit) : Service<Guid, None>
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
-        var names = await c.Tx.QueryAsync("delete from ai_apps where id = $1 returning name", r => r.GetString(0), c.Ct, c.In);
+        var names = await c.Tx.QueryAsync("delete from ai_apps where id = $1 and not builtin returning name", r => r.GetString(0), c.Ct, c.In);
         if (names.Count != 1) return Error.NotFound();
         await audit.AddAsync(c.Caller.Name, "ai.app.delete", c.Client.Address, names[0], c.Ct);
         return new None();

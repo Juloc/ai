@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ai.Integrations;
@@ -17,6 +18,7 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
 
     public string Id => id;
     public bool SupportsPdf => true;
+    public bool SupportsTools => true;
 
     public async Task<AiProviderState> GetStateAsync(CancellationToken ct) => await keySource(ct) is null ? new AiProviderState("no_key") : new AiProviderState("ready");
 
@@ -47,6 +49,7 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
         using var response = await SendAsync(HttpMethod.Post, "chat/completions", Body(request), ct);
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         AiUsage? usage = null;
+        var calls = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();          // the pieces of a tool call arrive over many events, by index
         await foreach (var (_, data) in AiHttp.ReadEventsAsync(stream, ct))
         {
             if (data == "[DONE]") break;
@@ -55,10 +58,27 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
             if (root.TryGetProperty("error", out var error)) throw new AiProviderException("provider_error", AiText.Safe(error.TryGetProperty("message", out var m) ? m.GetString() : null));
             if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
                 usage = new AiUsage(Number(u, "prompt_tokens"), Number(u, "completion_tokens"));
-            if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0
-                && choices[0].TryGetProperty("delta", out var delta) && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
-                yield return new AiChunk(text);
+            if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 && choices[0].TryGetProperty("delta", out var delta))
+            {
+                if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text) yield return new AiChunk(text);
+                if (delta.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+                    foreach (var tc in tcs.EnumerateArray())
+                    {
+                        if (tc.ValueKind != JsonValueKind.Object) continue;
+                        var index = tc.TryGetProperty("index", out var ix) && ix.TryGetInt32(out var n) ? n : calls.Count;
+                        var (id, name, args) = calls.TryGetValue(index, out var known) ? known : ("", "", new StringBuilder());
+                        if (tc.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String && idEl.GetString() is { Length: > 0 } newId) id = newId;
+                        if (tc.TryGetProperty("function", out var fn) && fn.ValueKind == JsonValueKind.Object)
+                        {
+                            if (fn.TryGetProperty("name", out var nm) && nm.ValueKind == JsonValueKind.String && nm.GetString() is { Length: > 0 } newName) name += newName;
+                            if (fn.TryGetProperty("arguments", out var ar) && ar.ValueKind == JsonValueKind.String && ar.GetString() is { } part) { if (args.Length + part.Length > MaxToolArguments) throw new AiProviderException("provider_error", "Die Argumente eines Werkzeugaufrufs sind zu lang."); args.Append(part); }
+                        }
+                        calls[index] = (id, name, args);
+                    }
+            }
         }
+        foreach (var (id, name, args) in calls.Values)
+            if (name.Length > 0) yield return new AiChunk(null, null, new AiToolCall(id.Length > 0 ? id : "call_" + Guid.NewGuid().ToString("N")[..12], name, args.Length > 0 ? args.ToString() : "{}"));
         if (usage is not null) yield return new AiChunk(null, usage);
     }
 
@@ -67,6 +87,16 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
         var messages = new JsonArray();
         foreach (var m in request.Messages)
         {
+            if (m.Role == "tool") { messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = m.ToolCallId, ["content"] = m.Text }); continue; }
+            if (m.ToolCalls is { Count: > 0 })
+            {
+                messages.Add(new JsonObject
+                {
+                    ["role"] = "assistant", ["content"] = m.Text.Length > 0 ? m.Text : null,
+                    ["tool_calls"] = new JsonArray([.. m.ToolCalls.Select(t => (JsonNode)new JsonObject { ["id"] = t.Id, ["type"] = "function", ["function"] = new JsonObject { ["name"] = t.Name, ["arguments"] = t.ArgumentsJson } })]),
+                });
+                continue;
+            }
             JsonNode content = m.Images is { Count: > 0 } || m.Documents is { Count: > 0 }
                 ? new JsonArray([new JsonObject { ["type"] = "text", ["text"] = m.Text },
                     .. (m.Images ?? []).Select(i => (JsonNode)new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{i.MediaType};base64,{i.Base64}" } }),
@@ -80,8 +110,16 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
             ["model"] = request.Model, ["messages"] = messages, ["stream"] = true, ["stream_options"] = new JsonObject { ["include_usage"] = true }, ["max_completion_tokens"] = request.MaxTokens,
         };
         if (request.Effort is not null && SupportsEffort(request.Model)) body["reasoning_effort"] = request.Effort;
+        if (request.Tools is { Count: > 0 })
+            body["tools"] = new JsonArray([.. request.Tools.Select(t => (JsonNode)new JsonObject
+            {
+                ["type"] = "function", ["function"] = new JsonObject { ["name"] = t.Name, ["description"] = t.Description, ["parameters"] = AiTools.Schema(t.SchemaJson) },
+            })]);
         return body.ToJsonString();
     }
+
+    /// <summary>The arguments of one tool call may not be longer than this (characters); the call would be refused later anyway.</summary>
+    internal const int MaxToolArguments = 256 * 1024;
 
     private static long Number(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
 

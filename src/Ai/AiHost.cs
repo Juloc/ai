@@ -36,6 +36,7 @@ public static class AiHost
         // the menu: the overview, and the settings at the foot (and in the person menu)
         Places =
         [
+            new("/chat", "nav.chat", "bot", "ai.chat"),
             new("/", "nav.overview", "home", "ai.read"),
             new("/providers", "nav.providers", "spark", "ai.read"),
             new("/apps", "nav.apps", "grid", "ai.read"),
@@ -47,7 +48,7 @@ public static class AiHost
         Roles =
         [
             new(Roles.Admin, new Localized("Administrator", "Administration")),
-            new("owner", new Localized("Owner", "Eigentümer"), ["ai.read", "ai.write"]),
+            new("owner", new Localized("Owner", "Eigentümer"), ["ai.read", "ai.write", "ai.chat"]),
         ],
     };
 

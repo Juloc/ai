@@ -19,6 +19,10 @@ public static class AiServices
         services.AddSingleton<ICodexRunner>(sp => new CodexSocketRunner(configuration[CodexSocketSetting] is { Length: > 0 } s ? s : "/run/codex/codex.sock", sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModelCatalog>();
+        services.AddSingleton<ChatStore>();
+        services.AddSingleton<ChatAgentStore>();
+        services.AddSingleton<ChatToolbox>();
+        services.AddSingleton<ChatEngine>();
         services.AddSingleton<McpClientStore>();
         services.AddSingleton<McpSettingsStore>();
         services.AddSingleton<McpAuditStore>();

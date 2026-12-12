@@ -54,6 +54,8 @@ public sealed class CodexBridge : IAiProvider, IDisposable
     public string Id => "codex";
     public bool SupportsPdf => false;
     public bool SupportsImages => false;
+    /// <summary>The app-server of the bridge takes no tool definitions: the chat runs as text only with it and says so.</summary>
+    public bool SupportsTools => false;
 
     public ICodexRunner Runner => _runner;
 

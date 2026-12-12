@@ -45,12 +45,12 @@ public sealed class SystemChangeApp(AuditStore audit, ProviderRegistry registry)
 
     protected override async ValueTask<Result<None>> Run(Call<SystemAppCall> c)
     {
-        var scopes = await c.Tx.QueryAsync("select scopes from ai_apps where id = $1", r => r.GetFieldValue<string[]>(0), c.Ct, c.In.Id!.Value);
+        var scopes = await c.Tx.QueryAsync("select scopes from ai_apps where id = $1 and not builtin", r => r.GetFieldValue<string[]>(0), c.Ct, c.In.Id!.Value);
         if (scopes.Count != 1) return Error.NotFound();
         var i = c.In.Input!;
         try
         {
-            await c.Tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, scopes = $8, sensitive = $9, fallback_model = $10 where id = $1",
+            await c.Tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, scopes = $8, sensitive = $9, fallback_model = $10 where id = $1 and not builtin",
                 c.Ct, c.In.Id.Value, i.Name.Trim(), AiRules.ValidateAllowed(i.Allowed, registry.Get(AiRules.FakeId) is not null).Allowed!, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim());
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
@@ -66,9 +66,9 @@ public sealed class SystemRemoveApp(AuditStore audit) : Service<SystemAppCall, N
 
     protected override async ValueTask<Result<None>> Run(Call<SystemAppCall> c)
     {
-        var rows = await c.Tx.QueryAsync("select name, scopes from ai_apps where id = $1", r => (r.GetString(0), r.GetFieldValue<string[]>(1)), c.Ct, c.In.Id!.Value);
+        var rows = await c.Tx.QueryAsync("select name, scopes from ai_apps where id = $1 and not builtin", r => (r.GetString(0), r.GetFieldValue<string[]>(1)), c.Ct, c.In.Id!.Value);
         if (rows.Count != 1) return Error.NotFound();
-        await c.Tx.ExecAsync("delete from ai_apps where id = $1", c.Ct, c.In.Id.Value);
+        await c.Tx.ExecAsync("delete from ai_apps where id = $1 and not builtin", c.Ct, c.In.Id.Value);
         await audit.AddAsync("system:" + c.In.By, "ai.app.delete.system", null, rows[0].Item1, c.Ct);
         return new None();
     }

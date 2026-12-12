@@ -1,0 +1,169 @@
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+
+namespace Ai.Chat;
+
+/// <summary>
+/// The chats of the signed-in person, newest first, and the button for a new one. Every chat is the person's own (the services name the owner in every statement); the chat of another person is not here and not reachable. Permission <c>ai.chat</c>.
+/// </summary>
+[Page("/chat", "ai.chat", MaxBody = 4096)]
+public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
+{
+    private ChatListView _view = new([], null);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, new ChatListRequest(Cursor(c.Query("before"))));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _view = result.Value;
+    }
+
+    /// <summary>The cursor of "Older chats": microseconds since 1970 (what PostgreSQL keeps), a dash and the id of the last chat shown. Anything else is no cursor.</summary>
+    private static ChatCursor? Cursor(string? text)
+    {
+        var dash = text?.IndexOf('-') ?? -1;
+        if (text is null || dash <= 0) return null;
+        if (!long.TryParse(text.AsSpan(0, dash), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var micro) || micro > 253402300799000000 || !Guid.TryParse(text.AsSpan(dash + 1), out var id)) return null;
+        return new ChatCursor(DateTimeOffset.UnixEpoch.AddTicks(micro * 10), id);
+    }
+
+    private static string Text(ChatCursor c) => ((c.At - DateTimeOffset.UnixEpoch).Ticks / 10).ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + c.Id;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var made = await c.Run(create, new None());
+        return made.Ok ? PageResult.Redirect("/chat/" + made.Value) : PageResult.From(made.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.Title("chat.title").Sub("chat.sub");
+        page.Add(new ActionBar(null, null, new Form("/chat", new Button("chat.new") { IconName = Ic.Plus }) { Layout = "" }));
+        if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text"))); return; }
+        var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new Moment(x.UpdatedAt)) { Href = "/chat/" + x.Id });
+        page.Add(new Card(null, new RowList(rows)) { Flush = true });
+        if (_view.Next is { } next) page.Add(new LinkButton("/chat?before=" + Text(next), "chat.older", ButtonKind.Outline));
+    }
+}
+
+/// <summary>The title of a chat in a list, or the words for a chat that has no title yet.</summary>
+public sealed class ChatTitle(string title) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        if (title.Length == 0) h.T("chat.untitled"); else h.Text(title);
+    }
+}
+
+/// <summary>
+/// One chat: the thread, and under it the composer. With script the composer sends the turn to <c>/api/chat/{id}/turn</c> and writes the answer as it streams (ChatPage.js); without script the form of this page runs the whole turn and
+/// comes back (PAGE-01), the same engine, the same checks. Not the person's chat, or not there: 404.
+/// </summary>
+[Page("/chat/{id:guid}", "ai.chat", MaxBody = 96 * 1024)]
+// Budget: the page reads the chat (ONE batch) and asks the models for the select (an Execute service that the providers' list cache answers); the messages shown are capped at 200 (ReadChat).
+[Budget(Kb = 250)]
+public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn run) : Page
+{
+    private ChatView _view = null!;
+    private ModelList _models = new([], [], null);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var chat = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
+        if (!chat.Ok) { c.Fail(chat.Error!); return; }
+        _view = chat.Value;
+        var list = await c.Run(models, new None());
+        if (list.Ok) _models = list.Value;          // the models are for the choice only: without them the composer still sends with the chat's own model
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var ended = await c.Run(run, new ChatTurnBody(id, form.Get("text"), Null(form.Get("model")), form.Get("effort")));
+        if (!ended.Ok) return PageResult.From(ended.Error!);
+        // the question and whatever the answer got to are stored either way; a failure is said once, in words
+        return ended.Value.Failed is { } code ? PageResult.Redirect("/chat/" + id, "err." + code) : PageResult.Redirect("/chat/" + id);
+    }
+
+    private static string? Null(string s) => s.Length == 0 ? null : s;
+
+    public override void Define(PageBody page)
+    {
+        var chat = _view.Chat;
+        if (chat.Title.Length > 0) page.TitleOf(chat.Title); else page.Title("chat.untitled");
+        page.Back("/chat");
+        page.Add(new ChatFrame(_view, _models));
+    }
+}
+
+/// <summary>The question before a chat is deleted for good (DIALOG-01). It is the person's own chat: the delete names the owner.</summary>
+[Page("/chat/{id:guid}/delete", "ai.chat", MaxBody = 4096)]
+public sealed class ChatDeletePage(ReadChat read, DeleteChat delete) : Page
+{
+    private ChatConversation _chat = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _chat = result.Value.Chat;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var done = await c.Run(delete, c.RouteGuid("id") ?? Guid.Empty);
+        return done.Ok ? PageResult.Redirect("/chat", "chat.deleted") : PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("chat.delete_title").AddDialog(new Confirm("chat.delete_title", "chat.delete_text", "name", _chat.Title.Length > 0 ? _chat.Title : "…", "common.delete", $"/chat/{_chat.Id}/delete", $"/chat/{_chat.Id}") { IconName = Ic.Trash });
+}
+
+/// <summary>The new title of a chat. A chat is named by its first words until the person names it.</summary>
+[Page("/chat/{id:guid}/rename", "ai.chat", MaxBody = 4096)]
+public sealed class ChatRenamePage(ReadChat read, RenameChat rename) : Page
+{
+    private ChatConversation _chat = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _chat = result.Value.Chat;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(rename, new ChatRename(id, form.Get("title")));
+        return done.Ok ? PageResult.Redirect("/chat/" + id, "chat.renamed") : PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        page.Title("chat.rename_title").Back($"/chat/{_chat.Id}");
+        page.Add(new Card(null, new Form($"/chat/{_chat.Id}/rename",
+            new FormControl("title", "chat.field.title", Form, ControlKind.Text, ChatRules.MaxTitle, _chat.Title).Required().Autofocus(),
+            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
+    }
+}
+
+/// <summary>
+/// What a finished turn added to the chat: the messages after the question that started it, as the thread writes them. The script of the page swaps these in for what it built while the answer streamed, so the markup of a finished answer
+/// is always the server's. Only the person's own chat: the read names the owner.
+/// </summary>
+[Part("/chat/{id:guid}/turn/{after:guid}", "ai.chat")]
+public sealed class ChatTurnPart(ReadChatAfter read) : Part
+{
+    private IReadOnlyList<ChatMessage> _messages = [];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, new ChatAfter(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("after") ?? Guid.Empty));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _messages = result.Value;
+    }
+
+    public override IComponent Define() => new ChatThread(_messages);
+}

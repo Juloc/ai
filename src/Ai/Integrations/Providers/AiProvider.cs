@@ -10,15 +10,24 @@ public sealed record AiImage(string MediaType, string Base64);
 /// <summary>A document (a PDF) as Base64. Only for providers that say <see cref="IAiProvider.SupportsPdf"/>; the others refuse with the code unsupported_input.</summary>
 public sealed record AiDocument(string MediaType, string Base64, int EstimatedTokens = 0);
 
-/// <summary>Eine Nachricht (Rolle system, user oder assistant). Bilder nur dort, wo der Anbieter sie kann.</summary>
-public sealed record AiMessage(string Role, string Text, IReadOnlyList<AiImage>? Images = null, IReadOnlyList<AiDocument>? Documents = null);
+/// <summary>A tool the model may call (only for providers that say <see cref="IAiProvider.SupportsTools"/>). <see cref="Name"/> is already a name the provider accepts (see <see cref="AiToolNames"/>); <see cref="SchemaJson"/> is the JSON schema of the arguments (an object).</summary>
+public sealed record AiToolDef(string Name, string Description, string SchemaJson);
 
-public sealed record AiChatRequest(string Model, IReadOnlyList<AiMessage> Messages, string? Effort, int MaxTokens);
+/// <summary>A call of a tool by the model: the id the provider gave it, the (provider-safe) name and the arguments as JSON text.</summary>
+public sealed record AiToolCall(string Id, string Name, string ArgumentsJson);
+
+/// <summary>
+/// Eine Nachricht (Rolle system, user, assistant oder tool). Bilder nur dort, wo der Anbieter sie kann. Eine Antwort des Modells kann <see cref="ToolCalls"/> tragen; eine Nachricht der Rolle tool ist das Ergebnis eines Aufrufs
+/// (<see cref="ToolCallId"/>, der Text ist das Ergebnis). Nur der Chat der App benutzt beides; das Tor fuer Apps bildet nur system, user und assistant.
+/// </summary>
+public sealed record AiMessage(string Role, string Text, IReadOnlyList<AiImage>? Images = null, IReadOnlyList<AiDocument>? Documents = null, IReadOnlyList<AiToolCall>? ToolCalls = null, string? ToolCallId = null);
+
+public sealed record AiChatRequest(string Model, IReadOnlyList<AiMessage> Messages, string? Effort, int MaxTokens, IReadOnlyList<AiToolDef>? Tools = null);
 
 public readonly record struct AiUsage(long InputTokens, long OutputTokens);
 
-/// <summary>Ein Stueck der Antwort: Text, oder am Ende der Verbrauch.</summary>
-public sealed record AiChunk(string? Text, AiUsage? Usage = null);
+/// <summary>Ein Stueck der Antwort: Text, ein Aufruf eines Werkzeugs (vollstaendig, nie in Teilen), oder am Ende der Verbrauch.</summary>
+public sealed record AiChunk(string? Text, AiUsage? Usage = null, AiToolCall? ToolCall = null);
 
 /// <summary>
 /// Zustand eines Anbieters als Code (die Oberflaeche uebersetzt ihn): off, no_key, not_installed, downloading, install_failed, not_signed_in, login_waiting, ready, error.
@@ -46,6 +55,8 @@ public interface IAiProvider
     bool SupportsPdf => false;
     /// <summary>Whether the provider takes pictures (all but the Codex bridge): checked before the call, also for a fallback.</summary>
     bool SupportsImages => true;
+    /// <summary>Whether the provider takes tool definitions and tool results and may answer with tool calls (OpenAI, OpenRouter and Anthropic; the Codex bridge does not: the chat then runs as text only).</summary>
+    bool SupportsTools => false;
     Task<AiProviderState> GetStateAsync(CancellationToken ct);
     Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct);
     IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct);

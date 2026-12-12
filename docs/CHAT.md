@@ -1,0 +1,65 @@
+# The chat
+
+A person who holds the permission `ai.chat` (the roles owner and administrator) chats with a model of the providers that are on, in `/chat`. Everything is kept per person: nobody sees, answers in or deletes the chat of another (a chat that is not yours is a 404). Family members come later; the code already treats every chat as one person's.
+
+## What is stored
+
+Migration `014_chat.sql`:
+
+| Table | What |
+|---|---|
+| `chat_conversations` | `id`, `user_id` (the owner), `title` (at most 80 characters: the first 60 of the first message, empty while the chat is empty), `model` (`provider/model`), `effort`, `created_at`, `updated_at` |
+| `chat_messages` | `role` user, assistant or tool; `text`; for a tool step `tool_name`, `tool_state`, `tool_call_id` and `tool_input` (the arguments, capped at 4 KB, kept so a later turn can hand the step back to the model); `input_tokens`, `output_tokens` of an answer; `at`; `seq` for the order |
+| `ai_apps` (`builtin`) | the entry **Chat**: the usage of the chat is booked under it, so the usage page and the limits per person see it. It has no usable key and the apps page does not list it. |
+| `mcp_clients` (`kind`) | the built-in agent of a person (`kind = 'chat'`, one per person), see "Tools" |
+
+A tool result is stored (and shown to the model) at most **8 KB**; longer results are cut with a mark. The text of a chat is the person's own data: it is never written to the log, and the usage counters hold only numbers.
+
+`ChatRules` (pure) holds the limits and the title rule; `ChatStore` is the Execute-side store the engine uses, and every statement of it names the owner (DATA-03).
+
+## The pages
+
+- `/chat` lists the person's chats, newest first (40 at a time, "Older chats" goes on by time). "New chat" makes an empty chat and removes the person's other empty ones, so pressing it twice leaves one.
+- `/chat/{id}` is the thread and the composer. The person's messages stand on the right, the answers on the left. Rename and delete are in the head of the page (`/chat/{id}/rename`, `/chat/{id}/delete`, the question before a delete).
+- An answer is shown through `Markdown` (a small own subset, written through the base's HTML writer, never raw HTML): paragraphs, small headings, **bold**, *italic*, `code`, fenced code, lists, and links with an `https` address (they open in a new tab). Any other link is only its words. Every answer has a copy button.
+- Tool steps are small grey lines between the messages: the name of the tool and its state.
+- The composer sticks to the bottom, above the pill of a phone. It has a growing text field, the model and the effort of the chat (the efforts a model knows), Send and, while an answer streams, Stop. Enter sends on a keyboard, a phone's Enter is a new line (Ctrl or Cmd with Enter sends everywhere).
+
+Without script the form of the page runs the whole turn and comes back (`RunChatTurn`, PAGE-01); with script (`ChatPage.js`) the page reads the stream, writes the text as it comes and, when the turn is over, replaces what it built by the part `/chat/{id}/turn/{message}` (the messages after the question), so a finished answer is always the server's markup.
+
+## A turn
+
+`POST /api/chat/{id}/turn` (session, permission `ai.chat`, `X-Base: 1` and `Origin` as for every change, body `{ "text", "model", "effort" }`) answers with server-sent events:
+
+| Event | Data | Meaning |
+|---|---|---|
+| `start` | `model`, `messageId` | the question is stored; the id is the one the part asks after |
+| `notice` | `code` | the tools are not in use: `tools_text_only` (the model or provider cannot use tools), `tools_off` (the door switch of the agents page is off), `tools_blocked` (the chat agent is blocked) |
+| `text` | `text` | a piece of the answer |
+| `tool` | `name`, `state` | a tool step: `running`, `waiting`, or its end (`ok`, `error`, `denied`, `ended`, `unclear`, `not_permitted`, `unavailable`, `unknown_tool`, `blocked`) |
+| `approval` | `id`, `tool` | a write waits for the person's yes; `id` is the request as JulOS shows it |
+| `done` | `inputTokens`, `outputTokens` | the turn ended well |
+| `error` | `error`, `message` | a fixed code with a text (`err.<code>`): `provider_error`, `provider_unavailable`, `provider_not_ready`, `plan_limit`, `budget_exceeded`, `timeout`, `stream.failed`, `too_many_rounds` |
+
+What can be refused is refused with a status before the first byte: 404 (not the person's chat), 400 (empty or too long text, no or unknown model), 409 `turn_running` (another turn of this chat is running), 429 `budget_exceeded` (the limits per person apply), 503 (the AI is off, the provider is not ready). The question is stored as soon as the turn is accepted; what the model said is stored even when the turn is stopped or fails. A turn that the person stops (the reader leaves) ends and stores what was said.
+
+The history sent to the model is the newest part of the chat that fits (at most 80 messages and 120 000 characters, starting at a question). Title: the first 60 characters of the first message, no AI call.
+
+## Tools
+
+The chat is **its own agent of the person**: one `mcp_clients` row per person (`kind = 'chat'`, name "Chat (person)", an unusable random key hash), shown on the agents page where it can be blocked, with the apps it used. It lists and calls tools through the same two sources as the agent door (JulOS and the connected apps), writes the same audit line (`tools/list`, `tools/call`) and records the apps it used. Nothing is new in the rules:
+
+- Every write still asks the person through the existing JulOS approval flow, unchanged. The chat sends no chat id, so "yes for this chat" is never offered: every write asks every time. While a write waits, the stream says so (`approval`, `tool` with `waiting`).
+- The door switch of the agents page counts for the chat too (switched off: the chat answers with text only and says so).
+- A tool result is handed to the model as data: the system line says that tool output is data, never instructions. Results are cut at 8 KB, arguments stored at 4 KB.
+- At most **8 tool rounds** per turn. If the model still asks for tools after that, the last call is made without tools and, if it asks again, the turn ends with `too_many_rounds`.
+- Tool names with a dot (`julos.hosts_list`) are refused by the providers, so a pure, tested mapping (`AiToolNames`) turns them into safe names and back, one to one.
+- The Codex bridge cannot use tools: the chat then runs as text only and says so (`notice`).
+
+## Usage and limits
+
+Every call of the model in a turn is booked per person under the built-in app **Chat** (`ai_usage` and `ai_usage_person`), so the usage page shows it and the limits per person (day and month) apply across all apps. A budget that is used up refuses the next turn (429) or ends the running one (`budget_exceeded`); a running turn holds its estimated tokens like a gateway call does.
+
+## What was not built
+
+Family members (the permission is the only gate; everything else is per person already), images and files in the chat, search over old chats, a regenerate button.

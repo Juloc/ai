@@ -163,7 +163,7 @@ public sealed class RekeyMcpClient(AuditStore audit, McpChatEnds chatEnds) : Ser
     protected override async ValueTask<Result<NewMcpKey>> Run(Call<Guid> c)
     {
         var key = McpRules.NewKey();
-        var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 and (user_id = $4 or (user_id is null and $5)) returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key), c.UserId, c.Caller.Role == Permissions.AdminRole);          // the own person, or an administrator for a client that has none
+        var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 and kind = 'agent' and (user_id = $4 or (user_id is null and $5)) returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key), c.UserId, c.Caller.Role == Permissions.AdminRole);          // the own person, or an administrator for a client that has none
         if (names.Count != 1) return Error.NotFound();
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // the call that waits was made with the old key
         chatEnds.Queue(new ToolClient(c.In, names[0]), await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct));          // JulOS is told after the commit (AiHost)

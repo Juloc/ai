@@ -4,10 +4,13 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **New: Chat.** The owner (and administrators) can now chat with the AI in the app: `/chat` lists your chats, `/chat/{id}` is the conversation. Answers stream in as they are written, with formatted text, a copy button and a stop button; you choose the model and the effort. The chat can use the tools of your agents (JulOS and the connected apps); every change still asks you first, as it does for any agent. It shows up on the agents page as "Chat (you)" and can be blocked there; its usage counts under "Chat" and against your limits. The new permission is `ai.chat` (roles owner and administrator). The Codex bridge cannot use tools, so the chat answers with text only there. See `docs/CHAT.md`.
 - **The app fits the phone better.** The last item of the phone bar is no longer cut off, the round "+" button on the apps list no longer covers the bar, and the tables of the apps list and of the usage page are part of the page (the page scrolls, not a small box in it).
 - **The overview shows the numbers that matter:** the tokens of today and of this month over all apps, the apps that are on, and the requests of your AI agents that wait for you; each number leads to its page.
 - **One press for a dangerous step.** Setting or removing a provider key, switching the AI or a provider on, unblocking or deleting an app, a new key, a change that loosens an app, and the same steps for your AI agents are confirmed by their own button. The extra page "Confirm" no longer appears for a step that starts from a form of this app.
 - **Install from the JulOS store.** `store/install.json` describes the app, its database and its Codex container; the images `ghcr.io/juloc/ai` and `ghcr.io/juloc/ai-codex` are built by GitHub on a version tag and are public (docs/DEPLOY.md). A tag with `-dev` no longer sets `latest`.
+
+- Base copy moved to its dev (2.0.0-dev.68).
 
 - Base copy moved to its dev (2.0.0-dev.54), with the security fix of Microsoft.Bcl.Cryptography (10.0.16, advisory GHSA-jhxf-6qff-p2jg) pinned in `Directory.Packages.props`; the apps list declares a 150 kB budget for its 200 rows.
 
