@@ -4,12 +4,11 @@ Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
 ## Now (2026-12-13)
 
-- **0.5.0 is released** (tag `v0.5.0`, 13 Dec, the owner's yes): memory and goals, the morning and evening note, base 2.0.0. **Live runs 0.4.0** until the coordinator deploys; migrations 016 and 017 are new, take a dump first; the way back is image 0.4.0 plus that dump. The instance has no account yet: the first sign-in (first setup or the hub) is the owner's.
-- **Development moved to Debian in WSL** (13 Dec). `dev` is on base **2.0.0** (release).
-- **Memory and goals are built** ([MEMORY-PLAN.md](MEMORY-PLAN.md), the owner's yes on the mockup, 13 Dec): the card in the chat, the page `/memory`, use in the chat for trusted providers only, the switch on the provider dialog.
-- **Next:** the morning overview and evening look back ([OVERVIEW-PLAN.md](OVERVIEW-PLAN.md)), after the owner's answers.
-- **Migration 015** (the chat bin) was tested on a copy of the live database.
-- **Later (plans, not built):** the life agent ([VISION.md](VISION.md)): memory and goals, a morning overview and an evening look back, suggestion cards, a trusted provider, mail ([MAIL-PLAN.md](MAIL-PLAN.md)), health, finance patterns, and quests.
+- **Released:** 0.5.0 (tag `v0.5.0`, the owner's yes before his no-stopgap order): memory and goals, the morning and evening note, base 2.0.0. **Live runs 0.4.0**; whether 0.5.0 is deployed is the owner's and coordinator's call (migrations 016, 017: dump first; way back image 0.4.0 plus dump). The live instance has no account yet: the first sign-in is the owner's.
+- **Build phase (the owner, 13 Dec):** build on `dev`, no version approvals, few tags; he guards the user concept and a clean split of logic, data and look. Design pictures go to the coordinator.
+- **Ready for release:** nothing new on `dev` since 0.5.0 except the Markdown test limit (guards growth, 30 s) and docs. Blocked anyway by the chat stopgap (below).
+- **Next:** the chat part from base (then delete the stopgap); the `embed` route when base sends its slice; suggestion cards (VISION step 4) wait for the owner's answer on how they differ from the approval card.
+- **Later (plans, not built):** [VISION.md](VISION.md) steps 5 to 7: mail ([MAIL-PLAN.md](MAIL-PLAN.md)) and health as sources, weekly quests to life, patterns and savings goals; each waits for the other app's tools.
 
 ## Open
 
