@@ -77,7 +77,7 @@ public sealed class ReadChatAfter : Service<ChatAfter, IReadOnlyList<ChatMessage
     {
         var batch = c.Sql.Batch();
         var chat = batch.Add("select id from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => r.GetGuid(0), c.In.Id, c.UserId);
-        var rows = batch.Add($"select {ChatStore.MessageColumns} from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2 and deleted_at is null) and seq > (select seq from chat_messages where id = $3 and conversation_id = $1) order by seq limit 100",
+        var rows = batch.Add($"select {ChatStore.MessageColumns} from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2 and deleted_at is null) and seq > (select seq from chat_messages where id = $3 and conversation_id = $1) order by seq limit {ChatRules.MaxTurnRows}",
             r => ChatStore.ReadMessage(r), c.In.Id, c.UserId, c.In.After);
         await batch.RunAsync(c.Ct);
         if (chat.Items.Count != 1) return Error.NotFound();

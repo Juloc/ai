@@ -109,7 +109,7 @@ function start(root) {
       if (!res.ok || !res.body) {
         let code = 'failed';
         try { code = (await res.json()).error ?? code; } catch { /* not a JSON answer */ }
-        refuse(res.status === 429 && code === 'too_many' ? 'budget_exceeded' : code);
+        refuse(code);
         return;
       }
       const reader = res.body.getReader();
@@ -154,11 +154,18 @@ function start(root) {
 
     // the turn is over: what the server stored takes the place of what was built while it ran
     if (messageId) {
-      if (aborted) await new Promise((r) => setTimeout(r, 700));          // the server writes what was said when it sees the stop
+      // after Stop the server writes what was said when it sees the stop: the part is fetched again (up to 5 times, 400 ms apart) until it holds the stopped answer
+      let markup = null;
+      for (let tries = 0; tries < (aborted ? 5 : 1); tries++) {
+        if (aborted) await new Promise((r) => setTimeout(r, 400));
+        try {
+          const part = await fetch(data.part + messageId, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' } });
+          if (part.ok) { markup = await part.text(); if (!aborted || markup.includes('msg-stopped')) break; }
+        } catch { /* try again, or the stored messages show after a reload */ }
+      }
       try {
-        const part = await fetch(data.part + messageId, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' } });
-        if (part.ok) {
-          const made = fragment(await part.text());          // the markup of the server's own part, the one place that parses markup (SEC-05)
+        if (markup !== null) {
+          const made = fragment(markup);          // the markup of the server's own part, the one place that parses markup (SEC-05)
           // the first turn names the chat: the head shows the name at once
           const named = made.querySelector?.('[data-chat-title]');
           if (named) {
