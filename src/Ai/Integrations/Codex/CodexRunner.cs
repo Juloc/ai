@@ -19,8 +19,6 @@ public interface ICodexProcess : IDisposable
 /// <summary>Wie das Programm gestartet wird: ueber den Socket im eigenen Container (SocketRunner; die Variante im selben Container gibt es in dieser App nicht, siehe docs/DECISIONS.md).</summary>
 public interface ICodexRunner
 {
-    /// <summary>true, wenn das Programm in einem eigenen Container laeuft (Socket): die Selbstpruefung gibt die Bruecke frei. In dieser App immer true.</summary>
-    bool Isolated { get; }
     /// <summary>Installiert (lokal) oder erreichbar (Socket), Stand des letzten <see cref="RefreshAsync"/>.</summary>
     bool Available { get; }
     string? Version { get; }
@@ -28,6 +26,6 @@ public interface ICodexRunner
     string WorkDirectory { get; }
     /// <summary>Fragt nach (Socket: Version), hoechstens alle paar Sekunden wirklich; lokal nichts.</summary>
     Task RefreshAsync(CancellationToken ct);
-    /// <summary>Startet den Befehl. Wirft <see cref="AiProviderException"/> (not_installed, provider_unavailable), wenn das nicht geht.</summary>
+    /// <summary>Startet den Befehl. Wirft <see cref="AiProviderException"/> (provider_unavailable), wenn das nicht geht.</summary>
     ICodexProcess Start(CodexCommand command, CodexSelfTestArgs? selfTest = null);
 }

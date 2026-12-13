@@ -4,7 +4,7 @@
 .row.wrap:has(> .row-end) { flex-wrap: nowrap; }
 .row.wrap > .g { flex: 1 1 0; min-width: 0; }
 .row .row-end { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; margin-left: 0; flex: none; }
-.row .row-end .btn { width: 40px; min-width: 40px; }
+.row .row-end .btn { width: var(--control-h); min-width: var(--control-h); }
 .mem-del .btn, .mem-del .btn:hover { color: var(--danger); }
 .row:has(.memory-edit) { align-items: flex-start; }
 .memory-edit { display: flex; flex-direction: column; gap: var(--s2); width: 100%; }

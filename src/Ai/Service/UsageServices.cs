@@ -6,7 +6,7 @@ namespace Ai;
 
 public sealed record UsageRow(DateOnly Day, string App, string Provider, string Model, int Requests, int Ok, int Failed, int Aborted, long TokensIn, long TokensOut);
 /// <summary>The label is cut to its first 8 characters HERE: the rest of the person label never leaves the database.</summary>
-public sealed record PersonUsage(string Label, int Requests, long TokensToday, long TokensMonth, long TokensTotal, bool IsName = false);
+public sealed record PersonUsage(string Label, int Requests, long TokensToday, long TokensMonth, bool IsName = false);
 public sealed record UsageView(IReadOnlyList<UsageRow> Rows, IReadOnlyList<PersonUsage> Persons, long? PersonDayTokens, long? PersonMonthTokens);
 public sealed record PersonLimits(long? DayTokens, long? MonthTokens);
 
@@ -25,10 +25,12 @@ public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
             select u.day, a.name, u.provider, u.model, u.requests, u.ok, u.failed, u.aborted, u.tokens_in, u.tokens_out from ai_usage u join ai_apps a on a.id = u.app_id
             where u.day > $1 order by u.day desc, a.name, u.provider, u.model limit 100
             """, r => new UsageRow(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7), r.GetInt64(8), r.GetInt64(9)), today.AddDays(-days));
+        // the row filter takes the last N days and the whole month, so the month column does not shrink with N
         var persons = batch.Add("""
-            select person, sum(requests), coalesce(sum(tokens_in + tokens_out) filter (where day = $2), 0), coalesce(sum(tokens_in + tokens_out) filter (where day >= $3), 0), sum(tokens_in + tokens_out)
-            from ai_usage_person where day > $1 group by person order by 4 desc, 5 desc limit 50
-            """, r => new PersonUsage(r.GetString(0), (int)r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)), today.AddDays(-days), today, new DateOnly(today.Year, today.Month, 1));
+            select person, coalesce(sum(requests) filter (where day > $1), 0), coalesce(sum(tokens_in + tokens_out) filter (where day = $2), 0), coalesce(sum(tokens_in + tokens_out) filter (where day >= $3), 0)
+            from ai_usage_person where day > $1 or day >= $3 group by person
+            order by 4 desc, sum(tokens_in + tokens_out) desc limit 50
+            """, r => new PersonUsage(r.GetString(0), (int)r.GetInt64(1), r.GetInt64(2), r.GetInt64(3)), today.AddDays(-days), today, new DateOnly(today.Year, today.Month, 1));
         // the chat books a person under a label made from the person's id: the names of the people of this app tell which label is whose
         var users = batch.Add("select id, name from users", r => (Id: r.GetGuid(0), Name: r.GetString(1)));
         var limits = batch.Add("select person_day_tokens, person_month_tokens from ai_settings where id", r => (r.IsDBNull(0) ? (long?)null : r.GetInt64(0), r.IsDBNull(1) ? (long?)null : r.GetInt64(1)));
@@ -40,13 +42,10 @@ public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
     }
 }
 
-/// <summary>The limits of tokens per person and day and month across all apps; 0 or empty is no limit; the limit per day may not be larger than the one per month. Permission <c>ai.write</c>.</summary>
-[NoTool("it changes what a person may spend")]
-public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, None>
+/// <summary>The checks and the write of the limits per person, shared by <see cref="SavePersonLimits"/> and <see cref="WidenPersonLimits"/>.</summary>
+internal static class PersonLimitsWrite
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
-
-    protected override Error? Validate(PersonLimits input)
+    public static Error? Check(PersonLimits input)
     {
         var v = new Validator();
         var (day, dp) = AiRules.ValidatePersonLimit(input.DayTokens);
@@ -57,12 +56,38 @@ public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, N
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> Run(Call<PersonLimits> c)
+    /// <summary>Whether the new limit loosens: a limit was set and the new one is higher or gone (the same rule as for the budgets of an app).</summary>
+    public static bool Loosens(long? was, long? now) => was is not null && (now is null || now > was);
+
+    public static async ValueTask<Result<None>> Run(Call<PersonLimits> c, AuditStore audit, bool refuseWidening)
     {
         var day = AiRules.ValidatePersonLimit(c.In.DayTokens).Limit;
         var month = AiRules.ValidatePersonLimit(c.In.MonthTokens).Limit;
+        if (refuseWidening)
+        {
+            var now = await c.Tx.QueryAsync("select person_day_tokens, person_month_tokens from ai_settings where id", r => (Day: r.IsDBNull(0) ? (long?)null : r.GetInt64(0), Month: r.IsDBNull(1) ? (long?)null : r.GetInt64(1)), c.Ct);
+            if (now.Count == 1 && (Loosens(now[0].Day, day) || Loosens(now[0].Month, month))) return AppRules.NeedsProof;
+        }
         await c.Tx.ExecAsync("update ai_settings set person_day_tokens = $1, person_month_tokens = $2 where id", c.Ct, day, month);
         await audit.AddAsync(c.Caller.Name, "ai.person.limits", c.Client.Address, $"day={day?.ToString() ?? "-"} month={month?.ToString() ?? "-"}", c.Ct);
         return new None();
     }
+}
+
+/// <summary>The limits of tokens per person and day and month across all apps; 0 or empty is no limit; the limit per day may not be larger than the one per month. Only what does not LOOSEN (a higher or removed limit is <see cref="WidenPersonLimits"/>). Permission <c>ai.write</c>.</summary>
+[NoTool("it changes what a person may spend")]
+public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    protected override Error? Validate(PersonLimits input) => PersonLimitsWrite.Check(input);
+    protected override ValueTask<Result<None>> Run(Call<PersonLimits> c) => PersonLimitsWrite.Run(c, audit, refuseWidening: true);
+}
+
+/// <summary>The same when it loosens (a higher or removed limit per person): a dangerous step (AUTH-15), it runs only with a proof of the last five minutes. Permission <c>ai.write</c>.</summary>
+[NoTool("it raises or removes a limit per person (step-up)")]
+public sealed class WidenPersonLimits(AuditStore audit) : Service<PersonLimits, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.person" };
+    protected override Error? Validate(PersonLimits input) => PersonLimitsWrite.Check(input);
+    protected override ValueTask<Result<None>> Run(Call<PersonLimits> c) => PersonLimitsWrite.Run(c, audit, refuseWidening: false);
 }

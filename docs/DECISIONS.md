@@ -84,3 +84,9 @@ One line each, with the reason. Newest at the bottom.
 - **The Markdown rules moved from ChatPage.css to app.css (13 Dec):** the card on the overview uses them too.
 - **The settings page of the note is `/daily`, a personal area under Settings (13 Dec):** like the memory page, so the pill keeps its places.
 - **Suggestion cards: the press is the confirmation, no second JulOS approval (13 Dec, the owner):** one press, clear what happens; dangerous tools stay with the JulOS approval. Plan: [SUGGEST-PLAN.md](SUGGEST-PLAN.md).
+- **The Codex sidecar sits on its own network `codex_net` (13 Dec):** it only needs the internet and the socket volume; sharing the app's network let it reach the database.
+- **A higher or removed limit per person needs the step-up `ai.person` (13 Dec):** it allows more spending, so it is a loosening like the budgets of an app (`WidenPersonLimits`); lowering stays proof-free.
+- **Repeated lines of the MCP history are cut in the store, not dropped to the log (13 Dec):** a refused call of a blocked or expired agent and `initialize` write at most one line a minute per client, tool and result with one conditional insert; the owner still sees on the agent's page that a blocked agent keeps calling, and the log is not the place a person looks.
+- **The chats a block, re-key or delete ended are returned, not queued (13 Dec):** a shared queue filled inside transactions could send the chats of a rolled-back step or of another request; the caller tells JulOS after its own commit.
+- **The first key of a provider saves it switched off (13 Dec):** turning a provider on loosens the gateway and needs its own step-up (`EnableProvider`, `ai.provider`); a key save must not bypass it.
+- **The system line takes the newest lines within each kind (13 Dec):** a line the person just kept must count, and old lines can be deleted on the memory page; goals still come first.

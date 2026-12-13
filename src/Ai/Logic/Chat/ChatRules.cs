@@ -20,7 +20,8 @@ public static class ChatRules
     public const int ListSize = 40;
     /// <summary>The table whose rows have a bin (decision 484): a deleted chat stays 30 days and can be restored; <c>AddBinPurge</c> removes it after that.</summary>
     public const string BinTable = "chat_conversations";
-    public const string AppName = "Chat";
+    /// <summary>The most rows the part after a turn reads: one turn stores at most 9 answers and 8 x 32 tool rows (less than 300).</summary>
+    public const int MaxTurnRows = 300;
     /// <summary>The id of the entry "Chat" in ai_apps (made by migration 014); the chat books its usage under it.</summary>
     public static readonly Guid AppId = new("00000000-0000-7000-8000-00000000c4a7");
 

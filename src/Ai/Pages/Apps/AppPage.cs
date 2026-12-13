@@ -70,7 +70,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
             page.Add(new Card("apps.key_title", new Muted("apps.key_once"), new CopyText(_newKey, "apps.key_copy")));
         page.Add(new Card("apps.key_card",
             new Notice(a.Active ? "ok" : "warn", new T(a.Active ? "apps.active" : "apps.blocked")),
-            new El(Tag.P, new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
+            new El(Tag.P, string.IsNullOrEmpty(a.KeyHint) ? new T("apps.key_none") : new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
             new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
             // the actions of the entry's page stand in ONE row, Delete apart at the right (UI-22, decision 486); on a phone the row wraps as a whole. The button of a loosening step is its confirmation (AUTH-15, decision 466): unblocking and a new key ask for the proof, blocking asks for nothing
             _canWrite ? new El(Tag.Div,

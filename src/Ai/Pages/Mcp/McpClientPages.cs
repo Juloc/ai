@@ -52,10 +52,10 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
 /// Block or unblock and a new key are steps with their own proof (a new key is shown once); delete has its own question page. An agent without an owner shows a notice and, for an administrator, the button that sets it.
 /// </summary>
 [Page("/mcp/{id:guid}", "ai.read", MaxBody = 4096)]
-public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, UnblockMcpClient unblock, RekeyMcpClient rekey, CancelMcpApproval cancel) : Page
+public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, UnblockMcpClient unblock, RekeyMcpClient rekey, CancelMcpApproval cancel, McpChatEnds chatEnds) : Page
 {
     private McpClientView _view = null!;
-    private bool _canWrite, _admin;
+    private bool _canWrite, _admin, _own, _adminRole;
     private string? _newKey;
     private string _origin = "";
 
@@ -82,6 +82,14 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        Whose(c);
+    }
+
+    /// <summary>Whose agent this is, as the services ask it (M-2): the caller's own, or the caller is an administrator.</summary>
+    private void Whose(PageContext c)
+    {
+        _own = c.Caller is { } who && _view.Client.UserId == who.UserId;
+        _adminRole = c.Caller?.Role == Permissions.AdminRole;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -90,16 +98,17 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         var id = c.RouteGuid("id") ?? Guid.Empty; var here = "/mcp/" + id;
         switch (form.Get("do"))
         {
-            case "block": { var done = await c.Run(block, id); return done.Ok ? PageResult.Redirect(here, "mcp.saved") : PageResult.From(done.Error!); }
+            case "block": { var done = await c.Run(block, id); if (done.Ok) _ = chatEnds.TellAsync(done.Value); return done.Ok ? PageResult.Redirect(here, "mcp.saved") : PageResult.From(done.Error!); }
             case "unblock": { var done = await c.Run(unblock, id); return done.Ok ? PageResult.Redirect(here, "mcp.saved") : PageResult.From(done.Error!); }
             case "key":
             {
                 var made = await c.Run(rekey, id);
                 if (!made.Ok) return PageResult.From(made.Error!);
+                _ = chatEnds.TellAsync(made.Value.Ended);          // JulOS is told after the commit, never awaited
                 _newKey = made.Value.Key; _origin = c.Origin;
                 var again = await c.Run(read, id);
                 if (!again.Ok) return PageResult.Fail(again.Error!);
-                _view = again.Value; _canWrite = true; _admin = c.Allows("ai.admin");
+                _view = again.Value; _canWrite = true; _admin = c.Allows("ai.admin"); Whose(c);
                 return PageResult.Render();
             }
             case var step when step.StartsWith("cancel:", StringComparison.Ordinal):          // the cancel button of a waiting request carries its id (a row button posts one value)
@@ -118,13 +127,17 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
     {
         var k = _view.Client;
         page.TitleOf(k.Name).Back("/mcp");
-        if (_canWrite)
+        // the buttons match the services: block and delete for the own agent or an administrator; a new key and unblock only for the agent's own person (an administrator for an agent with none)
+        var canAct = _canWrite && (_own || _adminRole);
+        var canKey = _canWrite && (_own || (_adminRole && k.UserId is null));
+        if (canAct || canKey)
         {
             // the actions of the agent's own page stand in ONE row, Delete apart at the right (UI-22, decision 486); the list's rows carry none
             var actions = new List<IComponent>();
-            if (!k.IsChat) actions.Add(Step("key", "apps.new_key", Ic.Key, true));          // the chat agent of a person has no key and gets none
-            actions.Add(Step(k.Active ? "block" : "unblock", k.Active ? "apps.block" : "apps.unblock", k.Active ? "pause" : "play", !k.Active));
-            actions.Add(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true });
+            if (canKey && !k.IsChat) actions.Add(Step("key", "apps.new_key", Ic.Key, true));          // the chat agent of a person has no key and gets none
+            if (canAct && k.Active) actions.Add(Step("block", "apps.block", "pause", false));
+            if (canKey && !k.Active) actions.Add(Step("unblock", "apps.unblock", "play", true));
+            if (canAct) actions.Add(new LinkButton("/mcp/" + k.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true });
             page.Add(new El(Tag.Div, [.. actions]).Class("form-actions").Class("actions-row"));
         }
         var main = new List<IComponent>();
@@ -135,7 +148,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         }
         main.Add(new Card("mcp.apps", new Muted(_view.Owner is null ? "mcp.apps_hint_none" : "mcp.apps_hint"), new Table<McpClientApp>(_view.Apps, AppColumns, "mcp.apps_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.apps" }));
         main.Add(new Card("mcp.waiting", new Muted("mcp.waiting_hint"),
-            new Table<McpWaiting>(_view.Waiting, WaitingColumns, "mcp.waiting_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.waiting", Actions = _canWrite ? WaitingActions(k.Id) : null },
+            new Table<McpWaiting>(_view.Waiting, WaitingColumns, "mcp.waiting_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.waiting", Actions = _canWrite && (_own || _adminRole) ? WaitingActions(k.Id) : null },
             new El(Tag.P, new Icon(Ic.Lock), new T("mcp.waiting_values")).Class("muted").Class("ag-note")));
         main.Add(new Card("mcp.calls", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
 
@@ -179,7 +192,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
 
 /// <summary>The question before a client is deleted: a small dialog over the client's page (decisions 483, 485); it cannot be undone (the key is revoked), so it is asked, not binned. Its lines stay in the history by name.</summary>
 [Page("/mcp/{id:guid}/delete", "ai.write", MaxBody = 4096)]
-public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient delete) : Page
+public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient delete, McpChatEnds chatEnds) : Page
 {
     private McpClient _client = null!;
 
@@ -193,6 +206,7 @@ public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient dele
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(delete, c.RouteGuid("id") ?? Guid.Empty);
+        if (done.Ok) _ = chatEnds.TellAsync(done.Value);          // JulOS is told after the commit, never awaited
         return done.Ok ? PageResult.Redirect("/mcp", "mcp.deleted") : PageResult.From(done.Error!);
     }
 

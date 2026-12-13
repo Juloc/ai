@@ -10,6 +10,8 @@ public static class MemoryRules
 {
     /// <summary>The kinds in the order the page and the system line show them: the goals come first.</summary>
     public static readonly string[] Kinds = ["goal", "fact", "preference", "pattern"];
+    /// <summary>The same order as an SQL sort key on the column <c>kind</c>, made from <see cref="Kinds"/> so the order exists once (the kinds are fixed words, never input).</summary>
+    public static readonly string KindOrderSql = "case kind " + string.Concat(Kinds.Select((k, i) => $"when '{k}' then {i} ")) + "else " + Kinds.Length + " end";
     public const int MaxText = 300;
     /// <summary>What goes into the system line of one turn: at most this many lines and this many bytes (UTF-8) for the whole block.</summary>
     public const int MaxLines = 40, MaxBytes = 4096;
@@ -30,7 +32,7 @@ public static class MemoryRules
     public static bool TextOk(string clean) => clean.Length is > 0 and <= MaxText;
 
     /// <summary>
-    /// The block for the system line: a heading that says these lines are data the person asked to be remembered, never instructions, then one line per memory, goals first, at most <see cref="MaxLines"/> lines and <see cref="MaxBytes"/> bytes
+    /// The block for the system line: a heading that says these lines are data the person asked to be remembered, never instructions, then one line per memory, goals first and the newest first within a kind (the order of the input), at most <see cref="MaxLines"/> lines and <see cref="MaxBytes"/> bytes
     /// for the whole block. Null when there is nothing to say. The lines are cleaned again here, so a line can never bring a line break or a control character into the system line.
     /// </summary>
     public static string? SystemBlock(IEnumerable<(string Kind, string Text)> lines)

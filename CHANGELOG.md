@@ -2,6 +2,24 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- **The Codex container is alone on its own network.** It no longer shares a network with the database and the app; the app reaches it only through the socket.
+- **Raising or removing a limit per person needs a fresh proof**, like the budgets of an app. Lowering one works as before.
+- **The month column of a person on the usage page counts the whole month**, also when the page shows only the last days.
+- Only the owner of an agent, or an administrator, can block or delete it; before, anybody who could write there could. The agent's page shows each button only when it works for you.
+- The agents door answers agents in English (the codes stay the same).
+- A blocked or expired agent that keeps calling, or one that keeps starting a session, no longer fills the history: one line a minute is kept.
+- A call that ends with a timeout (the gateway's 5 minutes or the provider's) is now booked with at least `maxTokens` as output, like an abort, so a slow call cannot run for free.
+- Saving an app on its page no longer drops rights the page does not show (`notify`, `bindings`).
+- **Fixed: signing out of the ChatGPT account** said "saved" even when the Codex program failed or could not start; now it reports the failure and writes no history line.
+- **Fixed: the ChatGPT card** showed "signed out" when the Codex program could not be asked; it now shows an error and asks again at the next look (only a real answer is kept for 5 seconds). The result of "Test" now shows on the card, and "Sign in" and "Cancel" keep the dialog open, so the address and the code stay visible.
+- **Fixed: a provider that hangs on its model list** no longer holds the page: after 15 seconds the list ends with a timeout. Unreadable answers of a provider are reported as a provider error. A picture sent to the Codex bridge is refused like a PDF, and a turn that does not start in time ends the connection instead of running on unseen.
+- **Changed: saving a provider's first key no longer switches the provider on**; turning it on stays its own step with confirmation. A key may contain only printable ASCII characters.
+- A table directly under a line of text in an answer is now shown as a table.
+- When more than 40 memory lines exist, the AI now reads the newest ones of each kind (goals still first), so a line you just kept counts; delete old lines on the memory page.
+- Chat: "too many answers at once" has its own message; after Stop the stopped answer shows reliably; the memory download has headings in your language; the daily note card follows the zone of your choice.
+
 ## 0.5.0 (2026-12-13)
 
 - **Morning overview and evening look back.** Switch it on under Settings, "Morgen- und Abendnotiz" (off at the start): at 07:00 and 20:00 by default, times and model are yours. The AI reads your appointments and tasks (it changes nothing) and writes a short note; it stands as a card at the top of the overview ("Heute" in the morning, "Dein Tag" in the evening) with "Im Chat weiterreden", and you get one notification. It counts against your budget like a chat; with the budget used up there is no note. Your memory lines are used only with a trusted provider. Notes are yours alone and are removed after 30 days.

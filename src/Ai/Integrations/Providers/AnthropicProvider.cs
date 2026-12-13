@@ -24,30 +24,38 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
     public async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, "models?limit=100", null, ct);
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        var list = new List<AiModel>();
-        if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-            foreach (var m in data.EnumerateArray())
-                if (m.TryGetProperty("id", out var id) && id.GetString() is { } name)
-                    list.Add(new AiModel(name, m.TryGetProperty("display_name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null));
-        return list;
+        return await AiHttp.ParseAsync<IReadOnlyList<AiModel>>(response, root =>
+        {
+            var list = new List<AiModel>();
+            if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                foreach (var m in data.EnumerateArray())
+                    if (m.TryGetProperty("id", out var id) && id.GetString() is { } name)
+                        list.Add(new AiModel(name, m.TryGetProperty("display_name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null));
+            return list;
+        }, ct);
     }
 
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Post, "messages", Body(request), ct);
+        // only reading the answer is guarded: a fault of the key or the send keeps its own error
+        await foreach (var chunk in AiHttp.Guard(ReadAsync(response, request, ct), ct)) yield return chunk;
+    }
+
+    private async IAsyncEnumerable<AiChunk> ReadAsync(HttpResponseMessage response, AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    {
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         long input = 0, output = 0; var seen = false;
         var open = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();          // a tool call is told in pieces: start, partial JSON, stop
         await foreach (var (evt, data) in AiHttp.ReadEventsAsync(stream, ct))
         {
-            using var doc = JsonDocument.Parse(data);
+            using var doc = AiHttp.ParseLine(data);
             var root = doc.RootElement;
             switch (evt)
             {
                 case "message_start" when root.TryGetProperty("message", out var message) && message.TryGetProperty("usage", out var start):
-                    input = Number(start, "input_tokens") + Number(start, "cache_creation_input_tokens") + Number(start, "cache_read_input_tokens");
-                    output = Number(start, "output_tokens"); seen = true;
+                    input = AiHttp.Number(start, "input_tokens") + AiHttp.Number(start, "cache_creation_input_tokens") + AiHttp.Number(start, "cache_read_input_tokens");
+                    output = AiHttp.Number(start, "output_tokens"); seen = true;
                     break;
                 case "content_block_start" when root.TryGetProperty("content_block", out var block) && block.ValueKind == JsonValueKind.Object && block.TryGetProperty("type", out var bt) && bt.GetString() == "tool_use":
                     open[root.TryGetProperty("index", out var si) && si.TryGetInt32(out var sn) ? sn : open.Count] =
@@ -65,7 +73,7 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
                     yield return new AiChunk(piece);
                     break;
                 case "message_delta" when root.TryGetProperty("usage", out var end):
-                    output = Number(end, "output_tokens"); seen = true;
+                    output = AiHttp.Number(end, "output_tokens"); seen = true;
                     break;
                 case "error":
                     var type = root.TryGetProperty("error", out var error) && error.TryGetProperty("type", out var t) ? t.GetString() : null;
@@ -111,8 +119,6 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
         return body.ToJsonString();
     }
 
-    private static long Number(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
-
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? json, CancellationToken ct)
     {
         var key = await keySource(ct) ?? throw new AiProviderException("not_signed_in", "Für Anthropic ist kein Schlüssel eingetragen.");
@@ -120,12 +126,6 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
         message.Headers.TryAddWithoutValidation("x-api-key", key);
         message.Headers.TryAddWithoutValidation("anthropic-version", ApiVersion);
         if (json is not null) message.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-        try
-        {
-            var response = await _http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.IsSuccessStatusCode) return response;
-            using (response) throw await AiHttp.ErrorAsync(response, ct);
-        }
-        catch (HttpRequestException) { throw new AiProviderException("provider_unavailable", "Anthropic ist nicht erreichbar."); }
+        return await AiHttp.SendAsync(_http, message, "Anthropic", ct);
     }
 }

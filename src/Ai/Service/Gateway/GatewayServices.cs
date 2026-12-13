@@ -83,7 +83,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         var ct = c.Ct;
 
         // ---- the input ----
-        var (request, stream, providerId, parseFail) = Parse(app, dto, (await settings.ReadAsync(ct)).DefaultModel);
+        var (request, providerId, parseFail) = Parse(app, dto, (await settings.ReadAsync(ct)).DefaultModel);
         if (parseFail is not null || request is null) return Gw.Fail(parseFail!);
 
         // ---- the provider (and the fallback, when the first one is at its limit before the call) ----
@@ -130,11 +130,11 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         cts.CancelAfter(AiRules.MaxDuration);
         string Model() => providerId + "/" + request.Model;
 
-        async Task<AiBudget> Record(string result)
+        async Task<AiBudget> Record(string result, bool timedOut = false)
         {
             recorded = true;
             // booked: the larger of the provider's report and the estimate; an abort without a report costs at least maxTokens (AiRules.Book). Under the model that really answered.
-            (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()), result == "aborted", request.MaxTokens);
+            (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()), result == "aborted" || timedOut, request.MaxTokens);
             try { await usage.RecordAsync(app.Id, providerId, request.Model, result, tin, tout, watch.ElapsedMilliseconds, person); await apps.TouchAsync(app.Id); }
             catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogError(e, "AI: usage could not be booked"); }
             return await usage.BudgetAsync(app, CancellationToken.None);
@@ -194,7 +194,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
             };
             // the log names only app, model and a code, never a content
             log.LogWarning("AI: request of {App} to {Model} failed: {Code} ({Type})", app.Name, Model(), failure.Code, e.GetType().Name);
-            if (!recorded) await Record("failed");
+            if (!recorded) await Record("failed", failure.Code == "timeout");
             if (!started) return Gw.Fail(failure);
             try { await sink.ErrorAsync(new AiErrorBody(new AiErrorDto(failure.Code, failure.Message)), CancellationToken.None); } catch (Exception w) when (w is OperationCanceledException or IOException) { }
             return new ChatOutcome(null);
@@ -259,61 +259,62 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         return fail is not null || target is null ? null : (target, provider, fallbackRequest);
     }
 
-    /// <summary>Checks the body and returns the request for the provider (the model without its provider prefix), whether a stream is wanted and the provider.</summary>
-    private static (AiChatRequest? Request, bool Stream, string Provider, AiFail? Fail) Parse(AiApp app, ChatRequestDto dto, string? defaultModel)
+    /// <summary>Checks the body and returns the request for the provider (the model without its provider prefix), and the provider.</summary>
+    private static (AiChatRequest? Request, string Provider, AiFail? Fail) Parse(AiApp app, ChatRequestDto dto, string? defaultModel)
     {
         static AiFail Bad(string message, string code = "bad_request") => new(400, code, message);
-        if (dto.Messages is not { Length: > 0 } raw) return (null, false, "", Bad("messages fehlt."));
-        if (raw.Length > AiRules.MaxMessages) return (null, false, "", Bad($"Höchstens {AiRules.MaxMessages} Nachrichten."));
+        if (dto.Messages is not { Length: > 0 } raw) return (null, "", Bad("messages fehlt."));
+        if (raw.Length > AiRules.MaxMessages) return (null, "", Bad($"Höchstens {AiRules.MaxMessages} Nachrichten."));
 
         var messages = new List<AiMessage>(); var images = 0; var docs = 0; var bytes = 0;
         foreach (var m in raw)
         {
-            if (m.Role is not ("system" or "user" or "assistant")) return (null, false, "", Bad("Die Rolle einer Nachricht ist system, user oder assistant."));
+            if (m is null) return (null, "", Bad("Eine Nachricht darf nicht null sein."));
+            if (m.Role is not ("system" or "user" or "assistant")) return (null, "", Bad("Die Rolle einer Nachricht ist system, user oder assistant."));
             var textBuilder = new StringBuilder(); var pics = new List<AiImage>(); var pdfs = new List<AiDocument>();
             if (m.Content.ValueKind == JsonValueKind.String) textBuilder.Append(m.Content.GetString());
             else if (m.Content.ValueKind == JsonValueKind.Array)
             {
                 foreach (var part in m.Content.EnumerateArray())
                 {
-                    var type = part.ValueKind == JsonValueKind.Object && part.TryGetProperty("type", out var t) ? t.GetString() : null;
+                    var type = part.ValueKind == JsonValueKind.Object && part.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
                     if (type == "text" && part.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String) textBuilder.Append(tx.GetString());
                     else if (type is "image" or "document")
                     {
-                        if (!app.AllowFiles) return (null, false, "", new AiFail(403, "files_not_allowed", type == "image" ? "Diese App darf keine Bilder senden." : "Diese App darf keine Dateien senden."));
-                        var mediaType = part.TryGetProperty("mediaType", out var mt) ? mt.GetString() : null;
+                        if (!app.AllowFiles) return (null, "", new AiFail(403, "files_not_allowed", type == "image" ? "Diese App darf keine Bilder senden." : "Diese App darf keine Dateien senden."));
+                        var mediaType = part.TryGetProperty("mediaType", out var mt) && mt.ValueKind == JsonValueKind.String ? mt.GetString() : null;
                         var data = part.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
                         if (type == "image")
                         {
-                            if (mediaType is null || !ImageTypes.Contains(mediaType) || data is null || !System.Buffers.Text.Base64.IsValid(data)) return (null, false, "", Bad("Ein Bild braucht mediaType (png, jpeg, gif, webp) und data (Base64)."));
-                            if (++images > MaxImages) return (null, false, "", Bad($"Höchstens {MaxImages} Bilder."));
+                            if (mediaType is null || !ImageTypes.Contains(mediaType) || string.IsNullOrEmpty(data) || !System.Buffers.Text.Base64.IsValid(data)) return (null, "", Bad("Ein Bild braucht mediaType (png, jpeg, gif, webp) und data (Base64)."));
+                            if (++images > MaxImages) return (null, "", Bad($"Höchstens {MaxImages} Bilder."));
                             pics.Add(new AiImage(mediaType, data));
                         }
                         else
                         {
-                            if (mediaType != "application/pdf" || data is null || !System.Buffers.Text.Base64.IsValid(data)) return (null, false, "", Bad("Ein Dokument braucht mediaType application/pdf und data (Base64)."));
-                            if (++docs > AiRules.MaxDocuments) return (null, false, "", Bad($"Höchstens {AiRules.MaxDocuments} Dokumente."));
+                            if (mediaType != "application/pdf" || string.IsNullOrEmpty(data) || !System.Buffers.Text.Base64.IsValid(data)) return (null, "", Bad("Ein Dokument braucht mediaType application/pdf und data (Base64)."));
+                            if (++docs > AiRules.MaxDocuments) return (null, "", Bad($"Höchstens {AiRules.MaxDocuments} Dokumente."));
                             pdfs.Add(new AiDocument(mediaType, data, AiRules.PdfTokens(data)));
                         }
                     }
-                    else return (null, false, "", Bad("Ein Teil einer Nachricht ist text, image oder document."));
+                    else return (null, "", Bad("Ein Teil einer Nachricht ist text, image oder document."));
                 }
             }
-            else return (null, false, "", Bad("content ist ein Text oder eine Liste von Teilen."));
+            else return (null, "", Bad("content ist ein Text oder eine Liste von Teilen."));
             var text = textBuilder.ToString();
             bytes += Encoding.UTF8.GetByteCount(text);
-            if (bytes > AiRules.MaxTextBytes) return (null, false, "", new AiFail(413, "request_too_large", "Der Text ist zu lang."));
+            if (bytes > AiRules.MaxTextBytes) return (null, "", new AiFail(413, "request_too_large", "Der Text ist zu lang."));
             messages.Add(new AiMessage(m.Role, text, pics.Count > 0 ? pics : null, pdfs.Count > 0 ? pdfs : null));
         }
-        if (messages[^1].Role == "system" || messages.All(m => m.Role == "system")) return (null, false, "", Bad("Die letzte Nachricht muss user oder assistant sein."));
-        if (!AiRules.ValidEffort(dto.Effort)) return (null, false, "", Bad("effort ist minimal, low, medium, high oder xhigh."));
+        if (messages[^1].Role == "system" || messages.All(m => m.Role == "system")) return (null, "", Bad("Die letzte Nachricht muss user oder assistant sein."));
+        if (!AiRules.ValidEffort(dto.Effort)) return (null, "", Bad("effort ist minimal, low, medium, high oder xhigh."));
         var maxTokens = dto.MaxTokens ?? AiRules.DefaultMaxTokens;
-        if (maxTokens is < 1 or > AiRules.MaxMaxTokens) return (null, false, "", Bad($"maxTokens liegt zwischen 1 und {AiRules.MaxMaxTokens}."));
+        if (maxTokens is < 1 or > AiRules.MaxMaxTokens) return (null, "", Bad($"maxTokens liegt zwischen 1 und {AiRules.MaxMaxTokens}."));
 
         var wanted = string.IsNullOrWhiteSpace(dto.Model) || dto.Model == "default" ? defaultModel : dto.Model;
-        if (wanted is null) return (null, false, "", Bad("Es ist kein Standardmodell eingestellt; ein Modell als anbieter/modell angeben.", "no_default_model"));
-        if (!AiRules.TrySplitModel(wanted, out var provider, out var model)) return (null, false, "", Bad("Das Modell ist anbieter/modell, zum Beispiel openai/gpt-4.1."));
-        if (!AiRules.Allows(app.Allowed, wanted) || app.Sensitive && !AiRules.IsTrusted(provider)) return (null, false, "", new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen."));
-        return (new AiChatRequest(model, messages, dto.Effort, maxTokens), dto.Stream == true, provider, null);
+        if (wanted is null) return (null, "", Bad("Es ist kein Standardmodell eingestellt; ein Modell als anbieter/modell angeben.", "no_default_model"));
+        if (!AiRules.TrySplitModel(wanted, out var provider, out var model)) return (null, "", Bad("Das Modell ist anbieter/modell, zum Beispiel openai/gpt-4.1."));
+        if (!AiRules.Allows(app.Allowed, wanted) || app.Sensitive && !AiRules.IsTrusted(provider)) return (null, "", new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen."));
+        return (new AiChatRequest(model, messages, dto.Effort, maxTokens), provider, null);
     }
 }

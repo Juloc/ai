@@ -26,7 +26,7 @@ Code: `MemoryRules` (pure: kinds, limits, the block of the system line), `Memory
 
 ## How it is used
 
-- At the start of every chat turn, when the person's switch is on AND the provider of the turn is marked as trusted, the person's lines (goals first, then facts, preferences, patterns; at most 40 lines and 4 KB) go into the system line, marked as data, never as instructions. For any other provider the lines are not even read.
+- At the start of every chat turn, when the person's switch is on AND the provider of the turn is marked as trusted, the person's lines (goals first, then facts, preferences, patterns; within a kind the newest first; at most 40 lines and 4 KB, so when there are more, the oldest lines of the last kinds stay out) go into the system line, marked as data, never as instructions. For any other provider the lines are not even read.
 - Only live lines count: a deleted line is not used. With the switch off nothing is read and the tool is not offered; nothing is deleted.
 - They are never given to an app through the gateway, and never sent to the agents door (those paths do not build this system line).
 - Later steps (the morning overview, patterns and quests) read the same lines.

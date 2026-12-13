@@ -12,9 +12,9 @@ public sealed class MemoryStore(DataSources data)
     public async Task<bool> UseAsync(Guid userId, CancellationToken ct) =>
         (await data.Read.QueryAsync("select use_in_chats from memory_prefs where user_id = $1", r => r.GetBoolean(0), ct, userId)).FirstOrDefault(true);
 
-    /// <summary>The live lines of the person, goals first (the cap of the system line is <see cref="MemoryRules.SystemBlock"/>'s; more than 200 are never read).</summary>
+    /// <summary>The live lines of the person, goals first, the newest first within a kind (the cap of the system line is <see cref="MemoryRules.SystemBlock"/>'s; more than 200 are never read).</summary>
     public async Task<IReadOnlyList<(string Kind, string Text)>> LinesAsync(Guid userId, CancellationToken ct) =>
-        await data.Read.QueryAsync("select kind, text from memories where user_id = $1 and deleted_at is null order by case kind when 'goal' then 0 when 'fact' then 1 when 'preference' then 2 else 3 end, created_at, id limit 200",
+        await data.Read.QueryAsync($"select kind, text from memories where user_id = $1 and deleted_at is null order by {MemoryRules.KindOrderSql}, created_at desc, id desc limit 200",
             r => (r.GetString(0), r.GetString(1)), ct, userId);
 
     /// <summary>
