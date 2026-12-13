@@ -17,7 +17,6 @@ namespace Ai.Settings;
 [Page("/settings", Permissions.Session, MaxBody = 4096)]
 public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, SaveAiSettings save, WidenAiSettings widen, ReadMcp readMcp, EnableMcp enableMcp, DisableMcp disableMcp) : Page
 {
-    private Caller _caller = null!;
     private AiOverview? _view;
     private ModelList _models = new([], [], null);
     private bool _canWrite;
@@ -25,7 +24,6 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
 
     public override async ValueTask Load(PageContext c)
     {
-        _caller = c.Caller!;
         _canWrite = c.Allows("ai.write");
         if (!c.Allows("ai.read")) return;
         var result = await c.Run(read, default);
@@ -67,11 +65,10 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
     public override void Define(PageBody page)
     {
         page.Title("settings.title").Layout("columns");
+        page.Add(new SettingsAreas());          // the areas as sections, first on the page: personal first, then Administration (UI-12); the look has its own area (/settings/appearance), so no card of it here
         if (_view is { } view) page.Add(AiCard(view.Settings));
         if (_mcpOn is { } door) page.Add(DoorCard(door));
         page.Add(new SettingsAreas { Parent = "/settings" });          // the pages under the settings: the providers and the people (decision 488)
-        page.Add(new SettingsAreas());          // the areas as sections: personal first, then Administration (UI-12)
-        page.Add(AppearanceCard.For(_caller, Form, "/settings"));
     }
 
     private IComponent AiCard(AiSettingsRow s)
