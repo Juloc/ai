@@ -17,7 +17,7 @@ services:
       - db
 
   db:
-    image: postgres:18
+    image: postgres:18.7
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: app
@@ -43,6 +43,12 @@ services:
       - codex_sock:/run/codex
     mem_limit: 2g
     pids_limit: 512
+    # its own network: not the one of the app and the database (it still reaches the internet)
+    networks:
+      - codex_net
+
+networks:
+  codex_net:
 
 volumes:
   data:

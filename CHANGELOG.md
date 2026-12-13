@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- **The Codex container is alone on its own network.** It no longer shares a network with the database and the app; the app reaches it only through the socket.
+
 ## 0.5.0 (2026-12-13)
 
 - **Morning overview and evening look back.** Switch it on under Settings, "Morgen- und Abendnotiz" (off at the start): at 07:00 and 20:00 by default, times and model are yours. The AI reads your appointments and tasks (it changes nothing) and writes a short note; it stands as a card at the top of the overview ("Heute" in the morning, "Dein Tag" in the evening) with "Im Chat weiterreden", and you get one notification. It counts against your budget like a chat; with the budget used up there is no note. Your memory lines are used only with a trusted provider. Notes are yours alone and are removed after 30 days.
