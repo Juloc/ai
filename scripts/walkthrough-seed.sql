@@ -73,3 +73,12 @@ from (select id from users where 'admin' = any(roles) order by created_at limit 
     ('00000000-0000-7000-8000-0000000000d6'::uuid, 'pattern', 'Asks for recipes in the evening.', '00000000-0000-7000-8000-0000000000e2'::uuid, true, interval '1 hour')) as v (id, kind, text, source, from_chat, ago);
 insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, at) values
   ('00000000-0000-7000-8000-0000000000f9', '00000000-0000-7000-8000-0000000000e2', 'tool', E'The person is being asked whether to remember this. Nothing is saved unless they agree. Do not say that it is saved.', 'memory_propose', 'proposed', 'call_4', '{"kind":"goal","text":"Cook at home three times a week"}', now() - interval '1 hour' + interval '1 minute');
+
+-- The morning overview and the evening look back of the first administrator (docs/OVERVIEW-PLAN.md): both for today, the newest (the evening) is the card on the overview. Made-up text only.
+insert into daily_note_prefs (user_id, enabled, zone) select id, true, 'UTC' from users where 'admin' = any(roles) order by created_at limit 1;
+insert into daily_notes (id, user_id, kind, day, text, tokens, created_at) select v.id, u.id, v.kind, (now() at time zone 'UTC')::date, v.text, 120, now() - v.ago
+from (select id from users where 'admin' = any(roles) order by created_at limit 1) u,
+  (values
+    ('00000000-0000-7000-8000-000000000a01'::uuid, 'morning', E'**Good morning.** Today:\n\n- 09:00 Dentist\n- 14:00 Call with the school\n\nDue: pay the water bill, book the train.\n\nStart with the bill, it takes five minutes.', interval '12 hours'),
+    ('00000000-0000-7000-8000-000000000a02'::uuid, 'evening', E'You paid the water bill and went to the dentist. The train is still not booked, and the call with the school moved to tomorrow. A short plan for the morning would help: book the train first, then the call.', interval '1 minute')
+  ) as v(id, kind, text, ago);

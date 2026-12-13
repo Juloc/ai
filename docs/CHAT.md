@@ -66,3 +66,4 @@ Every call of the model in a turn is booked per person under the built-in app **
 ## What was not built
 
 Family members (the permission is the only gate; everything else is per person already), images and files in the chat, search over old chats, a regenerate button.
+- **Daily note** (docs/OVERVIEW-PLAN.md): the button "Im Chat weiterreden" on the overview makes a new chat (`/daily/{id}/chat`, POST) whose first message is the note as an assistant message; the person goes on from there like in any chat.

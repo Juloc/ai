@@ -51,3 +51,5 @@
 /memory?edit=00000000-0000-7000-8000-0000000000d2
 /memory/new
 /memory/clear
+# the morning overview and the evening look back: the settings (the card is on "/")
+/daily
