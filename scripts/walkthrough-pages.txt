@@ -53,3 +53,4 @@
 /memory/clear
 # the morning overview and the evening look back: the settings (the card is on "/")
 /daily
+# the suggestion cards (docs/SUGGEST-PLAN.md): in the chats above (the shopping list holds a card that waits for "Anlegen", the long chat one that was created) and under the evening note on "/" (one that waits for "Anlegen", one that waits for JulOS); the two buttons are POSTs with no page

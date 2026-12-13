@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- **Suggestion cards.** The AI can propose a concrete step as a card, in the chat and under the morning or evening note: "Aufgabe anlegen: Zug buchen" with the buttons "Anlegen" and "Nein". Nothing is created before you press "Anlegen"; the press is your yes, there is no second approval in JulOS. A dangerous step never becomes a card. If JulOS asks you itself (many cards in an hour, or your switch in JulOS is off) the card says "Wartet auf Freigabe in JulOS" and runs after you allowed it there. Cards are yours alone and are removed after 30 days. First for To-Do and Calendar entries.
+
 ## 0.5.0 (2026-12-13)
 
 - **Morning overview and evening look back.** Switch it on under Settings, "Morgen- und Abendnotiz" (off at the start): at 07:00 and 20:00 by default, times and model are yours. The AI reads your appointments and tasks (it changes nothing) and writes a short note; it stands as a card at the top of the overview ("Heute" in the morning, "Dein Tag" in the evening) with "Im Chat weiterreden", and you get one notification. It counts against your budget like a chat; with the budget used up there is no note. Your memory lines are used only with a trusted provider. Notes are yours alone and are removed after 30 days.

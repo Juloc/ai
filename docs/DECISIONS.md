@@ -84,3 +84,9 @@ One line each, with the reason. Newest at the bottom.
 - **The Markdown rules moved from ChatPage.css to app.css (13 Dec):** the card on the overview uses them too.
 - **The settings page of the note is `/daily`, a personal area under Settings (13 Dec):** like the memory page, so the pill keeps its places.
 - **Suggestion cards: the press is the confirmation, no second JulOS approval (13 Dec, the owner):** one press, clear what happens; dangerous tools stay with the JulOS approval. Plan: [SUGGEST-PLAN.md](SUGGEST-PLAN.md).
+- **The card caller is a kind of `ToolClient`, not a second set of methods (13 Dec):** one code path in `JulosStatements` for the agent and the card (kind, headers, `outside`/`chat` only for the agent), so a rule that changes for JulOS changes once.
+- **The steps after an approval are one class, `ApprovedRun` (13 Dec):** the worker for agents, the worker for waiting cards and the press share look, values, call and end, so "once, never repeated" is written once.
+- **A card's preview is made from its arguments, not asked of the app (13 Dec):** the app's own preview needs a call of the write; the model writes none of the text.
+- **A card that was taken and never finished fails after 20 minutes and is never run again (13 Dec):** the same rule as the worker's `worker_lost`; a stuck "running" must not run a write later.
+- **The note offers only `suggest`, with the person's write tools in its description (13 Dec):** the note's model sees no other tool, so a card is the only thing it can ask for and nothing runs.
+- **The follow-up calls of a waiting card go without client headers (13 Dec, assumption):** a card has no client; to be checked against JulOS when it has the route.
