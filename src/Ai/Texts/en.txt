@@ -450,3 +450,4 @@ daily.chat_title.morning = My morning overview
 daily.chat_title.evening = My evening look back
 daily.push.morning = Your morning overview is ready
 daily.push.evening = Your evening look back is ready
+err.request.refused = Request refused.

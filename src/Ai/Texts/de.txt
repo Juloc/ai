@@ -450,3 +450,4 @@ daily.chat_title.morning = Mein Morgenüberblick
 daily.chat_title.evening = Mein Abendrückblick
 daily.push.morning = Dein Morgenüberblick ist da
 daily.push.evening = Dein Abendrückblick ist da
+err.request.refused = Die Anfrage wurde abgelehnt.

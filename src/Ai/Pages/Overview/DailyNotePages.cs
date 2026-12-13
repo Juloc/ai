@@ -8,7 +8,8 @@ namespace Ai.Overview;
 /// "Morgen- und Abendnotiz" in the personal settings (docs/OVERVIEW-PLAN.md): the switch (off until the person turns it on), the two times of day and the model (only the models of the providers that are on). Saved for the signed-in person only; permission
 /// <c>ai.chat</c>. The times are in the person's own time zone (the one they have now is kept with the choice).
 /// </summary>
-// Budget: the person's choice and the models (the list is kept for a minute by the catalogue).
+// Budget: the person's choice (one read) and the models (an Execute service that opens its own connection; the list is kept for a minute by the catalogue).
+[Budget(Trips = 5)]
 [Page("/daily", "ai.chat", MaxBody = 4096)]
 public sealed class DailyNotePage(ReadDailyNoteSettings read, ReadChatModels readModels, SaveDailyNote save) : Page
 {
