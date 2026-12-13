@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased (0.4.0)
+## 0.4.0 (2026-12-13)
 
 After a full user test at phone, tablet and computer sizes, light and dark (docs/USER-TEST-2026-12-12.md).
 
