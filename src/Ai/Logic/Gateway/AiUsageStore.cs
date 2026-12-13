@@ -5,9 +5,6 @@ namespace Ai;
 
 public sealed record AiUsageRow(DateOnly Day, Guid AppId, string Provider, string Model, int Requests, int Ok, int Failed, int Aborted, long TokensIn, long TokensOut, long Millis);
 
-/// <summary>Der Verbrauch einer Person ueber alle Apps (Tabelle ai_usage_person). Person: die ganze Kennung, nur fuer die Rechnung; angezeigt werden nur die ersten 8 Zeichen.</summary>
-public sealed record AiPersonRow(string Person, int Requests, long TokensToday, long TokensMonth, long TokensTotal);
-
 /// <summary>
 /// Der Verbrauch der Apps (Tabelle ai_usage): nur Zaehler je Tag (UTC), App, Anbieter und Modell. Kein Text einer Anfrage oder Antwort kommt je hierher. Die Budgets rechnen mit
 /// Tag und Monat in UTC.
@@ -55,18 +52,6 @@ public sealed class AiUsageStore(DataSources data, TimeProvider time)
         await using var r = await cmd.ExecuteReaderAsync(ct);
         await r.ReadAsync(ct);
         return new AiBudget(r.GetInt64(0), dayLimit, r.GetInt64(1), monthLimit);
-    }
-
-    /// <summary>Die Personen mit Verbrauch in den letzten Tagen, die meisten Tokens im Monat zuerst (hoechstens 50).</summary>
-    public async Task<IReadOnlyList<AiPersonRow>> PersonsAsync(int days, CancellationToken ct = default)
-    {
-        var today = Today;
-        await using var cmd = data.Write.Cmd(@"select person, sum(requests), coalesce(sum(tokens_in + tokens_out) filter (where day = $2), 0), coalesce(sum(tokens_in + tokens_out) filter (where day >= $3), 0), sum(tokens_in + tokens_out)
-            from ai_usage_person where day > $1 group by person order by 4 desc, 5 desc limit 50", today.AddDays(-Math.Clamp(days, 1, KeepDays)), today, new DateOnly(today.Year, today.Month, 1));
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        var list = new List<AiPersonRow>();
-        while (await r.ReadAsync(ct)) list.Add(new AiPersonRow(r.GetString(0), (int)r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)));
-        return list;
     }
 
     public async Task<AiBudget> BudgetAsync(AiApp app, CancellationToken ct = default)

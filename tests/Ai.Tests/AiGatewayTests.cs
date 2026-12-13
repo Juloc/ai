@@ -547,8 +547,44 @@ public sealed class AiGatewayTests
         Assert.DoesNotContain(env.Log, l => l.Contains(anna, StringComparison.Ordinal));
 
         // lift the limit (0): Anna may again
-        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(0, null));
+        await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(0, null));
         Assert.Equal(HttpStatusCode.OK, (await env.ChatAs(keyB, Forty, anna)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_month_column_of_a_person_counts_the_whole_month_while_the_requests_stay_in_the_window()
+    {
+        await using var env = await Start();
+        var (id, _) = await env.NewApp();
+        var person = Person('M');
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var first = new DateOnly(today.Year, today.Month, 1);
+        // a window of 1 day is today only; the first of the month is outside it on every day but the 1st, so the test holds on any day of the month
+        await env.Exec("insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out) values ($1, $2, $3, 'fake', 'm', 3, 10, 5), ($4, $2, $3, 'fake', 'm', 2, 100, 50) on conflict (day, person, app_id, provider, model) do update set requests = ai_usage_person.requests + excluded.requests, tokens_in = ai_usage_person.tokens_in + excluded.tokens_in, tokens_out = ai_usage_person.tokens_out + excluded.tokens_out", first, person, id, today);
+        var row = (await env.Run(env.Svc<ReadUsage>(), 1)).Value.Persons.Single(p => p.Label == person[..8]);
+        Assert.Equal(first == today ? 5 : 2, row.Requests);                       // the window: today only
+        Assert.Equal(165, row.TokensMonth);                                        // the whole month, also the days outside the window
+        Assert.Equal(150, row.TokensToday);
+    }
+
+    [Fact]
+    public async Task Raising_or_removing_a_limit_per_person_needs_the_proof_and_tightening_does_not()
+    {
+        await using var env = await Start();
+        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(100, 1000));          // from none: tighter, no proof
+        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(50, 1000));           // lower: no proof
+        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(50, 1000));           // the same: no proof
+        foreach (var wider in new[] { new PersonLimits(80, 1000), new PersonLimits(50, 2000), new PersonLimits(null, 1000), new PersonLimits(50, null) })
+        {
+            var refused = await env.Run(env.Svc<SavePersonLimits>(), wider);
+            Assert.False(refused.Ok); Assert.Equal("widening_needs_proof", refused.Error!.Code);
+        }
+        var view = (await env.Run(env.Svc<ReadUsage>(), 7)).Value;
+        Assert.Equal(50, view.PersonDayTokens); Assert.Equal(1000, view.PersonMonthTokens);       // nothing was written
+        Assert.NotNull(env.Svc<WidenPersonLimits>().Info.StepUp);
+        await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(null, 2000));         // with the proof (the test's session just signed in)
+        view = (await env.Run(env.Svc<ReadUsage>(), 7)).Value;
+        Assert.Null(view.PersonDayTokens); Assert.Equal(2000, view.PersonMonthTokens);
     }
 
     [Fact]

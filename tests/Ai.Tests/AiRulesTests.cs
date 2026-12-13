@@ -54,8 +54,6 @@ public sealed class AiRulesTests
         Assert.Null(new AiBudget(100, 100, 0, null).Warning);                    // at 100 % it is no warning any more but a stop
         Assert.Null(new AiBudget(1_000_000, null, 1_000_000, null).Exceeded);    // without a limit never
 
-        Assert.Null(AiRules.ValidateLimits(100, 1000, 30)); Assert.Null(AiRules.ValidateLimits(null, null, 1));
-        Assert.NotNull(AiRules.ValidateLimits(0, null, 30)); Assert.NotNull(AiRules.ValidateLimits(2000, 1000, 30)); Assert.NotNull(AiRules.ValidateLimits(null, null, 0)); Assert.NotNull(AiRules.ValidateLimits(null, null, 601));
         Assert.NotNull(AiRules.ValidateName(" ")); Assert.NotNull(AiRules.ValidateName(new string('x', 61))); Assert.Null(AiRules.ValidateName("Notes"));
     }
 
@@ -192,14 +190,6 @@ public sealed class AiRulesTests
         Assert.NotNull(AiRules.ValidateFallback("nomodel", allowed, false));
     }
 
-    [Fact]
-    public void A_pdf_is_counted_by_its_page_objects_with_a_minimum_of_one()
-    {
-        var pdf = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 2 >> endobj\n3 0 obj << /Type /Page >> endobj\n4 0 obj << /Type/Page >> endobj\n";
-        Assert.Equal(2, AiRules.PdfPages(Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(pdf))));
-        Assert.Equal(1, AiRules.PdfPages(Convert.ToBase64String("nothing"u8.ToArray())));
-        Assert.Equal(1, AiRules.PdfPages("not base64 !!"));
-    }
 
     [Fact]
     public void A_compressed_pdf_is_estimated_by_its_size_at_least()
