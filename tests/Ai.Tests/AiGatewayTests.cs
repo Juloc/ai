@@ -477,11 +477,11 @@ public sealed class AiGatewayTests
         Assert.Equal("scope_missing", await Code(await env.Chat(key, "hi")));
         await env.Ok(env.Svc<WidenApp>(), new AppChange(id, Body(["bindings", "ai"])));
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "hi")).StatusCode);
-        Assert.Equal(["ai", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);     // in a fixed order
+        Assert.Equal(["ai", "notify", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);     // in a fixed order
 
         // a save from the app page sends only the scopes it offers: the others the entry has (notify, bindings) are kept
         await env.Ok(env.Svc<UpdateApp>(), new AppChange(id, Body(["ai"])));
-        Assert.Equal(["ai", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);
+        Assert.Equal(["ai", "notify", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);
     }
 
     [Fact]
@@ -629,23 +629,11 @@ public sealed class AiGatewayTests
         Assert.True(await env.Scalar("select sum(tokens_out)::bigint from ai_usage where app_id = $1 and aborted > 0", id) >= 700);
     }
 
-    /// <summary>The fake provider, but the word TIMEOUT in the message ends the call with the provider's own timeout (the gateway's 5 minutes cannot be waited for in a test).</summary>
-    private sealed class TimeoutProvider(IAiProvider inner) : IAiProvider
-    {
-        public string Id => inner.Id;
-        public Task<AiProviderState> GetStateAsync(CancellationToken ct) => inner.GetStateAsync(ct);
-        public Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct) => inner.ListModelsAsync(ct);
-        public IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct) =>
-            request.Messages[^1].Text.Contains("TIMEOUT", StringComparison.Ordinal) ? Throw() : inner.ChatAsync(request, ct);
-        private static async IAsyncEnumerable<AiChunk> Throw() { await Task.Yield(); throw new AiProviderException("timeout", "Zeit"); yield break; }
-    }
-
     [Fact]
     public async Task A_timeout_is_booked_as_failed_with_the_abort_floor_of_maxTokens()
     {
         await using var env = await Start();
-        var list = (List<IAiProvider>)env.Svc<ProviderRegistry>().All;
-        list[list.FindIndex(p => p.Id == "fake")] = new TimeoutProvider(env.Fake);
+        env.Fake.Script = _ => throw new AiProviderException("timeout", "Zeit");   // the provider's own timeout (the gateway's 5 minutes cannot be waited for in a test)
         var (id, key) = await env.NewApp(daily: 100000);
         var r = await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", maxTokens = 700, messages = new[] { new { role = "user", content = "TIMEOUT" } } });
         Assert.Equal(HttpStatusCode.GatewayTimeout, r.StatusCode); Assert.Equal("timeout", await Code(r));

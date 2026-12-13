@@ -2,7 +2,6 @@ using Base.Accounts;
 using Base.Core;
 using Base.Data;
 using Base.Service;
-using Npgsql;
 
 namespace Ai;
 
