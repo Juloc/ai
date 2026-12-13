@@ -2,6 +2,8 @@
 
 AI is the one place where the AI of your family of apps is set up: the provider keys, the budget of every app, and what was used.
 
+![The apps that use the AI, with their state and what they used today and this month](docs/screenshots/apps.jpg)
+
 ## What it does
 
 - **A chat of your own.** Talk to the AI in the app, pick the model, and let it use the tools of your agents; every change still asks you first.
@@ -10,10 +12,9 @@ AI is the one place where the AI of your family of apps is set up: the provider 
 - **A budget for every app.** A key per app, a limit per day and month, a rate per minute, and the models it may use, with a fallback model when a provider is at its limit.
 - **See what was used.** Usage per app and per person, without names leaving the apps.
 - **Sign in once.** People sign in through the central sign-in of the family; the own form stays for the day it is away.
-
 - **One door for your AI agents.** Claude Code and other agents get a key of their own and reach the tools of JulOS (hosts, terminals) through this door; JulOS keeps every rule it has.
 
-AI is being built; the first release is not out yet.
+<img src="docs/screenshots/provider-phone.jpg" alt="Setting up a provider on a phone: the key is stored encrypted and never shown again" width="320">
 
 ## Install
 
