@@ -96,7 +96,7 @@ public sealed class DailyNoteTests
         var zone = DateTimeOffset.UtcNow.Hour >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
         var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime);
         Assert.NotEqual(DateOnly.FromDateTime(DateTime.UtcNow), day);
-        await env.Exec("insert into daily_note_prefs (user_id, enabled, morning, evening, zone) values ($1, true, '07:00', '20:00', $2)", person, zone);
+        await env.Exec("insert into daily_note_prefs (user_id, enabled, morning, evening, zone) values ($1, false, '07:00', '20:00', $2)", person, zone);   // off: the worker must not write a note of its own during the test; the zone counts anyway
         await env.Exec("insert into daily_notes (id, user_id, kind, day, text) values ($1, $2, 'morning', $3, 'Note of the other zone')", Guid.NewGuid(), person, day);
         var read = await RunAs(env, a, env.Svc<ReadDailyNoteToday>(), new None());
         Assert.Equal("Note of the other zone", read.Value.Note?.Text);
