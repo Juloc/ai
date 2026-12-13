@@ -44,8 +44,8 @@ Plan only. The page needs the owner's yes on a mockup before it is built.
 - The system line is capped at 40 lines / 4 KB, and goals come first.
 - A deleted line is not used in a chat.
 
-## Open for the owner (ask in the morning, a short form)
+## The owner's answers (13 Dec)
 
-1. **Provider for memory:** may the lines go to every provider with each chat, or only to providers marked as trusted? (Recommendation: only trusted. They will hold patterns about money and mood.)
-2. **Where the page sits on the phone:** in the chat's menu (recommended), or as a fifth place instead of "Agenten".
-3. **The mockup** of the page and of the "Merken?" card: shown to him before building.
+1. **Provider:** the lines go only to providers marked as trusted.
+2. **Place on the phone:** in the chat page's menu and the settings (he left it to the chat, the simpler way); the pill keeps its four places.
+3. **Mockup:** still open; he sees it before anything is built.
