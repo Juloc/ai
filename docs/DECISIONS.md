@@ -96,3 +96,5 @@ One line each, with the reason. Newest at the bottom.
 - **The chats a block, re-key or delete ended are returned, not queued (13 Dec):** a shared queue filled inside transactions could send the chats of a rolled-back step or of another request; the caller tells JulOS after its own commit.
 - **The first key of a provider saves it switched off (13 Dec):** turning a provider on loosens the gateway and needs its own step-up (`EnableProvider`, `ai.provider`); a key save must not bypass it.
 - **The system line takes the newest lines within each kind (13 Dec):** a line the person just kept must count, and old lines can be deleted on the memory page; goals still come first.
+- **A card whose preview would be cut is refused (13 Dec):** the person confirms what the card shows, so the preview must hold all the arguments (`too_long`); the model is told and may shorten them.
+- **A waiting card runs only the arguments it stored (13 Dec):** the values JulOS hands back are compared with the card's own; a difference runs nothing (`arguments_mismatch`), so the press runs only the stored suggestion on every path.

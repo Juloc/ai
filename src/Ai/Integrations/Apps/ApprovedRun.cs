@@ -23,7 +23,7 @@ public sealed record ApprovedEnd(bool Ran, bool NotUsable, string Code, SourceRe
 /// JulOS holds for the person (<see cref="SuggestionApprovals"/>), and the press of a card that JulOS approved at once (<see cref="RunSuggestion"/>). The caller says who speaks to JulOS (<see cref="ToolClient"/>: an agent or a card); every step is the same:
 /// <list type="number">
 /// <item><see cref="LookAsync"/>: tell JulOS the request is gone (once), then ask its state (never the values);</item>
-/// <item><see cref="RunGoneAsync"/>: the values of the approved request (ONCE; JulOS wipes them in the same step), a check that the tool is the one this app holds;</item>
+/// <item><see cref="RunGoneAsync"/>: the values of the approved request (ONCE; JulOS wipes them in the same step), a check that the tool is the one this app holds (and, for a card, that the arguments are the card's own);</item>
 /// <item><see cref="CallAndEndAsync"/>: the statement for the approved request with exactly these arguments, the call of the app (ONCE, never repeated after an unclear failure) and <c>end</c> with a short code, never an answer.</item>
 /// </list>
 /// Nothing here keeps a value; nothing is retried. A write that was begun is finished and told: the steps after the take are never given the shutdown token by the callers.
@@ -59,7 +59,7 @@ public sealed class ApprovedRun(JulosStatements julos, AppSource apps, ILogger<A
     /// <summary>
     /// Runs an approved request that is gone: the values come from JulOS (ONCE), and must be for the tool this app holds. When they are not available or for another tool, JulOS is told why nothing ran and the result says so (<see cref="ApprovedEnd.Ran"/> false).
     /// </summary>
-    public async Task<ApprovedEnd> RunGoneAsync(ToolClient who, Guid id, Guid sub, string appOrigin, string tool, CancellationToken none)
+    public async Task<ApprovedEnd> RunGoneAsync(ToolClient who, Guid id, Guid sub, string appOrigin, string tool, CancellationToken none, string? expectedArguments = null)
     {
         var values = await julos.ValuesAsync(who, id, none);
         if (!values.Ok || values.Value!.Tool != tool)
@@ -69,8 +69,20 @@ public sealed class ApprovedRun(JulosStatements julos, AppSource apps, ILogger<A
             await julos.EndAsync(who, id, why, none);
             return new ApprovedEnd(false, false, why);
         }
+        if (expectedArguments is not null && !SameJson(expectedArguments, values.Value.ArgumentsJson))
+        {
+            await julos.EndAsync(who, id, "arguments_mismatch", none);          // a card runs only what it stored: other values than the card's are never run
+            return new ApprovedEnd(false, false, "arguments_mismatch");
+        }
         using var args = JsonDocument.Parse(values.Value.ArgumentsJson);
         return await CallAndEndAsync(who, id, sub, appOrigin, tool, args.RootElement, none);
+    }
+
+    /// <summary>Two JSON texts that mean the same value (key order and spaces do not matter); false when either is not JSON.</summary>
+    public static bool SameJson(string a, string b)
+    {
+        try { return System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(a), System.Text.Json.Nodes.JsonNode.Parse(b)); }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>Tells JulOS that nothing was run for an approved request and why (a short code), so the request is not left approved for nobody. Best effort: never throws for a failure to reach JulOS.</summary>

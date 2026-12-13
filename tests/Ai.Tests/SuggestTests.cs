@@ -443,6 +443,43 @@ public sealed partial class SuggestTests
     }
 
     [Fact]
+    public async Task A_card_JulOS_holds_runs_nothing_when_JulOS_hands_back_other_values_than_the_card_stored()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.CardWaiting = true;
+        var card = await Seed(s.S);
+        await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card);
+        var prop = world.Proposals.Single().Value;
+        var worker = env.Svc<ApprovalWorker>();
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        prop.Args = """{"title":"Etwas ganz anderes","due":"2026-12-14"}""";          // the values at JulOS are not the card's
+        prop.State = "approved";
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(world.Written);
+        Assert.Equal("failed", await StateOf(env, card));
+        Assert.Equal("arguments_mismatch", await CodeOf(env, card));
+        Assert.Equal((1, "arguments_mismatch"), (prop.Ends, prop.EndCode));
+    }
+
+    [Fact]
+    public async Task A_card_JulOS_holds_runs_when_the_values_only_differ_in_order_and_spaces()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.CardWaiting = true;
+        var card = await Seed(s.S);
+        await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card);
+        var prop = world.Proposals.Single().Value;
+        var worker = env.Svc<ApprovalWorker>();
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        prop.State = "approved";
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("done", await StateOf(env, card));
+        Assert.True(ApprovedRun.SameJson("""{"a":1,"b":[1,2]}""", """{ "b": [1, 2], "a": 1 }"""));
+        Assert.False(ApprovedRun.SameJson("""{"a":1}""", """{"a":2}"""));
+        Assert.False(ApprovedRun.SameJson("""{"a":1}""", "{broken"));
+    }
+
+    [Fact]
     public async Task A_card_denied_at_JulOS_is_declined_and_runs_nothing()
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
@@ -503,6 +540,7 @@ public sealed partial class SuggestTests
                Suggest("c6", "notes_add_item", "", """{"title":"x"}"""),                                  // no title
                new AiChunk(null, null, new AiToolCall("c7", SuggestionRules.ToolName, """{"tool":"notes_add_item","title":"Array","arguments":[1]}""")),          // arguments are no object
                new AiChunk(null, null, new AiToolCall("c8", SuggestionRules.ToolName, JsonSerializer.Serialize(new { tool = "notes_add_item", title = "Big", arguments = new { text = new string('x', 9000) } }))),          // over 8 KB
+               new AiChunk(null, null, new AiToolCall("c9", SuggestionRules.ToolName, JsonSerializer.Serialize(new { tool = "notes_add_item", title = "Long", arguments = new { title = "x", text = new string('y', 600) } }))),          // would be cut on the card: the person must see all the press does
                new AiChunk(null, new AiUsage(10, 5))]
             : [new AiChunk("Ich habe dir Vorschläge gezeigt."), new AiChunk(null, new AiUsage(10, 5))];
         var events = await Turn(s.S);
@@ -514,11 +552,12 @@ public sealed partial class SuggestTests
         Assert.Empty(world.Written);          // nothing ran
         Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/proposals"));
         var steps = await env.Kit.Data.QueryAsync("select tool_state from chat_messages where role = 'tool' order by seq", r => r.GetString(0), TestContext.Current.CancellationToken);
-        Assert.Equal(["proposed", "error", "error", "error", "error", "error", "error", "error"], steps);
+        Assert.Equal(["proposed", "error", "error", "error", "error", "error", "error", "error", "error"], steps);
         var told = env.Fake.Requests[^1].Messages.Where(m => m.Role == "tool").Select(m => m.Text).ToList();
         Assert.Contains(told, t => t.Contains("Nothing was done yet"));
         Assert.Contains(told, t => t.Contains("dangerous"));
         Assert.Contains(told, t => t.Contains("only reads"));
+        Assert.Contains(told, t => t.Contains("too long to show"));
         Assert.Contains(told, t => t.Contains("no such tool", StringComparison.OrdinalIgnoreCase));
 
         // the card is in the thread where its step stands, and in the part the page swaps in after the turn

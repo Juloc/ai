@@ -45,7 +45,7 @@ public sealed class SuggestionApprovals(SuggestionStore store, ApprovedRun run, 
             await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Running, SuggestionRules.Failed, "not_permitted", null, none);
             return;
         }
-        var end = await run.RunGoneAsync(who, request, sub, card.App, card.Tool, none);
+        var end = await run.RunGoneAsync(who, request, sub, card.App, card.Tool, none, card.ArgumentsJson);
         if (end.NotUsable) { await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Running, SuggestionRules.Failed, "approval_not_usable", null, none); return; }
         await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Running, end.Ok ? SuggestionRules.Done : SuggestionRules.Failed, SuggestionRules.Code(end.Code), null, none);
     }

@@ -33,7 +33,7 @@ public static class SuggestionRules
 
     public static bool SourceOk(string? kind) => kind is Chat or Note;
 
-    public static readonly string[] Codes = ["unknown_tool", "read_only", "not_an_app_tool", "bad_arguments", "bad_title"];
+    public static readonly string[] Codes = ["unknown_tool", "read_only", "not_an_app_tool", "bad_arguments", "too_long", "bad_title"];
 
     /// <summary>What the model is told for a refusal (it reads it and may try again or tell the person in words).</summary>
     public static string Message(string code) => code switch
@@ -42,6 +42,7 @@ public static class SuggestionRules
         "read_only" => "This tool only reads. A suggestion is for a tool that adds or changes something.",
         "not_an_app_tool" => "Only the tools of the apps can be suggested.",
         "bad_arguments" => "The arguments are not a JSON object of at most 8 KB.",
+        "too_long" => "The arguments are too long to show on a card in full. The person must see everything the press does: make them shorter, or ask in words.",
         "bad_title" => "The title is empty. Say in a few words what the card does.",
         "dangerous" => "This tool is dangerous: it is not offered as a card. Ask the person in words, the normal approval protects it.",
         "too_many" => "Too many suggestions in one answer. Ask the person in words instead.",
@@ -63,9 +64,11 @@ public static class SuggestionRules
         if (known.ReadOnly) return (null, new("read_only"));
         if (McpRules.IsJulosTool(known.Name) || resolve(known.Name) is not { } target) return (null, new("not_an_app_tool"));
         if (Arguments(argumentsJson) is not { } compact) return (null, new("bad_arguments"));
+        var preview = FullPreview(compact);
+        if (preview.Length > MaxPreview) return (null, new("too_long"));          // the card shows ALL the press does: never a cut preview that hides the end of the arguments
         var clean = CleanTitle(title);
         if (clean.Length == 0) return (null, new("bad_title"));
-        return (new SuggestionDraft(known.Name, target.App, target.Tool, clean, compact, PreviewOf(compact)), null);
+        return (new SuggestionDraft(known.Name, target.App, target.Tool, clean, compact, preview), null);
     }
 
     /// <summary>The arguments as compact JSON when they are a JSON object of at most <see cref="MaxArgumentBytes"/> bytes (in the text and when written out), else null.</summary>
@@ -82,8 +85,10 @@ public static class SuggestionRules
         catch (JsonException) { return null; }
     }
 
-    /// <summary>What the card shows under the title, and what JulOS shows the person: one line per argument ("key: value", values as text, nested values as JSON), cleaned and cut to <see cref="MaxPreview"/> characters. The model writes none of it.</summary>
-    public static string PreviewOf(string argumentsJson)
+    /// <summary>What the card shows under the title, and what JulOS shows the person: one line per argument ("key: value", values as text, nested values as JSON), cleaned and cut to <see cref="MaxPreview"/> characters. The model writes none of it. <see cref="Check"/> refuses arguments whose preview would be cut, so a card never hides part of what the press runs.</summary>
+    public static string PreviewOf(string argumentsJson) => ChatRules.Fit(FullPreview(argumentsJson), MaxPreview).Trim();
+
+    private static string FullPreview(string argumentsJson)
     {
         var sb = new StringBuilder();
         using var doc = JsonDocument.Parse(argumentsJson);
@@ -92,9 +97,8 @@ public static class SuggestionRules
             if (sb.Length > 0) sb.Append('\n');
             var value = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText();
             sb.Append(ChatRules.Clean(p.Name)).Append(": ").Append(string.Join(' ', ChatRules.Clean(value).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
-            if (sb.Length > MaxPreview) break;
         }
-        return ChatRules.Fit(sb.ToString(), MaxPreview).Trim();
+        return sb.ToString().Trim();
     }
 
     /// <summary>The definition of the built-in tool as the chat offers it: the model sees all the person's tools anyway, so it names one of them.</summary>
