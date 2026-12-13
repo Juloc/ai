@@ -15,13 +15,15 @@ public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> ke
     public override async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, "models", null, ct);
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        var list = new List<AiModel>();
-        if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-            foreach (var m in data.EnumerateArray())
-                if (m.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } name)
-                    list.Add(new AiModel(name, m.TryGetProperty("name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null, IsFree(name, m)));
-        return [.. list.OrderBy(m => m.Id, StringComparer.Ordinal)];
+        return await AiHttp.ParseAsync<IReadOnlyList<AiModel>>(response, root =>
+        {
+            var list = new List<AiModel>();
+            if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                foreach (var m in data.EnumerateArray())
+                    if (m.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } name)
+                        list.Add(new AiModel(name, m.TryGetProperty("name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null, IsFree(name, m)));
+            return [.. list.OrderBy(m => m.Id, StringComparer.Ordinal)];
+        }, ct);
     }
 
     internal static bool IsFree(string id, JsonElement model)
