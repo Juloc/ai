@@ -23,7 +23,6 @@ public sealed class CodexSocketRunner(string socketPath, TimeProvider? clock = n
     private volatile bool _available;
     private volatile string? _version;
 
-    public bool Isolated => true;
     public bool Available => _available;
     public string? Version => _version;
     public string WorkDirectory => SidecarWork;

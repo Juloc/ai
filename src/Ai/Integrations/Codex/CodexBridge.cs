@@ -68,7 +68,8 @@ public sealed class CodexBridge : IAiProvider, IDisposable
         await _runner.RefreshAsync(ct);
         if (!_runner.Available) return new AiProviderState("error", "sidecar_unreachable");
         if (LoginState().State is "starting" or "waiting") return new AiProviderState("login_waiting");
-        return await IsSignedInAsync(ct) ? new AiProviderState("ready") : new AiProviderState("not_signed_in");
+        try { return await IsSignedInAsync(ct) ? new AiProviderState("ready") : new AiProviderState("not_signed_in"); }
+        catch (AiProviderException e) { return new AiProviderState("error", e.Code); }
     }
 
     // Einzelflug: viele gleichzeitige Fragen starten nicht je ein Programm; wer wartet, sieht danach den Stand des ersten (5 Sekunden gemerkt)
@@ -79,7 +80,8 @@ public sealed class CodexBridge : IAiProvider, IDisposable
         try
         {
             if (FreshStatus() is { } again) return again;
-            var result = await RunAsync(CodexCommand.LoginStatus, ct);
+            var result = await RunAsync(CodexCommand.LoginStatus, ct)
+                ?? throw new AiProviderException("provider_unavailable", "Das Codex-Programm lässt sich nicht starten.");          // not cached: only a real answer is kept
             var signedIn = result is { ExitCode: 0 } && result.Output.Contains("Logged in", StringComparison.OrdinalIgnoreCase);
             _signedInCache = (_time.GetUtcNow(), signedIn);
             return signedIn;
@@ -89,7 +91,7 @@ public sealed class CodexBridge : IAiProvider, IDisposable
 
     private bool? FreshStatus() => _signedInCache is { } c && _time.GetUtcNow() - c.At < TimeSpan.FromSeconds(5) ? c.SignedIn : null;
 
-    public CodexLoginState LoginState() { lock (_loginLock) return _login?.Snapshot() ?? new CodexLoginState("none", null, null, null); }
+    public CodexLoginState LoginState() { lock (_loginLock) return _login?.Snapshot() ?? new CodexLoginState("none", null, null); }
 
     /// <summary>Startet die Geraete-Anmeldung (eine laufende wird weiterbenutzt).</summary>
     public CodexLoginState StartLogin()
@@ -112,12 +114,14 @@ public sealed class CodexBridge : IAiProvider, IDisposable
 
     public void CancelLogin() { lock (_loginLock) _login?.Cancel(); }
 
-    public async Task LogoutAsync(CancellationToken ct)
+    /// <summary>Signs out; true only when the program ran and ended with exit code 0.</summary>
+    public async Task<bool> LogoutAsync(CancellationToken ct)
     {
         CancelLogin();
         StopConnection();
-        await RunAsync(CodexCommand.Logout, ct);
+        var result = await RunAsync(CodexCommand.Logout, ct);
         _signedInCache = null;
+        return result is { ExitCode: 0 };
     }
 
     /// <summary>Haelt den Prozess an (Schalter aus, Abmeldung, neue Anmeldung); der naechste Gebrauch startet ihn neu.</summary>
@@ -171,7 +175,7 @@ public sealed class CodexBridge : IAiProvider, IDisposable
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         if (request.Messages.Any(m => m.Documents is { Count: > 0 })) throw new AiProviderException("unsupported_input", "Die Codex-Brücke nimmt keine PDFs.");
-        if (request.Messages.Any(m => m.Images is { Count: > 0 })) throw new AiProviderException("bad_request", "Die Codex-Brücke nimmt keine Bilder.");
+        if (request.Messages.Any(m => m.Images is { Count: > 0 })) throw new AiProviderException("unsupported_input", "Die Codex-Brücke nimmt keine Bilder.");
         if (!await IsSignedInAsync(ct)) throw new AiProviderException("not_signed_in", "Das ChatGPT-Konto ist nicht angemeldet.");
         var c = await ConnectAsync(ct);
         var (instructions, prompt) = Flatten(request.Messages);
@@ -200,7 +204,15 @@ public sealed class CodexBridge : IAiProvider, IDisposable
             var turn = new JsonObject { ["threadId"] = threadId, ["input"] = input, ["model"] = request.Model };
             if (request.Effort is not null) turn["effort"] = request.Effort;
             // Die Antwort auf turn/start wird auch nach einem Abbruch abgewartet, damit die Runde danach mit ihrer Kennung unterbrochen werden kann (sonst rechnet sie weiter)
-            var started = await c.RequestAsync("turn/start", turn, _options.ControlTimeout, CancellationToken.None);
+            JsonElement started;
+            try { started = await c.RequestAsync("turn/start", turn, _options.ControlTimeout, CancellationToken.None); }
+            catch (AiProviderException e) when (e.Code == "timeout")
+            {
+                // The turn may still start late and then no one reads it; end the connection so no turn keeps computing (the next use starts the program anew, without a failure wait).
+                Interlocked.CompareExchange(ref _connection, null, c);
+                c.Kill(intentional: true);
+                throw;
+            }
             turnId = started.TryGetProperty("turn", out var t) ? CodexProtocol.Text(t, "id") : null;
             ct.ThrowIfCancellationRequested();
 

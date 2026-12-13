@@ -117,9 +117,9 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
                 if (done.Ok) _tested = (id, done.Value); else _testFailed = (id, done.Error!);
                 return await Again(c);
             }
-            case "codex-login": return await Redirect(c, await c.Run(login, default));
-            case "codex-cancel": return await Redirect(c, await c.Run(cancelLogin, default));
-            case "codex-logout": return await Redirect(c, await c.Run(logout, default));
+            case "codex-login": return Redirect(await c.Run(login, default), Here);          // back to this dialog: the address and the code stay in view
+            case "codex-cancel": return Redirect(await c.Run(cancelLogin, default), Here);
+            case "codex-logout": return Redirect(await c.Run(logout, default), "/providers");
             case "codex-selftest":
             {
                 var done = await c.Run(selfTest, default);
@@ -130,8 +130,8 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
         }
     }
 
-    private static ValueTask<PageResult> Redirect<T>(PageContext c, Result<T> done) =>
-        ValueTask.FromResult(done.Ok ? PageResult.Redirect("/providers", "providers.saved") : PageResult.Again(done.Error!));
+    private static PageResult Redirect<T>(Result<T> done, string to) =>
+        done.Ok ? PageResult.Redirect(to, "providers.saved") : PageResult.Again(done.Error!);
 
     private async ValueTask<PageResult> Again(PageContext c)
     {
@@ -191,7 +191,8 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
         var p = _view.Providers.First(x => x.Id == "codex");
         var codex = _view.Codex;
         var items = new List<IComponent> { new Muted("providers.codex_intro") };
-        if (_testFailed is { Id: "codex" } f) items.Add(new ProblemNotice(f.Error));
+        if (_tested is { Id: "codex" } t) items.Add(t.Result.Ok ? new Notice("ok", new Say("providers.test_ok", ("n", t.Result.Models.ToString()))) : new Notice("warn", new Say("providers.test_failed", ("code", t.Result.Code ?? "?"))));
+        else if (_testFailed is { Id: "codex" } f) items.Add(new ProblemNotice(f.Error));
         items.Add(new Notice(codex.SidecarReachable ? "ok" : "warn", codex.SidecarReachable ? new Say("providers.codex_container", ("version", codex.SidecarVersion ?? "?")) : new T("providers.codex_unreachable")));
         var last = _selfTested ?? codex.SelfTest;
         items.Add(last is null ? new Notice("", new T("providers.selftest_none")) : last.Ok ? new Notice("ok", new T("providers.selftest_green")) : new Notice("warn", new Say("providers.selftest_red", ("failed", string.Join(", ", last.Failed)))));
