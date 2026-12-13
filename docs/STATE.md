@@ -4,9 +4,10 @@ Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
 ## Now (2026-12-13)
 
-- **0.4.0 is released** (tag `v0.4.0`) and **runs live**, on base **2.0.0-dev.74**. The way back is the image of 0.3.0-dev.1 plus the dump taken before the update. The instance has no account yet: the first sign-in (first setup or the hub) is the owner's.
-- **Development moved to Debian in WSL** (13 Dec). base 2.0.0 is being released; switch the copy to it once its tag exists (look the tag up live).
-- **Built on `feature/memory` (not merged):** memory and goals ([MEMORY-PLAN.md](MEMORY-PLAN.md)): the card in the chat, the page `/memory`, use in the chat for trusted providers only, the switch on the provider dialog.
+- **0.4.0 is released** (tag `v0.4.0`) and **runs live** (on base 2.0.0-dev.72). The way back is the image of 0.3.0-dev.1 plus the dump taken before the update. The instance has no account yet: the first sign-in (first setup or the hub) is the owner's.
+- **Development moved to Debian in WSL** (13 Dec). `dev` is on base **2.0.0** (release).
+- **Memory and goals are built** ([MEMORY-PLAN.md](MEMORY-PLAN.md), the owner's yes on the mockup, 13 Dec): the card in the chat, the page `/memory`, use in the chat for trusted providers only, the switch on the provider dialog. The owner sees the real pages before 0.5.0.
+- **Next:** the morning overview and evening look back ([OVERVIEW-PLAN.md](OVERVIEW-PLAN.md)), after the owner's answers.
 - **Migration 015** (the chat bin) was tested on a copy of the live database.
 - **Later (plans, not built):** the life agent ([VISION.md](VISION.md)): memory and goals, a morning overview and an evening look back, suggestion cards, a trusted provider, mail ([MAIL-PLAN.md](MAIL-PLAN.md)), health, finance patterns, and quests.
 
