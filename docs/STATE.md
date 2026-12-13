@@ -2,13 +2,16 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
-## Paused 17:10 until midnight (coordinator's stop)
+## Moved to the dev VM (2026-12-13, 18:00)
 
-- Review wave done: areas core, agents door, chat, daily note/memory, gateway, providers reviewed and verified (notes outside the repo).
-- Branch `fix/bundle` (worktree `.claude/worktrees/fix-bundle`, local only) = fix/core-review + fix/mcp-door + fix/gateway + fix/providers + fix/chat-memory-ui, every diff gated and the gate's findings fixed. **Not built, not tested.** Next: one `check.sh --quick`, then the full check, then merge into dev.
-- Suggestion cards: worktree `.claude/worktrees/agent-a07f16e4014d21566` (branch `worktree-agent-a07f16e4014d21566`), 3 commits, builder stopped while writing docs; finish docs, gate, check.
-- Wave 2 after the cards (shares files): C-1 (daily note into "Im Chat weiterreden"), C-2..C-5, C-13, N-1..N-3, N-5, N-6, N-11, M-1, M-3, M-5..M-7, M-11, M-15, G-5 ChatEngine part. Owner decisions open: G-3, G-4, G-6, P-8, P-9.
-- No devq job of this chat is queued.
+All work is on GitHub; nothing runs. Branches (none merged into dev):
+- `fix/bundle` (**WIP**): the five review-fix branches merged together plus the fixes of a read-only diff gate per branch. **Not built, not tested.** Next: `check.sh --quick`, then the full check, then merge into dev. The single branches `fix/core-review`, `fix/mcp-door`, `fix/gateway`, `fix/providers`, `fix/chat-memory-ui` are already inside it (delete them after the merge).
+- `feature/suggest` (**WIP**): suggestion cards (migration 018), 3 commits; the builder stopped while writing docs. Next: finish docs, read the diff, check, merge after `fix/bundle`. End-to-end test waits for JulOS's card side on JulOS dev.
+- Wave 2 after the cards (same files): C-1 (the daily note is not passed to "Im Chat weiterreden"), C-2..C-5, C-13, N-1..N-3, N-5, N-6, N-11, M-1, M-3 (ask JulOS: does a gone request get a statement?), M-5..M-7, M-11, M-15, the ChatEngine part of G-5.
+- Owner decisions open: G-3, G-4, G-6, P-8, P-9 (findings judged "documented design"; fix only on his word).
+- Waiting on base: the chat part (the one stopgap, no release before), the embed slice.
+- 0.5.0 is released, not deployed (held for the base chat part).
+- Only on the old PC, not needed: the review notes (findings, verdicts) in a session scratch folder; the review fixes they led to are all in `fix/bundle`.
 
 ## Now (2026-12-13)
 
