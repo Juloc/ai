@@ -987,14 +987,14 @@ public sealed class StatementTests
         var refused = await McpTests.RunAs(env, bob, env.Svc<BlockMcpClient>(), s.S.Client.Id);
         Assert.Equal(ErrorKind.NotFound, refused.Error!.Kind);
         await Task.Delay(100, TestContext.Current.CancellationToken);
-        Assert.Empty(world.Julos.Where(c => c.Path.EndsWith("/chats/end")));
+        Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/chats/end"));
         Assert.Equal(2L, await env.Scalar("select count(*) from mcp_chats where ended_at is null"));
 
         // a request of the owner that commits: its own chats, and only when its caller tells
         var done = await env.Run(env.Svc<BlockMcpClient>(), s.S.Client.Id);
         Assert.True(done.Ok);
         await Task.Delay(100, TestContext.Current.CancellationToken);
-        Assert.Empty(world.Julos.Where(c => c.Path.EndsWith("/chats/end")));          // the service itself tells nobody
+        Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/chats/end"));          // the service itself tells nobody
         await env.Svc<McpChatEnds>().TellAsync(done.Value);
         Assert.Equal(new[] { McpRules.ChatId(one), McpRules.ChatId(two) }.Order(), (await ChatEnds(world, 2)).Order());
     }

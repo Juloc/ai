@@ -5,7 +5,7 @@ namespace Ai.Overview;
 
 /// <summary>The home of the app: whether the AI is on, and each provider with its switch. Reads one service (one statement batch); nothing asks a provider here.</summary>
 [Page("/", "ai.read")]
-[Budget(Calls = 4, Trips = 5)]      // the state, the totals and the last 7 days of usage (the usage page folded in, user test 12 Dec) and the person's note of today (the card on top)
+[Budget(Calls = 4, Trips = 6)]      // the state, the totals and the last 7 days of usage (the usage page folded in, user test 12 Dec) and the person's note of today (the card on top; it reads the zone kept with the note, review fix)
 public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, ReadUsage readUsage, ReadDailyNoteToday readNote) : Page
 {
     private AiOverview _view = null!;
