@@ -382,6 +382,16 @@ public sealed class ChatTests
     }
 
     [Fact]
+    public void A_table_right_after_a_line_of_text_is_a_table_and_the_text_stays_a_paragraph()
+    {
+        var html = Md("Here it is:\n| a | b |\n|---|---|\n| 1 | 2 |");
+        Assert.StartsWith("<p>Here it is:</p>", html);
+        Assert.Contains("<table>", html);
+        Assert.Contains("<th>a</th>", html);
+        Assert.Contains("<td>2</td>", html);
+    }
+
+    [Fact]
     public void The_small_Markdown_subset_is_written_as_the_markup_it_stands_for()
     {
         Assert.Equal("<p>a <strong>b</strong> <em>c</em> <code>d</code></p>", Md("a **b** *c* `d`"));
