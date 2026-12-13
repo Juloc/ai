@@ -395,8 +395,11 @@ public sealed class ChatTests
         Assert.DoesNotContain("<h1", Md("# Title"));          // an answer does not make the page's own big headings
         // an unclosed mark and a very long run of marks stay text and cost no time
         Assert.Equal("<p>**a</p>", Md("**a"));
+        // What this guards is the growth, not the speed of the machine: a parser that backtracks over 600,000 marks needs about 10^11 steps or more
+        // (hours), a linear one about a second. The wall clock of a shared machine runs many times slower under load (13 Dec: 3.7 s at a load of
+        // about 40, 1.4 s alone), so the limit sits far above any linear run and far below any quadratic one.
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Md(new string('*', 200_000) + new string('[', 200_000) + new string('`', 200_000));
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"took {watch.Elapsed}");
     }
 }
