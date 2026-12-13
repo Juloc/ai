@@ -1,3 +1,5 @@
+using System.Text;
+using Base.Ui;
 using System.Text.Json;
 using Base.Core;
 using Base.Data;
@@ -48,7 +50,7 @@ public sealed class ReadMemory : Service<None, MemoryView>
     {
         var batch = c.Sql.Batch();
         var prefs = batch.Add("select use_in_chats from memory_prefs where user_id = $1", r => r.GetBoolean(0), c.UserId);
-        var lines = batch.Add($"select {MemorySql.Columns} from memories m left join chat_conversations c on c.id = m.source and c.user_id = m.user_id where m.user_id = $1 and m.deleted_at is null order by case m.kind when 'goal' then 0 when 'fact' then 1 when 'preference' then 2 else 3 end, m.created_at, m.id limit 500",
+        var lines = batch.Add($"select {MemorySql.Columns} from memories m left join chat_conversations c on c.id = m.source and c.user_id = m.user_id where m.user_id = $1 and m.deleted_at is null order by {MemoryRules.KindOrderSql}, m.created_at, m.id limit 500",
             r => MemorySql.Read(r), c.UserId);
         await batch.RunAsync(c.Ct);
         return new MemoryView(prefs.Items.Count == 0 || prefs.Items[0], lines.Items);
@@ -165,7 +167,7 @@ public sealed class SetMemoryUse : Service<bool, None>
 
 /// <summary>The lines of the person as a text file (the download). The person's own live lines only.</summary>
 [NoTool("it exports the memory of a person")]
-public sealed class ExportMemory : Service<None, string>
+public sealed class ExportMemory(TextCatalog texts) : Service<None, string>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");
 
@@ -173,7 +175,8 @@ public sealed class ExportMemory : Service<None, string>
     {
         var lines = await c.Sql.QueryAsync($"select {MemorySql.Columns} from memories m left join chat_conversations c on c.id = m.source and c.user_id = m.user_id where m.user_id = $1 and m.deleted_at is null order by m.created_at, m.id limit 2000",
             r => MemorySql.Read(r), c.Ct, c.UserId);
-        return MemoryRules.AsText(lines, static kind => kind switch { "goal" => "Goals", "fact" => "Facts", "preference" => "Preferences", _ => "Patterns" });
+        var set = texts.For(c.Caller.Language);          // the headings are in the person's language (a person on "system" gets the family's default)
+        return MemoryRules.AsText(lines, kind => Encoding.UTF8.GetString(set.Get("memory.kind." + kind)));
     }
 }
 

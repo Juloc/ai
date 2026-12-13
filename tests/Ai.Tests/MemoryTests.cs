@@ -53,6 +53,30 @@ public sealed class MemoryTests
     private static string SystemLine(Env env) => env.Fake.Requests[^1].Messages[0].Text;
 
     [Fact]
+    public async Task The_system_line_reads_the_newest_lines_of_each_kind_with_the_goals_first()
+    {
+        await using var env = await Start();
+        var (aId, a) = await env.Kit.AddPersonAsync("memory-o", "owner");
+        await Add(env, a, "fact", "Old fact");
+        await Add(env, a, "goal", "The goal");
+        await Add(env, a, "fact", "New fact");
+        var lines = await env.Svc<MemoryStore>().LinesAsync(aId, TestContext.Current.CancellationToken);
+        Assert.Equal(["The goal", "New fact", "Old fact"], lines.Select(l => l.Text));
+    }
+
+    [Fact]
+    public async Task The_download_has_its_headings_in_the_language_of_the_person()
+    {
+        await using var env = await Start();
+        var (aId, a) = await env.Kit.AddPersonAsync("memory-w", "owner");
+        var (bId, b) = await env.Kit.AddPersonAsync("memory-x", "owner");
+        await Add(env, a, "goal", "Ein Ziel"); await Add(env, b, "goal", "A goal");
+        await env.Exec("insert into user_settings (user_id, key, value) values ($1, 'lang', '\"de\"'::jsonb), ($2, 'lang', '\"en\"'::jsonb)", aId, bId);
+        Assert.StartsWith("Ziele\n", (await RunAs(env, a, env.Svc<ExportMemory>(), new None())).Value);
+        Assert.StartsWith("Goals\n", (await RunAs(env, b, env.Svc<ExportMemory>(), new None())).Value);
+    }
+
+    [Fact]
     public async Task Another_person_and_an_administrator_never_read_change_restore_or_delete_a_line()
     {
         await using var env = await Start();
@@ -185,7 +209,7 @@ public sealed class MemoryTests
         Assert.Null(MemoryRules.SystemBlock([]));
         Assert.Null(MemoryRules.SystemBlock([("fact", "  "), ("unknown", "x")]));
 
-        // forty-five short lines, the goal last in the input: the goal still comes first and only forty lines are used
+        // forty-five short lines, the goal last in the input: the goal still comes first and only forty lines are used (the input is newest first within a kind: the newest facts stay, the oldest are left out)
         var short45 = Enumerable.Range(0, 44).Select(i => ("fact", "Fact " + i)).Append(("goal", "The goal")).ToList();
         var block = MemoryRules.SystemBlock(short45)!;
         var lines = block.Split('\n').Skip(1).ToList();

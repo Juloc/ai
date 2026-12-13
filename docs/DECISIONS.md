@@ -84,3 +84,4 @@ One line each, with the reason. Newest at the bottom.
 - **The Markdown rules moved from ChatPage.css to app.css (13 Dec):** the card on the overview uses them too.
 - **The settings page of the note is `/daily`, a personal area under Settings (13 Dec):** like the memory page, so the pill keeps its places.
 - **Suggestion cards: the press is the confirmation, no second JulOS approval (13 Dec, the owner):** one press, clear what happens; dangerous tools stay with the JulOS approval. Plan: [SUGGEST-PLAN.md](SUGGEST-PLAN.md).
+- **The system line takes the newest lines within each kind (13 Dec):** a line the person just kept must count, and old lines can be deleted on the memory page; goals still come first.

@@ -2,6 +2,12 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- A table directly under a line of text in an answer is now shown as a table.
+- When more than 40 memory lines exist, the AI now reads the newest ones of each kind (goals still first), so a line you just kept counts; delete old lines on the memory page.
+- Chat: "too many answers at once" has its own message; after Stop the stopped answer shows reliably; the memory download has headings in your language; the daily note card follows the zone of your choice.
+
 ## 0.5.0 (2026-12-13)
 
 - **Morning overview and evening look back.** Switch it on under Settings, "Morgen- und Abendnotiz" (off at the start): at 07:00 and 20:00 by default, times and model are yours. The AI reads your appointments and tasks (it changes nothing) and writes a short note; it stands as a card at the top of the overview ("Heute" in the morning, "Dein Tag" in the evening) with "Im Chat weiterreden", and you get one notification. It counts against your budget like a chat; with the budget used up there is no note. Your memory lines are used only with a trusted provider. Notes are yours alone and are removed after 30 days.
