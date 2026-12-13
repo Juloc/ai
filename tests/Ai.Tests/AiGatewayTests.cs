@@ -586,6 +586,53 @@ public sealed class AiGatewayTests
         Assert.True(await env.Scalar("select sum(tokens_out)::bigint from ai_usage where app_id = $1 and aborted > 0", id) >= 700);
     }
 
+    /// <summary>The fake provider, but the word TIMEOUT in the message ends the call with the provider's own timeout (the gateway's 5 minutes cannot be waited for in a test).</summary>
+    private sealed class TimeoutProvider(IAiProvider inner) : IAiProvider
+    {
+        public string Id => inner.Id;
+        public Task<AiProviderState> GetStateAsync(CancellationToken ct) => inner.GetStateAsync(ct);
+        public Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct) => inner.ListModelsAsync(ct);
+        public IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct) =>
+            request.Messages[^1].Text.Contains("TIMEOUT", StringComparison.Ordinal) ? Throw() : inner.ChatAsync(request, ct);
+        private static async IAsyncEnumerable<AiChunk> Throw() { await Task.Yield(); throw new AiProviderException("timeout", "Zeit"); yield break; }
+    }
+
+    [Fact]
+    public async Task A_timeout_is_booked_as_failed_with_the_abort_floor_of_maxTokens()
+    {
+        await using var env = await Start();
+        var list = (List<IAiProvider>)env.Svc<ProviderRegistry>().All;
+        list[list.FindIndex(p => p.Id == "fake")] = new TimeoutProvider(env.Fake);
+        var (id, key) = await env.NewApp(daily: 100000);
+        var r = await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", maxTokens = 700, messages = new[] { new { role = "user", content = "TIMEOUT" } } });
+        Assert.Equal(HttpStatusCode.GatewayTimeout, r.StatusCode); Assert.Equal("timeout", await Code(r));
+        Assert.Equal(1L, await env.Scalar("select sum(failed) from ai_usage where app_id = $1", id));
+        Assert.Equal(0L, await env.Scalar("select sum(aborted) from ai_usage where app_id = $1", id));
+        Assert.True(await env.Scalar("select sum(tokens_out)::bigint from ai_usage where app_id = $1", id) >= 700);
+    }
+
+    [Fact]
+    public async Task A_null_message_and_parts_of_the_wrong_type_or_without_data_are_a_400_not_a_500()
+    {
+        await using var env = await Start();
+        var (_, key) = await env.NewApp(files: true);
+        async Task<string> Bad(string json)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/ai/v1/chat") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            var r = await env.Http.SendAsync(req, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            return await Code(r);
+        }
+        const string head = "{\"model\":\"fake/echo\",\"messages\":[";
+        Assert.Equal("bad_request", await Bad(head + "null]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":5}]}]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"mediaType\":7,\"data\":\"AAAA\"}]}]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"mediaType\":\"image/png\",\"data\":\"\"}]}]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":\"document\",\"mediaType\":\"application/pdf\",\"data\":\"\"}]}]}"));
+        Assert.Equal(0, env.Fake.Calls);
+    }
+
     [Fact]
     public async Task Models_and_usage_have_the_rate_limit_of_chat_and_the_model_list_is_not_asked_again_and_again()
     {

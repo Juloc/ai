@@ -81,6 +81,7 @@ public sealed class SystemAppsTests
 
         Assert.Equal(HttpStatusCode.Conflict, (await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "recipes", allowed = new[] { "fake" } })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "Bad", allowed = new[] { "evil" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(env, HttpMethod.Post, "/api/system/apps", manage, new { name = "NullEntry", allowed = new string?[] { "openai", null } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(env, HttpMethod.Put, $"/api/system/apps/{Guid.NewGuid()}", manage, new { name = "Z", allowed = new[] { "fake" } })).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await Send(env, HttpMethod.Delete, $"/api/system/apps/{id}", manage)).StatusCode);

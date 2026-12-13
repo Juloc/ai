@@ -99,6 +99,7 @@ public static class AiRules
         var list = new List<string>();
         foreach (var raw in input)
         {
+            if (raw is null) return (null, "Unbekannter Anbieter oder Modell: ");
             var a = raw.Trim();
             var provider = a.Contains('/') ? a[..a.IndexOf('/')] : a;
             var known = ProviderIds.Contains(provider) || fakeEnabled && provider == FakeId;
