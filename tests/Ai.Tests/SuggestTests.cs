@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Ai.Integrations;
 using Base.Accounts;
 using Base.Core;
+using Base.Data;
 using Base.Service;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -371,7 +372,7 @@ public sealed partial class SuggestTests
             Assert.Equal(code, await CodeOf(env, card));
             Assert.Empty(world.Written);
             Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/statement") && Body(c).TryGetProperty("proposal", out _));          // no statement for a card that was refused
-            Assert.Empty(world.App.Where(c => c.Body.Contains("tools/call")));
+            Assert.DoesNotContain(world.App, c => c.Body.Contains("tools/call"));
             // a failed card cannot be pressed again
             Assert.Equal("failed", (await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card)).Value.State);
             Assert.Single(world.Julos, c => c.Path.EndsWith("/proposals"));
@@ -521,7 +522,7 @@ public sealed partial class SuggestTests
         Assert.Equal("unclear", await CodeOf(env, card));
         Assert.Empty(world.Written);
         Assert.Equal("failed", (await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card)).Value.State);
-        Assert.Empty(world.Calls.Where(c => c.Path.EndsWith("/proposals")));
+        Assert.DoesNotContain(world.Calls, c => c.Path.EndsWith("/proposals"));
     }
 
     // ---------------------------------------------------------------- what becomes a card
