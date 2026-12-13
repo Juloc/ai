@@ -65,7 +65,10 @@ public sealed class ReadDailyNoteToday(Zones zones, TimeProvider time) : Service
 
     protected override async ValueTask<Result<DailyNoteToday>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zones.For(c.Caller)).DateTime);
+        // the day of the zone kept with the person's choice (the one the worker made the note in), else of the caller's own zone
+        var stored = await c.Sql.QueryAsync("select zone from daily_note_prefs where user_id = $1", r => r.GetString(0), c.Ct, c.UserId);
+        var zone = stored.Count == 1 && Zones.TryFind(stored[0], out var kept) ? kept : zones.For(c.Caller);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
         var rows = await c.Sql.QueryAsync($"select {DailyNoteStore.NoteColumns} from daily_notes where user_id = $1 and day = $2 order by created_at desc, id desc limit 1", r => DailyNoteStore.ReadNote(r), c.Ct, c.UserId, today);
         return new DailyNoteToday(rows.Count == 1 ? rows[0] : null);
     }
