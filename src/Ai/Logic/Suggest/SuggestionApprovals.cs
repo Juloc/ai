@@ -1,0 +1,52 @@
+using Ai.Integrations;
+
+namespace Ai;
+
+/// <summary>
+/// The suggestion cards that JulOS holds for the person's own approval (the press came back <c>waiting</c>: over 30 an hour, the person's switch off, a dangerous tool). Every turn of the <see cref="ApprovalWorker"/> they go the same steps as an agent's request that outlived
+/// its call, through the shared <see cref="ApprovedRun"/>: tell JulOS the request is gone, ask its state, and for an approved one take the card (ONE conditional update, so it runs once), get the values (ONCE), the statement, the call, the end. Denied at JulOS: the card is
+/// declined; ended any other way: failed. A card taken and never finished is given up (never retried). The caller to JulOS is the card: no client headers, no step-up (a really dangerous tool is refused by its app and the card fails).
+/// </summary>
+public sealed class SuggestionApprovals(SuggestionStore store, ApprovedRun run, McpClientStore clients, ILogger<SuggestionApprovals> log)
+{
+    private const int PerTurn = 20;
+
+    public async Task RunOnceAsync(CancellationToken ct)
+    {
+        await store.GiveUpRunningAsync(SuggestionRules.RunningStale, ct);
+        foreach (var card in await store.WaitingAsync(PerTurn, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            try { await LookAsync(card, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Suggestions: a waiting card could not be looked at ({Type})", e.GetType().Name); }
+        }
+    }
+
+    private async Task LookAsync(SuggestionRow card, CancellationToken ct)
+    {
+        var who = ToolClient.ForCard; var request = card.Proposal!.Value;
+        var look = await run.LookAsync(who, request, card.ToldGone, () => store.ToldGoneAsync(card.UserId, card.Id, ct), ct);
+        switch (look.Look)
+        {
+            case GoneLook.Run: await RunAsync(card, who, request, ct); return;
+            case GoneLook.Forget:
+                await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Waiting, look.State == "denied" ? SuggestionRules.Declined : SuggestionRules.Failed, SuggestionRules.Code(look.State ?? "ended"), null, ct);
+                return;
+        }
+    }
+
+    private async Task RunAsync(SuggestionRow card, ToolClient who, Guid request, CancellationToken stop)
+    {
+        var none = CancellationToken.None;
+        if (!await store.TakeWaitingAsync(card.UserId, card.Id, stop)) return;          // another turn has it (exactly once)
+        if (await clients.PersonSubAsync(card.UserId, none) is not { } sub)
+        {
+            await run.EndWithoutRunAsync(who, request, "person_gone", none);          // the person cannot be named at JulOS any more: nothing is run
+            await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Running, SuggestionRules.Failed, "not_permitted", null, none);
+            return;
+        }
+        var end = await run.RunGoneAsync(who, request, sub, card.App, card.Tool, none);
+        if (end.NotUsable) { await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Running, SuggestionRules.Failed, "approval_not_usable", null, none); return; }
+        await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Running, end.Ok ? SuggestionRules.Done : SuggestionRules.Failed, SuggestionRules.Code(end.Code), null, none);
+    }
+}

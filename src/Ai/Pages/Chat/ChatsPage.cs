@@ -203,26 +203,27 @@ public sealed class ChatRenamePage(ReadChat read, RenameChat rename) : Page
 public sealed class ChatTurnPart(ReadChatAfter read, ReadChatTitle readTitle) : Part
 {
     private IReadOnlyList<ChatMessage> _messages = [];
+    private IReadOnlyList<SuggestionRow> _cards = [];
     private string _title = "";
 
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, new ChatAfter(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("after") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
-        _messages = result.Value;
+        _messages = result.Value.Messages; _cards = result.Value.Suggestions;
         var title = await c.Run(readTitle, c.RouteGuid("id") ?? Guid.Empty);
         if (title.Ok) _title = title.Value;
     }
 
     /// <summary>The messages, and the chat's name as a hidden mark the script takes (the first turn names the chat: the head shows it at once).</summary>
-    public override IComponent Define() => new TitledThread(_title, _messages);
+    public override IComponent Define() => new TitledThread(_title, _messages, _cards);
 
-    private sealed class TitledThread(string title, IReadOnlyList<ChatMessage> messages) : IComponent
+    private sealed class TitledThread(string title, IReadOnlyList<ChatMessage> messages, IReadOnlyList<SuggestionRow> cards) : IComponent
     {
         public void Write(ref Html h)
         {
             if (title.Length > 0) { h.Open(Tag.Span); h.Flag(Attr.Hidden); h.Set(Attr.Data("chat-title"), title); h.Close(Tag.Span); }
-            new ChatThread(messages).Write(ref h);
+            new ChatThread(messages, cards).Write(ref h);
         }
     }
 }

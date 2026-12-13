@@ -10,6 +10,7 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
 {
     private AiOverview _view = null!;
     private DailyNoteRow? _note;
+    private IReadOnlyList<SuggestionRow> _cards = [];
     private AiTotals _totals = new(0, 0, 0, 0);
     private List<DayUsage> _days = [];
 
@@ -38,7 +39,7 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
         if (!totals.Ok) { c.Fail(totals.Error!); return; }
         _totals = totals.Value;
         // the card of the morning overview or the evening look back: only for a person who may chat (the notes are theirs), none when they have no note for today
-        if (c.Allows("ai.chat") && (await c.Run(readNote, new None())) is { Ok: true } note) _note = note.Value.Note;
+        if (c.Allows("ai.chat") && (await c.Run(readNote, new None())) is { Ok: true } note) { _note = note.Value.Note; _cards = note.Value.Suggestions; }
         // the last 7 days, one line per day (the page /usage has them per app and model)
         var usage = await c.Run(readUsage, 7);
         if (!usage.Ok) { c.Fail(usage.Error!); return; }
@@ -48,7 +49,7 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
     public override void Define(PageBody page)
     {
         page.Title("overview.title").Sub("overview.sub");
-        if (_note is { } today) page.Add(new DailyNoteCard(today));          // on top: it is what the person came for in the morning
+        if (_note is { } today) page.Add(new DailyNoteCard(today, _cards));          // on top: it is what the person came for in the morning
         page.Add(new Notice(_view.Settings.Enabled ? "ok" : "warn", new T(_view.Settings.Enabled ? "overview.ai_on" : "overview.ai_off"), new Text(" "), new El(Tag.A, new T("overview.manage")).Set(Attr.Href, "/providers")));
         page.Add(new NumberTrio(
             new TrioItem(new Count(_totals.TokensToday), new T("overview.tokens_today"), "/usage"),

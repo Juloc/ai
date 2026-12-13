@@ -17,7 +17,7 @@ public enum NoteOutcome { Made, AiOff, NoProvider, BudgetUsedUp, Failed, Exists,
 /// (<see cref="ChatToolbox"/>) but ONLY the two read tools of Calendar and To-Do that the apps mark read-only (never a write; a missing or refused tool becomes one line in the data), the person's memory goes in only for a provider the owner marked as trusted
 /// (<see cref="MemoryStore.OpenAsync"/>), the provider is asked once, the usage is booked against the person like a chat turn, the note is stored (once per person, kind and day) and ONE notification is sent whose text holds no value.
 /// </summary>
-public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, MemoryStore memory, ProviderStore providers, ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, BudgetReservations reservations,
+public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, SuggestionIntake suggestions, MemoryStore memory, ProviderStore providers, ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, BudgetReservations reservations,
     Notifier notifier, TextCatalog texts, TimeProvider time, ILogger<DailyNoteMaker> log)
 {
     private static readonly TimeSpan ToolLimit = TimeSpan.FromSeconds(30);
@@ -67,13 +67,18 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Me
         if (await BudgetUsedUpAsync(s, label, ct)) return NoteOutcome.BudgetUsedUp;
 
         var zone = DailyNoteRules.ZoneOf(prefs.Zone);
-        var (appointments, tasks) = await ReadSourcesAsync(prefs.UserId, person.Name, due.Day, zone, ct);
+        var open = await OpenAsync(prefs.UserId, person.Name, ct);
+        var (appointments, tasks) = await ReadSourcesAsync(open, due.Day, zone, ct);
+        // suggestion cards (docs/SUGGEST-PLAN.md): the note's call is offered ONLY the tool suggest (never a read, never another write), and only when the provider can use tools and the person has a tool that adds or changes something
+        var write = provider.SupportsTools && open?.Client is not null ? SuggestionRules.WriteTools(open.Tools).ToList() : [];
+        var suggestTool = write.Count > 0 ? SuggestionRules.ForNote(write) : null;
         // the memory: only for a trusted provider and only with the person's switch on (the same rule as a chat turn)
         var mem = await memory.OpenAsync(prefs.UserId, await providers.MemoryTrustedAsync(providerId, ct), ct);
-        var input = new DailyNoteInput(due.Kind, due.Day, person.Language, appointments, tasks, mem.Block);
-        var request = new AiChatRequest(model, [new AiMessage("system", DailyNoteRules.SystemPrompt(input)), new AiMessage("user", DailyNoteRules.UserPrompt(input))], null, DailyNoteRules.MaxAnswerTokens);
+        var input = new DailyNoteInput(due.Kind, due.Day, person.Language, appointments, tasks, mem.Block, suggestTool is not null);
+        var request = new AiChatRequest(model, [new AiMessage("system", DailyNoteRules.SystemPrompt(input)), new AiMessage("user", DailyNoteRules.UserPrompt(input))], null, DailyNoteRules.MaxAnswerTokens,
+            suggestTool is null ? null : [new AiToolDef(suggestTool.Name, suggestTool.Description, suggestTool.SchemaJson)]);
 
-        var estimatedIn = request.Messages.Sum(m => AiText.EstimateTokens(m.Text));
+        var estimatedIn = request.Messages.Sum(m => AiText.EstimateTokens(m.Text)) + (request.Tools?.Sum(d => AiText.EstimateTokens(d.Description) + AiText.EstimateTokens(d.SchemaJson) + 20) ?? 0);
         var reserved = estimatedIn + DailyNoteRules.MaxAnswerTokens;
         await reservations.Gate.WaitAsync(ct);
         try
@@ -83,7 +88,7 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Me
         }
         finally { reservations.Gate.Release(); }
 
-        var text = new StringBuilder(); AiUsage? reported = null; var result = "ok"; long tin, tout; var watch = Stopwatch.StartNew();
+        var text = new StringBuilder(); var calls = new List<AiToolCall>(); AiUsage? reported = null; var result = "ok"; long tin, tout; var watch = Stopwatch.StartNew();
         using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cap.CancelAfter(AiRules.MaxDuration);
         try
@@ -91,6 +96,7 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Me
             await foreach (var chunk in provider.ChatAsync(request, cap.Token))
             {
                 if (chunk.Text is { Length: > 0 } piece && text.Length < AiRules.MaxResponseChars) text.Append(piece);
+                if (chunk.ToolCall is { } call && suggestTool is not null && call.Name == SuggestionRules.ToolName && calls.Count < 32) calls.Add(call);          // no other tool is ever read from the answer
                 if (chunk.Usage is { } u) reported = u;
             }
         }
@@ -98,7 +104,7 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Me
         catch (Exception e) when (e is OperationCanceledException or AiProviderException or HttpRequestException or IOException) { result = "failed"; }
         finally
         {
-            (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()), result == "aborted", DailyNoteRules.MaxAnswerTokens);
+            (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()) + calls.Sum(c => AiText.EstimateTokens(c.ArgumentsJson)), result == "aborted", DailyNoteRules.MaxAnswerTokens);
             try { await usage.RecordAsync(ChatRules.AppId, providerId, model, result, tin, tout, watch.ElapsedMilliseconds, label); }
             catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogError(e, "Daily note: usage could not be booked"); }
             finally { reservations.Release(ChatRules.AppId, label, reserved); }
@@ -106,7 +112,8 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Me
         if (result != "ok") return result == "aborted" ? throw new OperationCanceledException(ct) : NoteOutcome.Failed;
         var note = DailyNoteRules.CleanNote(text.ToString());
         if (note.Length == 0) return NoteOutcome.Failed;
-        if (!await store.AddAsync(prefs.UserId, due.Kind, due.Day, note, (int)Math.Min(int.MaxValue, tin + tout), CancellationToken.None)) return NoteOutcome.Exists;
+        if (await store.AddAsync(prefs.UserId, due.Kind, due.Day, note, (int)Math.Min(int.MaxValue, tin + tout), CancellationToken.None) is not { } noteId) return NoteOutcome.Exists;
+        if (suggestTool is not null && open is not null) await KeepSuggestionsAsync(prefs.UserId, open, noteId, calls);
 
         // ONE notification, after the note is stored; its text names the kind and nothing of the note, the tap opens the overview
         var set = texts.For(person.Language);
@@ -124,15 +131,36 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Me
     public static ChatTool? Pick(IEnumerable<ChatTool> tools, string name) =>
         tools.FirstOrDefault(t => t.ReadOnly && McpRules.SplitAppTool(t.Name) is { } split && split.Tool == name);
 
-    private async Task<(string Appointments, string Tasks)> ReadSourcesAsync(Guid userId, string person, DateOnly day, TimeZoneInfo zone, CancellationToken ct)
+    /// <summary>The tools of the person's agent, the same path as the chat (null when they could not be opened: the sources then say so in one line and no card is offered).</summary>
+    private async Task<ChatToolSet?> OpenAsync(Guid userId, string person, CancellationToken ct)
     {
-        ChatToolSet open;
-        try { open = await toolbox.OpenAsync(userId, person, ct); }
+        try { return await toolbox.OpenAsync(userId, person, ct); }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             log.LogWarning("Daily note: the tools could not be opened ({Type})", e.GetType().Name);
-            return (DailyNoteRules.Missing("Calendar", "no tools"), DailyNoteRules.Missing("To-Do", "no tools"));
+            return null;
         }
+    }
+
+    /// <summary>The cards the note's model proposed: at most <see cref="SuggestionRules.MaxPerSource"/>, each checked against the person's FULL set of tools (not the two read tools the note itself uses) and refused when the app calls the tool dangerous. A refused one is simply not a card.</summary>
+    private async Task KeepSuggestionsAsync(Guid userId, ChatToolSet open, Guid note, List<AiToolCall> calls)
+    {
+        var kept = 0;
+        foreach (var call in calls)
+        {
+            if (kept >= SuggestionRules.MaxPerSource) break;
+            try
+            {
+                var (draft, _) = await suggestions.PrepareAsync(userId, open, call.ArgumentsJson, CancellationToken.None);
+                if (draft is not null && await suggestions.KeepAsync(userId, SuggestionRules.Note, note, null, draft, CancellationToken.None) is not null) kept++;
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Daily note: a suggestion could not be checked ({Type})", e.GetType().Name); }
+        }
+    }
+
+    private async Task<(string Appointments, string Tasks)> ReadSourcesAsync(ChatToolSet? open, DateOnly day, TimeZoneInfo zone, CancellationToken ct)
+    {
+        if (open is null) return (DailyNoteRules.Missing("Calendar", "no tools"), DailyNoteRules.Missing("To-Do", "no tools"));
         var calendar = Pick(open.Tools, DailyNoteRules.CalendarTool); var todo = Pick(open.Tools, DailyNoteRules.TasksTool);
         // the set the calls go through holds only these two: a name that is not in it is refused by the toolbox as unknown_tool
         var allowed = new[] { calendar, todo }.OfType<ChatTool>().ToList();

@@ -32,10 +32,13 @@ public sealed class DailyNoteStore(DataSources data, TimeProvider time)
     public async Task<(string Name, string Language)?> PersonAsync(Guid userId, CancellationToken ct) =>
         (await data.Read.QueryAsync("select u.name, coalesce((select value #>> '{}' from user_settings where user_id = u.id and key = 'lang'), 'de') from users u where u.id = $1 and u.state = 'active'", r => (r.GetString(0), r.GetString(1)), ct, userId)).Cast<(string, string)?>().FirstOrDefault();
 
-    /// <summary>Keeps a note; false when this person already has one of this kind for that day (the unique key: also two workers cannot make two).</summary>
-    public async Task<bool> AddAsync(Guid userId, string kind, DateOnly day, string text, int tokens, CancellationToken ct) =>
-        await data.Write.ExecAsync("insert into daily_notes (id, user_id, kind, day, text, tokens, created_at) values ($1, $2, $3, $4, $5, $6, $7) on conflict (user_id, kind, day) do nothing", ct,
-            Ids.New(), userId, kind, day, DailyNoteRules.CleanNote(text), tokens, time.GetUtcNow()) == 1;
+    /// <summary>Keeps a note and returns its id; null when this person already has one of this kind for that day (the unique key: also two workers cannot make two).</summary>
+    public async Task<Guid?> AddAsync(Guid userId, string kind, DateOnly day, string text, int tokens, CancellationToken ct)
+    {
+        var id = Ids.New();
+        return await data.Write.ExecAsync("insert into daily_notes (id, user_id, kind, day, text, tokens, created_at) values ($1, $2, $3, $4, $5, $6, $7) on conflict (user_id, kind, day) do nothing", ct,
+            id, userId, kind, day, DailyNoteRules.CleanNote(text), tokens, time.GetUtcNow()) == 1 ? id : null;
+    }
 
     /// <summary>Removes the notes older than <see cref="DailyNoteRules.KeepDays"/> days (the housekeeping of the worker).</summary>
     public async Task<int> PurgeAsync(CancellationToken ct) =>
