@@ -293,6 +293,7 @@ chat.notice.tools_text_only = Dieses Modell kann hier keine Werkzeuge nutzen. De
 chat.notice.tools_off = Die Werkzeug-Tür ist ausgeschaltet. Der Chat antwortet nur mit Text.
 chat.notice.tools_blocked = Der Chat-Agent ist auf der Agenten-Seite gesperrt. Der Chat antwortet nur mit Text.
 chat.js.stopped = Gestoppt.
+chat.js.too_many = Zu viele Antworten gleichzeitig. Warte, bis eine fertig ist.
 chat.js.waiting = Eine Änderung wartet auf dein Ja (Anfrage {id}). Beantworte sie dort, wo du Anfragen freigibst.
 err.provider_error = Der Anbieter hat die Anfrage abgelehnt.
 err.provider_unavailable = Der Anbieter ist gerade nicht erreichbar. Bitte versuche es später noch einmal.

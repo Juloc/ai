@@ -87,6 +87,22 @@ public sealed class DailyNoteTests
     }
 
     [Fact]
+    public async Task The_card_finds_the_note_of_the_day_in_the_zone_kept_with_the_choice_not_the_callers()
+    {
+        await using var env = await Start();
+        var (_, a) = await env.Kit.AddPersonAsync("daily-z", "owner");
+        var person = await Person(env, "daily-z");
+        // a zone whose date now differs from the caller's (UTC in the test): Kiritimati is ahead of UTC from 10:00 UTC, Pago Pago behind it until 11:00 UTC
+        var zone = DateTimeOffset.UtcNow.Hour >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime);
+        Assert.NotEqual(DateOnly.FromDateTime(DateTime.UtcNow), day);
+        await env.Exec("insert into daily_note_prefs (user_id, enabled, morning, evening, zone) values ($1, true, '07:00', '20:00', $2)", person, zone);
+        await env.Exec("insert into daily_notes (id, user_id, kind, day, text) values ($1, $2, 'morning', $3, 'Note of the other zone')", Guid.NewGuid(), person, day);
+        var read = await RunAs(env, a, env.Svc<ReadDailyNoteToday>(), new None());
+        Assert.Equal("Note of the other zone", read.Value.Note?.Text);
+    }
+
+    [Fact]
     public async Task Another_person_and_an_administrator_never_read_or_continue_a_note()
     {
         await using var env = await Start();

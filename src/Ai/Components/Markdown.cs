@@ -52,7 +52,7 @@ public sealed class Markdown(string text) : IComponent
                 h.Close(Tag.Div);
                 continue;
             }
-            if (i + 1 < lines.Length && line.Contains('|') && IsDelimiterRow(lines[i + 1]) && Cells(line).Count is > 0 and <= MaxColumns && Cells(line).Count == Cells(lines[i + 1]).Count)
+            if (TableAt(lines, i))
             {
                 var head = Cells(line);
                 h.Open(Tag.Div); h.Class("md-table"u8); h.Open(Tag.Table); h.Open(Tag.Thead); h.Open(Tag.Tr);
@@ -92,7 +92,7 @@ public sealed class Markdown(string text) : IComponent
             // a paragraph: lines until a blank line or the start of another block
             h.Open(Tag.P);
             var firstLine = true;
-            while (i < lines.Length && lines[i].AsSpan().Trim().Length > 0 && (firstLine || !StartsBlock(lines[i])))
+            while (i < lines.Length && lines[i].AsSpan().Trim().Length > 0 && (firstLine || !StartsBlock(lines, i)))
             {
                 if (!firstLine) h.Open(Tag.Br);
                 Inline(ref h, lines[i].AsSpan().Trim(), 0);
@@ -119,10 +119,15 @@ public sealed class Markdown(string text) : IComponent
         return cells.Count > 0 && cells.All(c => c.Length >= 1 && c.Trim(':').Length > 0 && c.Trim(':').All(ch => ch == '-'));
     }
 
-    private static bool StartsBlock(string line)
+    /// <summary>A table starts at line i: a header line with bars, followed by a delimiter row with as many cells (at most <see cref="MaxColumns"/>).</summary>
+    private static bool TableAt(string[] lines, int i)
+        => i + 1 < lines.Length && lines[i].Contains('|') && IsDelimiterRow(lines[i + 1]) && Cells(lines[i]).Count is > 0 and <= MaxColumns && Cells(lines[i]).Count == Cells(lines[i + 1]).Count;
+
+    private static bool StartsBlock(string[] lines, int i)
     {
+        var line = lines[i];
         var t = line.AsSpan().TrimStart();
-        return t.StartsWith("```") || t.StartsWith(">") || Heading(t) is not null || ListItem(line) is not null;
+        return t.StartsWith("```") || t.StartsWith(">") || Heading(t) is not null || ListItem(line) is not null || TableAt(lines, i);
     }
 
     /// <summary>The level (1 to 6) of a heading line: hashes and a space.</summary>

@@ -293,6 +293,7 @@ chat.notice.tools_text_only = This model cannot use tools here. The chat answers
 chat.notice.tools_off = The tool door is switched off. The chat answers with text only.
 chat.notice.tools_blocked = The chat agent is blocked on the agents page. The chat answers with text only.
 chat.js.stopped = Stopped.
+chat.js.too_many = Too many answers at once. Wait until one has finished.
 chat.js.waiting = A change waits for your yes (request {id}). Answer it where you approve requests.
 err.provider_error = The provider refused the request.
 err.provider_unavailable = The provider cannot be reached now. Please try again later.

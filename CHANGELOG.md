@@ -15,6 +15,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - **Fixed: the ChatGPT card** showed "signed out" when the Codex program could not be asked; it now shows an error and asks again at the next look (only a real answer is kept for 5 seconds). The result of "Test" now shows on the card, and "Sign in" and "Cancel" keep the dialog open, so the address and the code stay visible.
 - **Fixed: a provider that hangs on its model list** no longer holds the page: after 15 seconds the list ends with a timeout. Unreadable answers of a provider are reported as a provider error. A picture sent to the Codex bridge is refused like a PDF, and a turn that does not start in time ends the connection instead of running on unseen.
 - **Changed: saving a provider's first key no longer switches the provider on**; turning it on stays its own step with confirmation. A key may contain only printable ASCII characters.
+- A table directly under a line of text in an answer is now shown as a table.
+- When more than 40 memory lines exist, the AI now reads the newest ones of each kind (goals still first), so a line you just kept counts; delete old lines on the memory page.
+- Chat: "too many answers at once" has its own message; after Stop the stopped answer shows reliably; the memory download has headings in your language; the daily note card follows the zone of your choice.
 
 ## 0.5.0 (2026-12-13)
 
