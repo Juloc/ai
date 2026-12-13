@@ -131,6 +131,19 @@ internal static class AppWrites
         return new CreatedApp(id, key);
     }
 
+    /// <summary>Writes the fields of an entry (not the key, not a built-in one). NotFound when there is no such entry, Conflict <c>name_taken</c> when the name exists. keepUnoffered: scopes the entry has that the form does not offer stay.</summary>
+    public static async ValueTask<Result<None>> WriteAsync(SqlTx tx, Guid id, AppInput i, bool fake, bool keepUnoffered, CancellationToken ct)
+    {
+        try
+        {
+            var n = await tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, "
+                + "scopes = array(select s from (select unnest($8::text[]) union select s from unnest(scopes) s where $11 and s <> all($12::text[])) u(s) order by array_position($13::text[], s)), sensitive = $9, fallback_model = $10 where id = $1 and not builtin",
+                ct, id, i.Name.Trim(), AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim(), keepUnoffered, AiRules.OfferedScopes, AiRules.Scopes);
+            return n == 1 ? new None() : Error.NotFound();
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
+    }
+
     public static async ValueTask<Result<None>> UpdateAsync(Call<AppChange> c, AuditStore audit, bool fake, bool refuseWidening)
     {
         var i = c.In.Input;
@@ -140,14 +153,9 @@ internal static class AppWrites
             if (rows.Count != 1) return Error.NotFound();
             if (AppRules.Widens(rows[0], i)) return AppRules.NeedsProof;
         }
-        var allowed = AiRules.ValidateAllowed(i.Allowed, fake).Allowed!;
-        try
-        {
-            var n = await c.Tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, scopes = $8, sensitive = $9, fallback_model = $10 where id = $1 and not builtin",
-                c.Ct, c.In.Id, i.Name.Trim(), allowed, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim());
-            if (n != 1) return Error.NotFound();
-        }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
+        // the page offers only some scopes: a scope it does not offer (notify, bindings) that the entry has is kept; the system door sets all of them (WriteAsync)
+        var written = await WriteAsync(c.Tx, c.In.Id, i, fake, keepUnoffered: true, c.Ct);
+        if (!written.Ok) return written.Error!;
         await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.edit" : "ai.app.widen", c.Client.Address, i.Name.Trim(), c.Ct);
         return new None();
     }

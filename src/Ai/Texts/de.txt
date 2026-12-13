@@ -102,6 +102,7 @@ apps.key_copy = Schlüssel kopieren
 apps.key_done = Fertig
 apps.key_card = Schlüssel und Zustand
 apps.key_hint = Der Schlüssel endet auf {hint}.
+apps.key_none = Kein gültiger Schlüssel.
 apps.used = Heute verbraucht: {day} Tokens, diesen Monat: {month} Tokens.
 apps.block = Sperren
 apps.unblock = Entsperren

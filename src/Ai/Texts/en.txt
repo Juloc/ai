@@ -102,6 +102,7 @@ apps.key_copy = Copy the key
 apps.key_done = Done
 apps.key_card = Key and state
 apps.key_hint = The key ends in {hint}.
+apps.key_none = No valid key.
 apps.used = Used today: {day} tokens, this month: {month} tokens.
 apps.block = Block
 apps.unblock = Unblock
