@@ -477,6 +477,10 @@ public sealed class AiGatewayTests
         await env.Ok(env.Svc<WidenApp>(), new AppChange(id, Body(["bindings", "ai"])));
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "hi")).StatusCode);
         Assert.Equal(["ai", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);     // in a fixed order
+
+        // a save from the app page sends only the scopes it offers: the others the entry has (notify, bindings) are kept
+        await env.Ok(env.Svc<UpdateApp>(), new AppChange(id, Body(["ai"])));
+        Assert.Equal(["ai", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);
     }
 
     [Fact]
