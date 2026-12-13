@@ -1,3 +1,4 @@
+using Base.Core;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
@@ -967,12 +968,35 @@ public sealed class StatementTests
         var id = s.S.Client.Id;
         switch (what)
         {
-            case "block": await env.Ok(env.Svc<BlockMcpClient>(), id); break;
-            case "rekey": Assert.True((await env.Run(env.Svc<RekeyMcpClient>(), id)).Ok); break;
-            default: await env.Ok(env.Svc<DeleteMcpClient>(), id); break;
+            case "block": { var r = await env.Run(env.Svc<BlockMcpClient>(), id); Assert.True(r.Ok); await env.Svc<McpChatEnds>().TellAsync(r.Value); break; }          // the caller tells JulOS after the commit
+            case "rekey": { var r = await env.Run(env.Svc<RekeyMcpClient>(), id); Assert.True(r.Ok); await env.Svc<McpChatEnds>().TellAsync(r.Value.Ended); break; }
+            default: { var r = await env.Run(env.Svc<DeleteMcpClient>(), id); Assert.True(r.Ok); await env.Svc<McpChatEnds>().TellAsync(r.Value); break; }
         }
         var ended = await ChatEnds(world, 3);
         Assert.Equal(new[] { McpRules.ChatId(gone), McpRules.ChatId(one), McpRules.ChatId(two) }.Order(), ended.Order());
+    }
+
+    [Fact]
+    public async Task A_block_that_did_not_commit_tells_JulOS_nothing_and_a_committed_one_tells_exactly_its_own_chats()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var one = await NewChat(s.S); var two = await NewChat(s.S);
+        var (_, bob) = await env.Kit.AddPersonAsync("bob", "owner");
+
+        // somebody else's agent: refused, nothing changed, so nothing is returned to tell (no shared queue that could be flushed by another request)
+        var refused = await McpTests.RunAs(env, bob, env.Svc<BlockMcpClient>(), s.S.Client.Id);
+        Assert.Equal(ErrorKind.NotFound, refused.Error!.Kind);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Empty(world.Julos.Where(c => c.Path.EndsWith("/chats/end")));
+        Assert.Equal(2L, await env.Scalar("select count(*) from mcp_chats where ended_at is null"));
+
+        // a request of the owner that commits: its own chats, and only when its caller tells
+        var done = await env.Run(env.Svc<BlockMcpClient>(), s.S.Client.Id);
+        Assert.True(done.Ok);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Empty(world.Julos.Where(c => c.Path.EndsWith("/chats/end")));          // the service itself tells nobody
+        await env.Svc<McpChatEnds>().TellAsync(done.Value);
+        Assert.Equal(new[] { McpRules.ChatId(one), McpRules.ChatId(two) }.Order(), (await ChatEnds(world, 2)).Order());
     }
 
     [Fact]

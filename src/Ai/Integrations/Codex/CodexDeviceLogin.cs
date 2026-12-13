@@ -3,7 +3,7 @@ using System.Text;
 namespace Ai.Integrations;
 
 /// <summary>Stand einer Geraete-Anmeldung: starting, waiting (Adresse und Code stehen), succeeded, failed, cancelled, expired.</summary>
-public sealed record CodexLoginState(string State, string? Url, string? Code, DateTimeOffset? ExpiresAt);
+public sealed record CodexLoginState(string State, string? Url, string? Code);
 
 /// <summary>
 /// Ein laufendes `codex login --device-auth`: JulOS zeigt Adresse und Code, die Person meldet sich im eigenen Browser an, JulOS sieht nur, wie der Prozess endet. Kein Passwort
@@ -11,27 +11,26 @@ public sealed record CodexLoginState(string State, string? Url, string? Code, Da
 /// </summary>
 internal sealed class CodexDeviceLogin : IDisposable
 {
-    /// <summary>Der Code des Programms gilt 15 Minuten.</summary>
+    /// <summary>Der Code des Programms gilt 15 Minuten; die Anmeldung wird eine Minute laenger abgewartet (16), damit das Programm selbst zuerst "abgelaufen" meldet.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(16);
 
     private readonly ICodexProcess _process;
     private readonly CancellationTokenSource _lifetime;
     private readonly TimeProvider _time;
-    private readonly DateTimeOffset _started;
     private volatile string _state = "starting";
     private volatile string? _url, _code;
     private int _cancelled;
 
     private CodexDeviceLogin(ICodexProcess process, TimeProvider time, TimeSpan lifetime)
     {
-        _process = process; _time = time; _started = time.GetUtcNow();
+        _process = process; _time = time;
         _lifetime = new CancellationTokenSource(lifetime);
     }
 
     /// <summary>Endet mit true, wenn die Person sich angemeldet hat.</summary>
     public Task<bool> Completed { get; private set; } = Task.FromResult(false);
 
-    public CodexLoginState Snapshot() => new(_state, _state == "waiting" ? _url : null, _state == "waiting" ? _code : null, _state == "waiting" ? _started + Lifetime : null);
+    public CodexLoginState Snapshot() => new(_state, _state == "waiting" ? _url : null, _state == "waiting" ? _code : null);
 
     public static CodexDeviceLogin Start(ICodexProcess process, TimeProvider time, TimeSpan? lifetime = null)
     {

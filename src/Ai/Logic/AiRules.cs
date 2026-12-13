@@ -99,6 +99,7 @@ public static class AiRules
         var list = new List<string>();
         foreach (var raw in input)
         {
+            if (raw is null) return (null, "Unbekannter Anbieter oder Modell: ");
             var a = raw.Trim();
             var provider = a.Contains('/') ? a[..a.IndexOf('/')] : a;
             var known = ProviderIds.Contains(provider) || fakeEnabled && provider == FakeId;
@@ -129,13 +130,6 @@ public static class AiRules
 
     public static string? ValidateName(string? name) =>
         string.IsNullOrWhiteSpace(name) ? "Ein Name fehlt." : name.Trim().Length > MaxNameLength ? $"Der Name darf höchstens {MaxNameLength} Zeichen haben." : name.Any(char.IsControl) ? "Der Name enthält Steuerzeichen." : null;
-
-    public static string? ValidateLimits(long? daily, long? monthly, int rate)
-    {
-        if (daily is <= 0 || monthly is <= 0) return "Ein Budget muss größer als 0 sein (leer lassen für keine Grenze).";
-        if (daily is { } d && monthly is { } m && d > m) return "Das Tagesbudget darf nicht größer sein als das Monatsbudget.";
-        return rate is < 1 or > MaxRatePerMinute ? $"Das Ratenlimit muss zwischen 1 und {MaxRatePerMinute} Anfragen pro Minute liegen." : null;
-    }
 
     /// <summary>Prueft die Rechte einer App: nur bekannte, mindestens eines, ohne Doppelte, in fester Reihenfolge.</summary>
     public static (string[]? Scopes, string? Error) ValidateScopes(string[]? input)
@@ -176,13 +170,6 @@ public static class AiRules
             return (int)Math.Min(int.MaxValue, Math.Max((long)CountPages(bytes) * TokensPerPdfPage, bytes.Length / 3000));
         }
         catch (FormatException) { return (int)Math.Min(int.MaxValue, Math.Max(TokensPerPdfPage, base64.Length / 4000L)); }
-    }
-
-    /// <summary>The number of page objects of a PDF (at least 1).</summary>
-    public static int PdfPages(string base64)
-    {
-        try { return CountPages(Convert.FromBase64String(base64)); }
-        catch (FormatException) { return Math.Max(1, base64.Length / 70_000); }
     }
 
     private static int CountPages(byte[] bytes)

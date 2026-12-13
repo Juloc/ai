@@ -3,8 +3,8 @@ using Base.Ui;
 namespace Ai.Usage;
 
 /// <summary>What was used: per day, app, provider and model, and per person across all apps (only the first 8 characters of a label are ever shown), with the limits per person. Counters only, never a text.</summary>
-[Page("/usage", "ai.read", MaxBody = 4096)]
-public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
+[Page("/usage", "ai.read", MaxBody = 4096, KeepOnStepUp = ["day", "month"])]
+public sealed class UsagePage(ReadUsage read, SavePersonLimits save, WidenPersonLimits widen) : Page
 {
     private UsageView _view = new([], [], null, null);
     private bool _canWrite;
@@ -38,7 +38,14 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
     {
         if (!c.Allows("ai.write")) return PageResult.Fail(Base.Core.Error.Forbidden());
         long? N(string name) => long.TryParse(form.Get(name).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : form.Get(name).Trim().Length == 0 ? null : -1;
-        var saved = await c.Run(save, new PersonLimits(N("day"), N("month")));
+        // the page posts without Load: read the stored limits now, so "loosens" compares with what is saved
+        var now = await c.Run(read, 7);
+        if (!now.Ok) return PageResult.From(now.Error!);
+        _view = now.Value;
+        var input = new PersonLimits(N("day"), N("month"));
+        // a higher or removed limit loosens: that goes to the service that asks for the proof
+        var loosens = PersonLimitsWrite.Loosens(_view.PersonDayTokens, input.DayTokens is 0 ? null : input.DayTokens) || PersonLimitsWrite.Loosens(_view.PersonMonthTokens, input.MonthTokens is 0 ? null : input.MonthTokens);
+        var saved = loosens ? await c.Run(widen, input) : await c.Run(save, input);
         return saved.Ok ? PageResult.Redirect("/usage", "usage.saved") : PageResult.From(saved.Error!);
     }
 
@@ -52,6 +59,6 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save) : Page
                 new Form("/usage",
                     new FormControl("day", "usage.limit_day", Form, ControlKind.Number, start: _view.PersonDayTokens?.ToString() ?? ""),
                     new FormControl("month", "usage.limit_month", Form, ControlKind.Number, start: _view.PersonMonthTokens?.ToString() ?? ""),
-                    new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
+                    new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.person" }));
     }
 }

@@ -9,9 +9,9 @@ public static partial class McpRules
 {
     public const string KeyPrefix = "ai_mcp_";
     public const int RatePerMinute = 120, MaxBody = 64 * 1024, MaxCalls = 5000, MaxNameLength = 60;
-    /// <summary>The prefix a tool of JulOS gets, so names of different sources never collide (julos.host_status).</summary>
     /// <summary>The right of the connect that lets this app call the tools of JulOS.</summary>
     public const string JulosScope = "tools";
+    /// <summary>The prefix a tool of JulOS gets, so names of different sources never collide (julos.host_status).</summary>
     public const string JulosPrefix = "julos.";
     /// <summary>The tool of this door itself, for an agent that cannot hold a call open until the person answers (docs/MCP.md).</summary>
     public const string ApprovalWaitTool = "ai.approval_wait";

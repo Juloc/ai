@@ -59,6 +59,21 @@ public sealed class McpAuditStore(DataSources data)
     public async Task AddAsync(string client, string tool, string result, CancellationToken ct = default)
     {
         await data.Write.ExecAsync("insert into mcp_calls (client_name, tool, result) values ($1, $2, $3)", ct, client, tool, result);
+        await TrimAsync(ct);
+    }
+
+    /// <summary>
+    /// A line that repeats: at most one line a minute for the same client, tool and result (one conditional insert). For what an agent can repeat without limit (a refused call of a blocked or expired client, <c>initialize</c>), so the newest
+    /// <see cref="McpRules.MaxCalls"/> lines are not all one repeated line. A concurrent twin may add a second line at the same moment: "at most one" holds for a sequence of calls.
+    /// </summary>
+    public async Task AddOncePerMinuteAsync(string client, string tool, string result, CancellationToken ct = default)
+    {
+        var added = await data.Write.ExecAsync("insert into mcp_calls (client_name, tool, result) select $1::text, $2::text, $3::text where not exists (select 1 from mcp_calls where client_name = $1::text and tool = $2::text and result = $3::text and at > now() - interval '1 minute')", ct, client, tool, result);
+        if (added > 0) await TrimAsync(ct);
+    }
+
+    private async Task TrimAsync(CancellationToken ct)
+    {
         await data.Write.ExecAsync("delete from mcp_calls where id < coalesce((select min(id) from (select id from mcp_calls order by id desc limit $1) k), 0)", ct, McpRules.MaxCalls);
     }
 }

@@ -4,9 +4,9 @@ This is the full text of the rules; `CLAUDE.md` is the short version.
 
 # AI: working rules
 
-Built on the shared base of the app family. base version: **2.0.0-dev.71** (the copy in `base/`).
+Built on the shared base of the app family. base version: **2.0.0** (the copy in `base/`).
 
-0. **The owner's ground rules apply on top** (the agent rules: English, the three-part summary, approvals, nothing private, look versions up live, lessons). On the owner's machine they load by themselves from `~/.claude/CLAUDE.md`.
+0. **The owner's ground rules apply on top** (see the ground rules, `C-01` to `C-26`). On the owner's machine they load by themselves from `~/.claude/CLAUDE.md`.
 1. **The rulebook is [base/RULES.md](base/RULES.md).** Every rule there applies here; cite the numbers (`AUTH-03`) in comments and reviews. A SHOULD rule that this app does not follow is written down with its reason in `docs/DECISIONS.md`. How a page, a service and a component are written: [base/GUIDE.md](base/GUIDE.md).
 2. **`base/` is a copy and is never edited here** (CODE-07). A change to it goes into the base repository and comes back with its `scripts/sync-base.sh`; `scripts/check-app.sh` shows drift. After a sync, the version above changes with it.
 3. **Pages are written by the server from C# components** (PAGE-01, PAGE-02). **Before building a page, look at the catalogue** (`/base/catalog`, KIT-02) and use what is there (`Card`, `Table`, `Form`, `FormControl`, `EmptyState`, `Pager`, `DialogCard`, `Confirm`, `Icon`, `Deferred`, ...). A page is one class: `Load` fetches all data and awaits, `Define` builds the frame and awaits nothing. A page works without script; a script only improves it (PAGE-01). A page shows at once and does not jump (SHELL-02): what arrives later is a `Deferred` of fixed height, and no value is shown and then swapped. A part the catalogue lacks: tell the base chief chat at once, build it here in `Components/` as a stopgap with a comment naming the base so your work goes on, then hand it over; when the base has it, switch to the base's part and remove your own. The AI goes only through the base's `AskAi` and `HubAi` (AI-01), never through a client of the app's own.

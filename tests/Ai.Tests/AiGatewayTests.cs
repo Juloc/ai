@@ -410,6 +410,7 @@ public sealed class AiGatewayTests
         Assert.Contains("ai.app.create", dump); Assert.Contains("ai.key.set", dump);
         Assert.DoesNotContain(providerKey, string.Join('\n', env.Log)); Assert.DoesNotContain(appKey, string.Join('\n', env.Log));
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_providers where id = 'openai' and sealed_key is not null and length(sealed_key) > 28"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_providers where id = 'openai' and enabled = false"));          // a first key does not turn the provider on (that is EnableProvider's step-up)
         // the key opens only for its own provider: bound to it
         var store = env.Svc<ProviderStore>();
         Assert.Equal(providerKey, await store.GetKeyAsync("openai"));
@@ -476,7 +477,11 @@ public sealed class AiGatewayTests
         Assert.Equal("scope_missing", await Code(await env.Chat(key, "hi")));
         await env.Ok(env.Svc<WidenApp>(), new AppChange(id, Body(["bindings", "ai"])));
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "hi")).StatusCode);
-        Assert.Equal(["ai", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);     // in a fixed order
+        Assert.Equal(["ai", "notify", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);     // in a fixed order
+
+        // a save from the app page sends only the scopes it offers: the others the entry has (notify, bindings) are kept
+        await env.Ok(env.Svc<UpdateApp>(), new AppChange(id, Body(["ai"])));
+        Assert.Equal(["ai", "notify", "bindings"], (await env.Run(env.Svc<ReadApp>(), id)).Value.App.Scopes);
     }
 
     [Fact]
@@ -547,8 +552,46 @@ public sealed class AiGatewayTests
         Assert.DoesNotContain(env.Log, l => l.Contains(anna, StringComparison.Ordinal));
 
         // lift the limit (0): Anna may again
-        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(0, null));
+        await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(0, null));
         Assert.Equal(HttpStatusCode.OK, (await env.ChatAs(keyB, Forty, anna)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_month_column_of_a_person_counts_the_whole_month_while_the_requests_stay_in_the_window()
+    {
+        await using var env = await Start();
+        var (id, _) = await env.NewApp();
+        var person = Person('M');
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var first = new DateOnly(today.Year, today.Month, 1);
+        // a window of 1 day is today only; the first of the month is outside it on every day but the 1st, so the test holds on any day of the month
+        const string upsert = "insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out) values ($1, $2, $3, 'fake', 'm', $4, $5, $6) on conflict (day, person, app_id, provider, model) do update set requests = ai_usage_person.requests + excluded.requests, tokens_in = ai_usage_person.tokens_in + excluded.tokens_in, tokens_out = ai_usage_person.tokens_out + excluded.tokens_out";
+        await env.Exec(upsert, first, person, id, 3, 10L, 5L);              // two statements: on the 1st both rows are the same key
+        await env.Exec(upsert, today, person, id, 2, 100L, 50L);
+        var row = (await env.Run(env.Svc<ReadUsage>(), 1)).Value.Persons.Single(p => p.Label == person[..8]);
+        Assert.Equal(first == today ? 5 : 2, row.Requests);                       // the window: today only
+        Assert.Equal(165, row.TokensMonth);                                        // the whole month, also the days outside the window
+        Assert.Equal(first == today ? 165 : 150, row.TokensToday);
+    }
+
+    [Fact]
+    public async Task Raising_or_removing_a_limit_per_person_needs_the_proof_and_tightening_does_not()
+    {
+        await using var env = await Start();
+        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(100, 1000));          // from none: tighter, no proof
+        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(50, 1000));           // lower: no proof
+        await env.Ok(env.Svc<SavePersonLimits>(), new PersonLimits(50, 1000));           // the same: no proof
+        foreach (var wider in new[] { new PersonLimits(80, 1000), new PersonLimits(50, 2000), new PersonLimits(null, 1000), new PersonLimits(50, null) })
+        {
+            var refused = await env.Run(env.Svc<SavePersonLimits>(), wider);
+            Assert.False(refused.Ok); Assert.Equal("widening_needs_proof", refused.Error!.Code);
+        }
+        var view = (await env.Run(env.Svc<ReadUsage>(), 7)).Value;
+        Assert.Equal(50, view.PersonDayTokens); Assert.Equal(1000, view.PersonMonthTokens);       // nothing was written
+        Assert.NotNull(env.Svc<WidenPersonLimits>().Info.StepUp);
+        await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(null, 2000));         // with the proof (the test's session just signed in)
+        view = (await env.Run(env.Svc<ReadUsage>(), 7)).Value;
+        Assert.Null(view.PersonDayTokens); Assert.Equal(2000, view.PersonMonthTokens);
     }
 
     [Fact]
@@ -584,6 +627,41 @@ public sealed class AiGatewayTests
         slow.Dispose(); cts.Cancel();
         for (var i = 0; i < 100 && await env.Scalar("select coalesce(sum(aborted), 0) from ai_usage where app_id = $1", id) < 1; i++) await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.True(await env.Scalar("select sum(tokens_out)::bigint from ai_usage where app_id = $1 and aborted > 0", id) >= 700);
+    }
+
+    [Fact]
+    public async Task A_timeout_is_booked_as_failed_with_the_abort_floor_of_maxTokens()
+    {
+        await using var env = await Start();
+        env.Fake.Script = _ => throw new AiProviderException("timeout", "Zeit");   // the provider's own timeout (the gateway's 5 minutes cannot be waited for in a test)
+        var (id, key) = await env.NewApp(daily: 100000);
+        var r = await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", maxTokens = 700, messages = new[] { new { role = "user", content = "TIMEOUT" } } });
+        Assert.Equal(HttpStatusCode.GatewayTimeout, r.StatusCode); Assert.Equal("timeout", await Code(r));
+        Assert.Equal(1L, await env.Scalar("select sum(failed) from ai_usage where app_id = $1", id));
+        Assert.Equal(0L, await env.Scalar("select sum(aborted) from ai_usage where app_id = $1", id));
+        Assert.True(await env.Scalar("select sum(tokens_out)::bigint from ai_usage where app_id = $1", id) >= 700);
+    }
+
+    [Fact]
+    public async Task A_null_message_and_parts_of_the_wrong_type_or_without_data_are_a_400_not_a_500()
+    {
+        await using var env = await Start();
+        var (_, key) = await env.NewApp(files: true);
+        async Task<string> Bad(string json)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/ai/v1/chat") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            var r = await env.Http.SendAsync(req, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            return await Code(r);
+        }
+        const string head = "{\"model\":\"fake/echo\",\"messages\":[";
+        Assert.Equal("bad_request", await Bad(head + "null]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":5}]}]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"mediaType\":7,\"data\":\"AAAA\"}]}]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"mediaType\":\"image/png\",\"data\":\"\"}]}]}"));
+        Assert.Equal("bad_request", await Bad(head + "{\"role\":\"user\",\"content\":[{\"type\":\"document\",\"mediaType\":\"application/pdf\",\"data\":\"\"}]}]}"));
+        Assert.Equal(0, env.Fake.Calls);
     }
 
     [Fact]

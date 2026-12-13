@@ -116,15 +116,15 @@ public static class McpRoutes
         var time = sp.GetRequiredService<TimeProvider>();
         var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Mcp");
 
-        if (!await settings.EnabledAsync(ct)) { await Error(ctx, 503, null, -32000, "mcp_disabled", "Der Zugang für KI-Agenten ist ausgeschaltet."); return; }
+        if (!await settings.EnabledAsync(ct)) { await Error(ctx, 503, null, -32000, "mcp_disabled", "The door for AI agents is switched off."); return; }
 
         // the lock after wrong keys holds BEFORE the key is compared; a request without a key counts too
         var address = sp.GetService<IClientReader>()?.Read(ctx).Address ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "?";
-        if (limiter.Blocked(address)) { await Error(ctx, 429, null, -32000, "rate_limited", "Zu viele ungültige Anfragen, bitte später wieder versuchen.", 60); return; }
+        if (limiter.Blocked(address)) { await Error(ctx, 429, null, -32000, "rate_limited", "Too many invalid requests, please try again later.", 60); return; }
         var key = AiRules.BearerKey(ctx.Request.Headers.Authorization.ToString());
-        if (key is null) { limiter.Fail(address); await Error(ctx, 401, null, -32001, "missing_key", "Authorization: Bearer <Schlüssel> fehlt."); return; }
+        if (key is null) { limiter.Fail(address); await Error(ctx, 401, null, -32001, "missing_key", "Authorization: Bearer <key> is missing."); return; }
         var client = await clients.FindByKeyAsync(key, ct);
-        if (client is null) { limiter.Fail(address); await Error(ctx, 401, null, -32001, "invalid_key", "Der Schlüssel ist ungültig."); return; }
+        if (client is null) { limiter.Fail(address); await Error(ctx, 401, null, -32001, "invalid_key", "The key is not valid."); return; }
 
         async Task<bool> Audit(string tool, string result)
         {
@@ -132,38 +132,45 @@ public static class McpRoutes
             catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogError(e, "MCP: the history could not be written"); return false; }
         }
 
-        if (!rate.Allow("mcp-rate", client.Id.ToString(), McpRules.RatePerMinute, out _)) { await Error(ctx, 429, null, -32000, "rate_limited", $"Mehr als {McpRules.RatePerMinute} Anfragen pro Minute.", 15); return; }
-        if (!client.Active) { await Audit("-", "client_blocked"); await Error(ctx, 403, null, -32001, "client_blocked", "Dieser Zugang ist gesperrt."); return; }
-        if (client.IsExpired(time.GetUtcNow())) { await Audit("-", "client_expired"); await Error(ctx, 403, null, -32001, "client_expired", "Dieser Zugang ist abgelaufen."); return; }
+        // what an agent can repeat without limit (a refused call, initialize) writes at most one line a minute for its client and result
+        async Task AuditOnce(string tool, string result)
+        {
+            try { await audit.AddOncePerMinuteAsync(client.Name, tool, result, CancellationToken.None); }
+            catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogError(e, "MCP: the history could not be written"); }
+        }
+
+        if (!rate.Allow("mcp-rate", client.Id.ToString(), McpRules.RatePerMinute, out _)) { await Error(ctx, 429, null, -32000, "rate_limited", $"More than {McpRules.RatePerMinute} requests a minute.", 15); return; }
+        if (!client.Active) { await AuditOnce("-", "client_blocked"); await Error(ctx, 403, null, -32001, "client_blocked", "This client is blocked."); return; }
+        if (client.IsExpired(time.GetUtcNow())) { await AuditOnce("-", "client_expired"); await Error(ctx, 403, null, -32001, "client_expired", "This client has expired."); return; }
 
         // a chat (MCP session): after the key, the rate and the client are checked. Without the header the door is stateless as before; with it the id must be a live chat of THIS client, else 404 (the MCP way to make a client initialize again)
         var chats = sp.GetRequiredService<McpChatStore>();
         var sessionId = ctx.Request.Headers[SessionHeader].ToString();
         if (ctx.Request.Method == HttpMethods.Delete)
         {
-            if (sessionId.Length == 0 || !await chats.EndAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "Diese Sitzung gibt es nicht (mehr)."); return; }
+            if (sessionId.Length == 0 || !await chats.EndAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "This session does not exist (any more)."); return; }
             _ = sp.GetRequiredService<McpChatEnds>().EndAsync(ToolClient.Of(client), McpRules.ChatId(sessionId));          // JulOS closes its "yes for this chat" (best effort, after the commit, not awaited)
             ctx.Response.StatusCode = 204;
             return;
         }
         if (sessionId.Length > 0)
         {
-            if (!await chats.ValidAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "Diese Sitzung gibt es nicht (mehr). Bitte neu initialisieren."); return; }
+            if (!await chats.ValidAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "This session does not exist (any more). Please initialize again."); return; }
             client = client with { Chat = McpRules.ChatId(sessionId) };
         }
 
-        if (ctx.Request.ContentLength is { } len && len > McpRules.MaxBody) { await Error(ctx, 413, null, -32600, "request_too_large", "Die Anfrage ist zu groß."); return; }
+        if (ctx.Request.ContentLength is { } len && len > McpRules.MaxBody) { await Error(ctx, 413, null, -32600, "request_too_large", "The request is too large."); return; }
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = McpRules.MaxBody;
         JsonDocument doc;
         try { doc = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ct); }
-        catch (JsonException) { await Error(ctx, 400, null, -32700, "parse_error", "Der Körper ist kein gültiges JSON."); return; }
-        catch (BadHttpRequestException) { await Error(ctx, 413, null, -32600, "request_too_large", "Die Anfrage ist zu groß."); return; }
+        catch (JsonException) { await Error(ctx, 400, null, -32700, "parse_error", "The body is not valid JSON."); return; }
+        catch (BadHttpRequestException) { await Error(ctx, 413, null, -32600, "request_too_large", "The request is too large."); return; }
 
         using (doc)
         {
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("method", out var m) || m.ValueKind != JsonValueKind.String)
-            { await Error(ctx, 400, null, -32600, "invalid_request", "Erwartet wird ein JSON-RPC-Aufruf mit method (Listen von Aufrufen gibt es nicht)."); return; }
+            { await Error(ctx, 400, null, -32600, "invalid_request", "A JSON-RPC call with a method is expected (lists of calls are not supported)."); return; }
             JsonElement? id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind is JsonValueKind.String or JsonValueKind.Number ? idEl : null;
             var isNotification = !root.TryGetProperty("id", out _);
             await clients.TouchAsync(client.Id, CancellationToken.None);
@@ -174,7 +181,7 @@ public static class McpRoutes
             {
                 case "initialize":
                 {
-                    await Audit("initialize", "ok");
+                    await AuditOnce("initialize", "ok");
                     var asked = root.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("protocolVersion", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                     var version = asked is not null && Versions.Contains(asked) ? asked : Versions[0];
                     var info = sp.GetRequiredService<AppInfo>();
@@ -232,7 +239,7 @@ public static class McpRoutes
                         else
                         {
                             await Audit("unknown", "unknown_tool");       // never the name from the call
-                            await Error(ctx, 200, id, -32602, "unknown_tool", "Dieses Werkzeug gibt es nicht (siehe tools/list).");
+                            await Error(ctx, 200, id, -32602, "unknown_tool", "This tool does not exist (see tools/list).");
                             return;
                         }
                     }
@@ -243,9 +250,9 @@ public static class McpRoutes
                     // without a line in the history no data leaves this door
                     // the approval flow writes its own lines (approval_done, approval_denied, approval_ended, approval_unclear) where they happen, also for the worker that runs after the agent left: writing them here again made every outcome appear twice
                     var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
-                    if (!flowWroteIt && !await Audit(shown, resultCode)) { await Error(ctx, 200, id, -32603, "internal_error", "Der Verlauf konnte nicht geschrieben werden."); return; }
-                    if (reply.Refused is { } refused) { await Error(ctx, 200, id, -32603, refused, refused == "not_permitted" ? "Dieser Zugang darf diese App nicht benutzen." : "JulOS hat den Aufruf nicht freigegeben."); return; }
-                    if (!reply.Reached) { await Error(ctx, 200, id, -32603, "source_unavailable", "Die Quelle ist nicht erreichbar."); return; }
+                    if (!flowWroteIt && !await Audit(shown, resultCode)) { await Error(ctx, 200, id, -32603, "internal_error", "The history could not be written."); return; }
+                    if (reply.Refused is { } refused) { await Error(ctx, 200, id, -32603, refused, refused == "not_permitted" ? "This client may not use this app." : "JulOS did not release the call."); return; }
+                    if (!reply.Reached) { await Error(ctx, 200, id, -32603, "source_unavailable", "The source cannot be reached."); return; }
                     await Write(ctx, 200, w =>
                     {
                         WriteId(w, id);
@@ -255,7 +262,7 @@ public static class McpRoutes
                     return;
                 }
                 default:
-                    await Error(ctx, 200, id, -32601, "method_not_found", "Diese Methode gibt es nicht (initialize, tools/list, tools/call).");
+                    await Error(ctx, 200, id, -32601, "method_not_found", "This method does not exist (initialize, tools/list, tools/call).");
                     return;
             }
         }

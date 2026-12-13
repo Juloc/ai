@@ -9,7 +9,6 @@ namespace Ai.Apps;
 public sealed class AppNewPage(CreateApp create) : Page
 {
     private CreatedApp? _created;
-    private string _name = "";
 
     public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
 
@@ -18,7 +17,7 @@ public sealed class AppNewPage(CreateApp create) : Page
         var input = AppForm.Read(form);
         var result = await c.Run(create, input);
         if (!result.Ok) return PageResult.From(result.Error!);
-        _created = result.Value; _name = input.Name;
+        _created = result.Value;
         return PageResult.Render();
     }
 

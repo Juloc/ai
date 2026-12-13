@@ -9,7 +9,7 @@ namespace Ai;
 /// </summary>
 public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
 {
-    private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataChosen = Attr.Data("chosen"), DataOff = Attr.Data("off");
+    private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataOff = Attr.Data("off");
 
     private static readonly string[] States = ["running", "waiting", "ok", "error", "denied", "ended", "unclear", "not_permitted", "unavailable", "unknown_tool", "blocked"];
     private static readonly string[] Notices = ["tools_text_only", "tools_off", "tools_blocked"];
@@ -22,6 +22,7 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
         .. Notices.Select(x => (Attr.Data("n-" + x.Replace('_', '-')), "chat.notice." + x)),
         .. Words.Select(x => (Attr.Data("t-" + x), "chat.js." + x)),
         .. ChatRules.ErrorCodes.Select(x => (Attr.Data("e-" + x.Replace('.', '-').Replace('_', '-')), "err." + x)),
+        (Attr.Data("e-too-many"), "chat.js.too_many"),
         (Attr.Data("e-failed"), "err.failed"),
         (Attr.Data("e-invalid"), "err.invalid"),
     ];
@@ -98,7 +99,7 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             {
                 var known = models.Models.FirstOrDefault(m => m.Id == chosen)?.Efforts ?? efforts;
                 h.Open(Tag.Label); h.Class("sr-only"u8); h.Set(Attr.For, "f-effort"); h.T("chat.effort"); h.Close(Tag.Label);
-                h.Open(Tag.Select); h.Class("select"u8); h.Class("sm"u8); h.Set(Attr.Id, "f-effort"); h.Set(Attr.NameOf, "effort"); h.Set(DataChosen, chat.Effort ?? ""); if (known.Length == 0) h.Flag(Attr.Hidden);
+                h.Open(Tag.Select); h.Class("select"u8); h.Class("sm"u8); h.Set(Attr.Id, "f-effort"); h.Set(Attr.NameOf, "effort"); if (known.Length == 0) h.Flag(Attr.Hidden);
                 h.Open(Tag.Option); h.Set(Attr.Value, ""); h.T("chat.effort_default"); h.Close(Tag.Option);
                 foreach (var e in efforts)
                 {
