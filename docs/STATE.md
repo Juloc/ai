@@ -2,6 +2,14 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
+## Paused 17:10 until midnight (coordinator's stop)
+
+- Review wave done: areas core, agents door, chat, daily note/memory, gateway, providers reviewed and verified (notes outside the repo).
+- Branch `fix/bundle` (worktree `.claude/worktrees/fix-bundle`, local only) = fix/core-review + fix/mcp-door + fix/gateway + fix/providers + fix/chat-memory-ui, every diff gated and the gate's findings fixed. **Not built, not tested.** Next: one `check.sh --quick`, then the full check, then merge into dev.
+- Suggestion cards: worktree `.claude/worktrees/agent-a07f16e4014d21566` (branch `worktree-agent-a07f16e4014d21566`), 3 commits, builder stopped while writing docs; finish docs, gate, check.
+- Wave 2 after the cards (shares files): C-1 (daily note into "Im Chat weiterreden"), C-2..C-5, C-13, N-1..N-3, N-5, N-6, N-11, M-1, M-3, M-5..M-7, M-11, M-15, G-5 ChatEngine part. Owner decisions open: G-3, G-4, G-6, P-8, P-9.
+- No devq job of this chat is queued.
+
 ## Now (2026-12-13)
 
 - **Released:** 0.5.0 (tag `v0.5.0`, the owner's yes before his no-stopgap order): memory and goals, the morning and evening note, base 2.0.0. **Live runs 0.4.0**; 0.5.0 is NOT deployed: held until the chat part from base is in, then one bundled deploy (migrations 016, 017: dump first; way back image 0.4.0 plus dump). The live instance has no account yet: the first sign-in is the owner's.
