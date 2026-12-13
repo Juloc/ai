@@ -2,7 +2,21 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## Unreleased (0.4.0)
+
+After a full user test at phone, tablet and computer sizes, light and dark (docs/USER-TEST-2026-12-12.md).
+
+- **The phone bar is the family's:** four places (Chat, Overview, Apps, Agents) and "More". Settings, Account and Sign out are in the menu at the top right. Usage is part of the overview.
+- **Chat:** the message box stands at the bottom, even in an empty chat, and Send and Stop share one place. The name of a new chat shows at once. A stopped answer is marked, and a failed one has "Send again". Answers draw tables, quotes and links. When the AI is off, the chat says so before you write.
+- **Delete a chat, and undo it:** a deleted chat goes to a bin for 30 days, and the message after deleting has "Undo". Renaming a chat is a small dialog over the chat.
+- **Deleting an app or an agent** asks in a small dialog over the page that names the item, because its key stops at once.
+- **Providers:** one row per provider with its state. "Set up" opens a dialog with the key, the test and on/off.
+- **Apps and agents lists** work the same way: a row opens the item, and its actions stand on that page in one row.
+- **A new app needs only its name and the allowed models.** Everything else is under "More settings" and opens by itself on a mistake. Every wrong field is named.
+- **Settings is one page:** personal areas first, then administration, then the AI switch, the default model, the reserve and the agents' door switch.
+- **Agents:** after creating a key the page shows the address of the door and a ready Claude Code line. Filters appear only with many clients.
+- **Usage shows people's names**, and the security history shows words instead of internal names.
+- Base copy moved to 2.0.0-dev.71.
 
 ## 0.3.0-dev.1 (2026-12-12, dev release)
 
