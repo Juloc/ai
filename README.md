@@ -7,6 +7,8 @@ AI is the one place where the AI of your family of apps is set up: the provider 
 ## What it does
 
 - **A chat of your own.** Talk to the AI in the app, pick the model, and let it use the tools of your agents; every change still asks you first.
+- **It remembers what you allow.** The AI asks before it keeps a goal or a fact about you; you see, change and delete every line on one page, and only providers you trust get them.
+- **A note in the morning and the evening.** If you switch it on, the AI reads your appointments and tasks and writes a short overview of the day and a look back, at the times you choose.
 - **One door for every app.** Your apps ask this gateway for a model; no app holds a provider key of its own.
 - **Your providers.** OpenAI and Anthropic by key, or a ChatGPT sign-in through a separate container; PDFs and pictures for the apps you allow, where the provider takes them.
 - **A budget for every app.** A key per app, a limit per day and month, a rate per minute, and the models it may use, with a fallback model when a provider is at its limit.
