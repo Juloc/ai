@@ -27,6 +27,9 @@ public static class AiServices
         services.AddSingleton<ChatAgentStore>();
         services.AddSingleton<ChatToolbox>();
         services.AddSingleton<ChatEngine>();
+        services.AddSingleton<DailyNoteStore>();
+        services.AddSingleton<DailyNoteMaker>();
+        services.AddHostedService<DailyNoteWorker>();          // the morning overview and the evening look back (docs/OVERVIEW-PLAN.md); every minute, only for people who switched it on
         services.AddSingleton<McpClientStore>();
         services.AddSingleton<McpSettingsStore>();
         services.AddSingleton<McpAuditStore>();

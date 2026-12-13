@@ -35,8 +35,8 @@ public sealed class ChatAgentStore(DataSources data)
     }
 }
 
-/// <summary>One tool the model may use: the name as the door shows it (<c>julos.hosts_list</c>, <c>todo_add_item</c>), its text and the schema of its arguments.</summary>
-public sealed record ChatTool(string Name, string Description, string SchemaJson);
+/// <summary>One tool the model may use: the name as the door shows it (<c>julos.hosts_list</c>, <c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).</summary>
+public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false);
 
 /// <summary>The tools of one turn: the agent (null when the tools are off), the tools with their provider-safe names, and why there are none (<see cref="Off"/>: a code with a text).</summary>
 public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tools, ToolNameMap Names, string? Off)
@@ -92,7 +92,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             if (tools.Count >= MaxTools) break;
             if (t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() is not { Length: > 0 } name) continue;
             var description = t.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "";
-            tools.Add(new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}"));
+            tools.Add(new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}",
+                t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object && an.TryGetProperty("readOnlyHint", out var ro) && ro.ValueKind == JsonValueKind.True));
         }
         return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null);
     }
