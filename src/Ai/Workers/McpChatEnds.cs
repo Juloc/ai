@@ -1,24 +1,16 @@
-using System.Collections.Concurrent;
 using Ai.Integrations;
 
 namespace Ai;
 
 /// <summary>
-/// Tells JulOS that chats ended (docs/MCP.md, "Chats"), so the person's "yes for this chat" closes at once. The services that shut a door <see cref="Queue"/> the derived chat ids inside their transaction; the host calls <see cref="FlushAsync"/> after the commit.
+/// Tells JulOS that chats ended (docs/MCP.md, "Chats"), so the person's "yes for this chat" closes at once. It keeps nothing between requests: a service that shuts a door returns the chats it ended (<see cref="McpEnded"/>) and its caller calls <see cref="TellAsync"/> only after the commit.
 /// Best effort: a failure is logged with its code only and never retried, and never fails the user's action; the 24 hours at JulOS remain the safety net.
 /// </summary>
 public sealed class McpChatEnds(JulosStatements julos, ILogger<McpChatEnds> log)
 {
-    private readonly ConcurrentQueue<(ToolClient Client, string Chat)> _queue = new();
-
-    public void Queue(ToolClient client, IEnumerable<string> chats)
+    public async Task TellAsync(McpEnded ended)
     {
-        foreach (var chat in chats) _queue.Enqueue((client, chat));
-    }
-
-    public async Task FlushAsync()
-    {
-        while (_queue.TryDequeue(out var one)) await EndAsync(one.Client, one.Chat);
+        foreach (var chat in ended.Chats) await EndAsync(ended.Client, chat);
     }
 
     public async Task EndAsync(ToolClient client, string chat)

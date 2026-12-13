@@ -7,6 +7,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - **The Codex container is alone on its own network.** It no longer shares a network with the database and the app; the app reaches it only through the socket.
 - **Raising or removing a limit per person needs a fresh proof**, like the budgets of an app. Lowering one works as before.
 - **The month column of a person on the usage page counts the whole month**, also when the page shows only the last days.
+- Only the owner of an agent, or an administrator, can block or delete it; before, anybody who could write there could. The agent's page shows each button only when it works for you.
+- A blocked or expired agent that keeps calling, or one that keeps starting a session, no longer fills the history: one line a minute is kept.
 
 ## 0.5.0 (2026-12-13)
 

@@ -138,6 +138,67 @@ public sealed class McpTests
         Assert.True(locked.Headers.Contains("Retry-After"));
     }
 
+    /// <summary>Runs a service as the person with this session token (a page would).</summary>
+    internal static async Task<Result<TOut>> RunAs<TIn, TOut>(Env env, string token, Service<TIn, TOut> service, TIn input)
+    {
+        await using var scope = env.Kit.App.Services.CreateAsyncScope();
+        var rs = scope.ServiceProvider.GetRequiredService<RequestScope>();
+        rs.Enter();
+        rs.SetClient(new ClientInfo("192.0.2.7", "test", "192.0.2.7"));
+        await rs.ResolveCallerAsync(token, TestContext.Current.CancellationToken);
+        return await rs.Run(service, input, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Only_the_own_person_or_an_administrator_may_block_or_delete_a_client()
+    {
+        var (env, _, id, _) = await SetupAsync(); await using var _e = env;          // made by the administrator
+        var (bob, token) = await env.Kit.AddPersonAsync("bob", "owner");
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, token, env.Svc<BlockMcpClient>(), id)).Error!.Kind);
+        Assert.Equal(ErrorKind.NotFound, (await RunAs(env, token, env.Svc<DeleteMcpClient>(), id)).Error!.Kind);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_clients where active"));
+
+        // bob's own client: he may, and the administrator may too
+        var own = Guid.NewGuid(); var other = Guid.NewGuid();
+        await env.Exec("insert into mcp_clients (id, name, key_hash, key_hint, user_id) values ($1, 'Bobs', $2, 'abcd', $3), ($4, 'Bobs two', $5, 'efgh', $3)", own, new byte[] { 1, 2, 3 }, bob, other, new byte[] { 4, 5, 6 });
+        Assert.True((await RunAs(env, token, env.Svc<BlockMcpClient>(), own)).Ok);
+        Assert.True((await RunAs(env, token, env.Svc<DeleteMcpClient>(), own)).Ok);
+        Assert.True((await env.Run(env.Svc<BlockMcpClient>(), other)).Ok);
+        Assert.True((await env.Run(env.Svc<DeleteMcpClient>(), other)).Ok);
+        Assert.True((await env.Run(env.Svc<BlockMcpClient>(), id)).Ok);          // an administrator: any client
+        Assert.True((await env.Run(env.Svc<DeleteMcpClient>(), id)).Ok);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_clients"));
+    }
+
+    [Fact]
+    public async Task The_page_of_an_agent_shows_the_buttons_only_for_what_the_person_may_do()
+    {
+        var (env, _, id, _) = await SetupAsync(); await using var _e = env;          // the administrator's client
+        var (bob, token) = await env.Kit.AddPersonAsync("bob", "owner");
+        var theirs = await (await env.Http.SendAsync(env.Kit.Get("/mcp/" + id, token), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("Claude Code", theirs);
+        Assert.DoesNotContain("value=\"block\"", theirs); Assert.DoesNotContain("value=\"key\"", theirs); Assert.DoesNotContain($"/mcp/{id}/delete", theirs);
+        var own = Guid.NewGuid();
+        await env.Exec("insert into mcp_clients (id, name, key_hash, key_hint, user_id) values ($1, 'Bobs', $2, 'abcd', $3)", own, new byte[] { 1, 2, 3 }, bob);
+        var mine = await (await env.Http.SendAsync(env.Kit.Get("/mcp/" + own, token), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("value=\"block\"", mine); Assert.Contains("value=\"key\"", mine); Assert.Contains($"/mcp/{own}/delete", mine);
+    }
+
+    [Fact]
+    public async Task Refused_calls_of_a_blocked_client_and_repeated_initialize_write_at_most_one_history_line_a_minute()
+    {
+        var (env, _, id, key) = await SetupAsync(); await using var _e = env;
+        const string init = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""";
+        for (var i = 0; i < 50; i++) Assert.Equal(HttpStatusCode.OK, (await Rpc(env, key, init)).StatusCode);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where tool = 'initialize'"));
+        await env.Ok(env.Svc<BlockMcpClient>(), id);
+        for (var i = 0; i < 50; i++) Assert.Equal("client_blocked", await RpcCode(await Rpc(env, key, List)));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'client_blocked'"));
+        await env.Exec("update mcp_calls set at = now() - interval '2 minutes'");          // a minute later one more line is written
+        Assert.Equal("client_blocked", await RpcCode(await Rpc(env, key, List)));
+        Assert.Equal(2L, await env.Scalar("select count(*) from mcp_calls where result = 'client_blocked'"));
+    }
+
     [Fact]
     public async Task A_client_may_make_120_calls_a_minute()
     {
