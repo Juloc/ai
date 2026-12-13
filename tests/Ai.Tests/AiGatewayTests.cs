@@ -565,11 +565,13 @@ public sealed class AiGatewayTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var first = new DateOnly(today.Year, today.Month, 1);
         // a window of 1 day is today only; the first of the month is outside it on every day but the 1st, so the test holds on any day of the month
-        await env.Exec("insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out) values ($1, $2, $3, 'fake', 'm', 3, 10, 5), ($4, $2, $3, 'fake', 'm', 2, 100, 50) on conflict (day, person, app_id, provider, model) do update set requests = ai_usage_person.requests + excluded.requests, tokens_in = ai_usage_person.tokens_in + excluded.tokens_in, tokens_out = ai_usage_person.tokens_out + excluded.tokens_out", first, person, id, today);
+        const string upsert = "insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out) values ($1, $2, $3, 'fake', 'm', $4, $5, $6) on conflict (day, person, app_id, provider, model) do update set requests = ai_usage_person.requests + excluded.requests, tokens_in = ai_usage_person.tokens_in + excluded.tokens_in, tokens_out = ai_usage_person.tokens_out + excluded.tokens_out";
+        await env.Exec(upsert, first, person, id, 3, 10L, 5L);              // two statements: on the 1st both rows are the same key
+        await env.Exec(upsert, today, person, id, 2, 100L, 50L);
         var row = (await env.Run(env.Svc<ReadUsage>(), 1)).Value.Persons.Single(p => p.Label == person[..8]);
         Assert.Equal(first == today ? 5 : 2, row.Requests);                       // the window: today only
         Assert.Equal(165, row.TokensMonth);                                        // the whole month, also the days outside the window
-        Assert.Equal(150, row.TokensToday);
+        Assert.Equal(first == today ? 165 : 150, row.TokensToday);
     }
 
     [Fact]

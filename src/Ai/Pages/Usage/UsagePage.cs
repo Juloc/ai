@@ -38,6 +38,10 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save, WidenPerson
     {
         if (!c.Allows("ai.write")) return PageResult.Fail(Base.Core.Error.Forbidden());
         long? N(string name) => long.TryParse(form.Get(name).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : form.Get(name).Trim().Length == 0 ? null : -1;
+        // the page posts without Load: read the stored limits now, so "loosens" compares with what is saved
+        var now = await c.Run(read, 7);
+        if (!now.Ok) return PageResult.From(now.Error!);
+        _view = now.Value;
         var input = new PersonLimits(N("day"), N("month"));
         // a higher or removed limit loosens: that goes to the service that asks for the proof
         var loosens = PersonLimitsWrite.Loosens(_view.PersonDayTokens, input.DayTokens is 0 ? null : input.DayTokens) || PersonLimitsWrite.Loosens(_view.PersonMonthTokens, input.MonthTokens is 0 ? null : input.MonthTokens);
