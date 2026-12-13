@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Base copy moved to 2.0.0-dev.74 (the v2.0.0 candidate).
 - The overview no longer lists the development test provider.
 
 ## 0.4.0 (2026-12-13)
