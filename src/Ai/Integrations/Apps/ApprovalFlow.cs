@@ -79,8 +79,6 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         return new SourceReply(JsonDocument.Parse(ms.ToArray()).RootElement.Clone(), null, resultCode, true);
     }
 
-    private static string EndCode(SourceReply r) => !r.Reached ? "source_unavailable" : r.Error is not null ? "source_error" : r.Result is { } x && x.ValueKind == JsonValueKind.Object && x.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
-
     private async Task Line(string client, string tool, string code)
     {
         try { await audit.AddAsync(client, tool, code, CancellationToken.None); }
@@ -151,7 +149,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             // what happens now must never turn a write that was done into a failure: the bookkeeping may fail, the answer is the answer of the app
             try
             {
-                await julos.EndAsync(who, id, again is not null ? "step_up_needed" : unclear ? "unclear" : EndCode(reply), CancellationToken.None);
+                await julos.EndAsync(who, id, again is not null ? "step_up_needed" : ApprovedRun.EndCode(reply), CancellationToken.None);
                 await store.RemoveAsync(id, CancellationToken.None);
                 if (again is null) await Line(client.Name, shownName, unclear ? "approval_unclear" : "approval_done");
             }
