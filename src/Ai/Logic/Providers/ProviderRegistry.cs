@@ -37,9 +37,10 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
     public async Task<IReadOnlyList<AiModel>> ModelsAsync(IAiProvider provider, CancellationToken ct)
     {
         if (_models.TryGetValue(provider.Id, out var c) && time.GetUtcNow() - c.At < ModelTtl) return c.Models;
-        // its own deadline, so a provider that hangs cannot hold the page; the caller's cancel still wins
+        // its own deadline, so a provider that hangs cannot hold the page; the caller's cancel still wins.
+        // Codex is left out: its bridge bounds each step itself, and a cold start (initialize + model/list) may take longer than this deadline
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(ListTimeout);
+        if (provider.Id != "codex") limit.CancelAfter(ListTimeout);
         IReadOnlyList<AiModel> models;
         try { models = await provider.ListModelsAsync(limit.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new AiProviderException("timeout", "The provider did not answer the model list in time."); }

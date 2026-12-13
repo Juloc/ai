@@ -35,11 +35,15 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
         }, ct);
     }
 
-    public IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct) => AiHttp.Guard(ChatCoreAsync(request, ct), ct);
-
-    private async IAsyncEnumerable<AiChunk> ChatCoreAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Post, "messages", Body(request), ct);
+        // only reading the answer is guarded: a fault of the key or the send keeps its own error
+        await foreach (var chunk in AiHttp.Guard(ReadAsync(response, request, ct), ct)) yield return chunk;
+    }
+
+    private async IAsyncEnumerable<AiChunk> ReadAsync(HttpResponseMessage response, AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    {
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         long input = 0, output = 0; var seen = false;
         var open = new Dictionary<int, (string Id, string Name, StringBuilder Args)>();          // a tool call is told in pieces: start, partial JSON, stop

@@ -66,7 +66,7 @@ internal static class AiHttp
             using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
             return build(doc.RootElement);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException) { throw Unreadable(); }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is (JsonException or InvalidOperationException) and not ObjectDisposedException) { throw Unreadable(); }
     }
 
     /// <summary>One data line of a stream as JSON; text that is not JSON is "provider_error".</summary>
@@ -83,7 +83,7 @@ internal static class AiHttp
         while (true)
         {
             try { if (!await e.MoveNextAsync()) yield break; }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { throw Unreadable(); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is (JsonException or InvalidOperationException) and not ObjectDisposedException) { throw Unreadable(); }
             yield return e.Current;
         }
     }

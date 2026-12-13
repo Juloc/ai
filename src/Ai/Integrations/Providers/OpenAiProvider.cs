@@ -46,11 +46,15 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
     [GeneratedRegex(@"^o\d", RegexOptions.None, matchTimeoutMilliseconds: 200)]
     private static partial Regex OSeries();
 
-    public IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct) => AiHttp.Guard(ChatCoreAsync(request, ct), ct);
-
-    private async IAsyncEnumerable<AiChunk> ChatCoreAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Post, "chat/completions", Body(request), ct);
+        // only reading the answer is guarded: a fault of the key or the send keeps its own error
+        await foreach (var chunk in AiHttp.Guard(ReadAsync(response, request, ct), ct)) yield return chunk;
+    }
+
+    private async IAsyncEnumerable<AiChunk> ReadAsync(HttpResponseMessage response, AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    {
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         AiUsage? usage = null;
         var calls = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();          // the pieces of a tool call arrive over many events, by index
