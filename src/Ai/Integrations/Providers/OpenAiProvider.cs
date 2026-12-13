@@ -25,13 +25,15 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
     public virtual async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, "models", null, ct);
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        var list = new List<AiModel>();
-        if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-            foreach (var m in data.EnumerateArray())
-                if (m.TryGetProperty("id", out var id) && id.GetString() is { } name && IsChatModel(name))
-                    list.Add(new AiModel(name, name, SupportsEffort(name) ? Efforts : [], null));
-        return [.. list.OrderBy(m => m.Id, StringComparer.Ordinal)];
+        return await AiHttp.ParseAsync<IReadOnlyList<AiModel>>(response, root =>
+        {
+            var list = new List<AiModel>();
+            if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                foreach (var m in data.EnumerateArray())
+                    if (m.TryGetProperty("id", out var id) && id.GetString() is { } name && IsChatModel(name))
+                        list.Add(new AiModel(name, name, SupportsEffort(name) ? Efforts : [], null));
+            return [.. list.OrderBy(m => m.Id, StringComparer.Ordinal)];
+        }, ct);
     }
 
     // Die Liste nennt auch Bild-, Ton- und Einbettungsmodelle; hier zaehlen nur die zum Chatten.
@@ -44,7 +46,9 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
     [GeneratedRegex(@"^o\d", RegexOptions.None, matchTimeoutMilliseconds: 200)]
     private static partial Regex OSeries();
 
-    public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    public IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct) => AiHttp.Guard(ChatCoreAsync(request, ct), ct);
+
+    private async IAsyncEnumerable<AiChunk> ChatCoreAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Post, "chat/completions", Body(request), ct);
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -53,11 +57,11 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
         await foreach (var (_, data) in AiHttp.ReadEventsAsync(stream, ct))
         {
             if (data == "[DONE]") break;
-            using var doc = JsonDocument.Parse(data);
+            using var doc = AiHttp.ParseLine(data);
             var root = doc.RootElement;
             if (root.TryGetProperty("error", out var error)) throw new AiProviderException("provider_error", AiText.Safe(error.TryGetProperty("message", out var m) ? m.GetString() : null));
             if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
-                usage = new AiUsage(Number(u, "prompt_tokens"), Number(u, "completion_tokens"));
+                usage = new AiUsage(AiHttp.Number(u, "prompt_tokens"), AiHttp.Number(u, "completion_tokens"));
             if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 && choices[0].TryGetProperty("delta", out var delta))
             {
                 if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text) yield return new AiChunk(text);
@@ -121,20 +125,12 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
     /// <summary>The arguments of one tool call may not be longer than this (characters); the call would be refused later anyway.</summary>
     internal const int MaxToolArguments = 256 * 1024;
 
-    private static long Number(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
-
     protected async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? json, CancellationToken ct)
     {
         var key = await keySource(ct) ?? throw new AiProviderException("not_signed_in", $"Für {label} ist kein Schlüssel eingetragen.");
         using var message = new HttpRequestMessage(method, path);
         message.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
         if (json is not null) message.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-        try
-        {
-            var response = await _http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.IsSuccessStatusCode) return response;
-            using (response) throw await AiHttp.ErrorAsync(response, ct);
-        }
-        catch (HttpRequestException) { throw new AiProviderException("provider_unavailable", $"{label} ist nicht erreichbar."); }
+        return await AiHttp.SendAsync(_http, message, label, ct);
     }
 }

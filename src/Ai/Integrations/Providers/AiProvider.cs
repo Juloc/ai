@@ -30,7 +30,7 @@ public readonly record struct AiUsage(long InputTokens, long OutputTokens);
 public sealed record AiChunk(string? Text, AiUsage? Usage = null, AiToolCall? ToolCall = null);
 
 /// <summary>
-/// Zustand eines Anbieters als Code (die Oberflaeche uebersetzt ihn): off, no_key, not_installed, downloading, install_failed, not_signed_in, login_waiting, ready, error.
+/// Zustand eines Anbieters als Code (die Oberflaeche uebersetzt ihn): no_key, not_signed_in, login_waiting, ready, error.
 /// Detail ist hoechstens ein kurzer Text ohne Geheimnis.
 /// </summary>
 public sealed record AiProviderState(string Status, string? Detail = null)

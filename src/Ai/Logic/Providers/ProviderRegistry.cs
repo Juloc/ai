@@ -11,6 +11,8 @@ namespace Ai;
 public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, CodexBridge codex, ProviderStore store, AiSettingsStore settings, CodexCheckStore checks, TimeProvider time)
 {
     private static readonly TimeSpan ModelTtl = TimeSpan.FromSeconds(60);
+    /// <summary>The deadline of one model listing (changed only by tests).</summary>
+    public TimeSpan ListTimeout { get; init; } = TimeSpan.FromSeconds(15);
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<AiModel> Models)> _models = new();
 
     public IReadOnlyList<IAiProvider> All => providers;
@@ -35,7 +37,12 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
     public async Task<IReadOnlyList<AiModel>> ModelsAsync(IAiProvider provider, CancellationToken ct)
     {
         if (_models.TryGetValue(provider.Id, out var c) && time.GetUtcNow() - c.At < ModelTtl) return c.Models;
-        var models = await provider.ListModelsAsync(ct);
+        // its own deadline, so a provider that hangs cannot hold the page; the caller's cancel still wins
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(ListTimeout);
+        IReadOnlyList<AiModel> models;
+        try { models = await provider.ListModelsAsync(limit.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new AiProviderException("timeout", "The provider did not answer the model list in time."); }
         _models[provider.Id] = (time.GetUtcNow(), models);
         return models;
     }

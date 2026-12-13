@@ -60,7 +60,7 @@ public sealed class CodexStartLogin(ProviderRegistry registry, AiSettingsStore s
             await audit.AddAsync(c.Caller.Name, "ai.login.start", c.Client.Address, null, c.Ct);
             return state;
         }
-        catch (AiProviderException e) { return Error.Conflict(e.Code, e.Message); }
+        catch (AiProviderException e) { return Error.Conflict(e.Code, "The sign-in could not be started."); }
     }
 }
 
@@ -86,7 +86,7 @@ public sealed class CodexLogout(ProviderRegistry registry, AuditStore audit) : S
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
-        await registry.Codex.LogoutAsync(c.Ct);
+        if (!await registry.Codex.LogoutAsync(c.Ct)) return Error.Conflict("provider_unavailable", "The sign-out did not work; the Codex program did not finish it.");
         await audit.AddAsync(c.Caller.Name, "ai.logout", c.Client.Address, null, c.Ct);
         return new None();
     }

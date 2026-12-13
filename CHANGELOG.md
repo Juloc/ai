@@ -11,6 +11,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - A blocked or expired agent that keeps calling, or one that keeps starting a session, no longer fills the history: one line a minute is kept.
 - A call that ends with a timeout (the gateway's 5 minutes or the provider's) is now booked with at least `maxTokens` as output, like an abort, so a slow call cannot run for free.
 - Saving an app on its page no longer drops rights the page does not show (`notify`, `bindings`).
+- **Fixed: signing out of the ChatGPT account** said "saved" even when the Codex program failed or could not start; now it reports the failure and writes no history line.
+- **Fixed: the ChatGPT card** showed "signed out" when the Codex program could not be asked; it now shows an error and asks again at the next look (only a real answer is kept for 5 seconds). The result of "Test" now shows on the card, and "Sign in" and "Cancel" keep the dialog open, so the address and the code stay visible.
+- **Fixed: a provider that hangs on its model list** no longer holds the page: after 15 seconds the list ends with a timeout. Unreadable answers of a provider are reported as a provider error. A picture sent to the Codex bridge is refused like a PDF, and a turn that does not start in time ends the connection instead of running on unseen.
+- **Changed: saving a provider's first key no longer switches the provider on**; turning it on stays its own step with confirmation. A key may contain only printable ASCII characters.
 
 ## 0.5.0 (2026-12-13)
 

@@ -43,6 +43,53 @@ internal static class AiHttp
         if (data.Length > 0) yield return (evt, data.ToString());
     }
 
+    /// <summary>A number of a JSON object, 0 when missing or not a whole number.</summary>
+    public static long Number(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+
+    /// <summary>Sends a request (headers set by the caller): a bad status becomes the matching <see cref="AiProviderException"/>, an unreachable provider "provider_unavailable".</summary>
+    public static async Task<HttpResponseMessage> SendAsync(HttpClient http, HttpRequestMessage message, string label, CancellationToken ct)
+    {
+        try
+        {
+            var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.IsSuccessStatusCode) return response;
+            using (response) throw await ErrorAsync(response, ct);
+        }
+        catch (HttpRequestException) { throw new AiProviderException("provider_unavailable", $"{label} ist nicht erreichbar."); }
+    }
+
+    /// <summary>Reads a JSON answer and builds a result from it; a body that is not JSON or not of the expected shape is "provider_error" (never a raw exception).</summary>
+    public static async Task<T> ParseAsync<T>(HttpResponseMessage response, Func<JsonElement, T> build, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            return build(doc.RootElement);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { throw Unreadable(); }
+    }
+
+    /// <summary>One data line of a stream as JSON; text that is not JSON is "provider_error".</summary>
+    public static JsonDocument ParseLine(string data)
+    {
+        try { return JsonDocument.Parse(data); }
+        catch (JsonException) { throw Unreadable(); }
+    }
+
+    /// <summary>Passes the chunks on and turns a JsonException or InvalidOperationException of reading one stream line into "provider_error" (a try with catch cannot hold a yield).</summary>
+    public static async IAsyncEnumerable<AiChunk> Guard(IAsyncEnumerable<AiChunk> source, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var e = source.GetAsyncEnumerator(ct);
+        while (true)
+        {
+            try { if (!await e.MoveNextAsync()) yield break; }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { throw Unreadable(); }
+            yield return e.Current;
+        }
+    }
+
+    private static AiProviderException Unreadable() => new("provider_error", "Die Antwort des Anbieters ist nicht lesbar.");
+
     /// <summary>Die Fehlerantwort eines Anbieters als Ausnahme mit festem Code und gekuerztem Text.</summary>
     public static async Task<AiProviderException> ErrorAsync(HttpResponseMessage response, CancellationToken ct)
     {
@@ -56,7 +103,7 @@ internal static class AiHttp
             if (doc.RootElement.TryGetProperty("error", out var error))
                 detail = error.ValueKind == JsonValueKind.String ? error.GetString() : error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
         }
-        catch (Exception e) when (e is JsonException or IOException or HttpRequestException) { }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or IOException or HttpRequestException) { }
         var safe = AiText.Safe(detail);
         return response.StatusCode switch
         {
