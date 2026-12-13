@@ -118,22 +118,23 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock) : Serv
     }
 }
 
-public sealed record McpActive(Guid Id, bool Active);
+/// <summary>The chats a step ended, for the caller to tell JulOS once the step is committed (<see cref="McpChatEnds.TellAsync"/>): nothing is kept between requests.</summary>
+public sealed record McpEnded(ToolClient Client, IReadOnlyList<string> Chats);
 
-/// <summary>Blocks a client at once (narrowing: no proof). Unblocking is <see cref="UnblockMcpClient"/>. Permission <c>ai.write</c>.</summary>
+/// <summary>Blocks a client at once (narrowing: no proof), only the caller's own client; an administrator may block any client (as <see cref="CancelMcpApproval"/>). Unblocking is <see cref="UnblockMcpClient"/>. Returns the chats it ended. Permission <c>ai.write</c>.</summary>
 [NoTool("it cuts a client off the MCP door; a person decides that")]
-public sealed class BlockMcpClient(AuditStore audit, McpChatEnds chatEnds) : Service<Guid, None>
+public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, McpEnded>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
-    protected override async ValueTask<Result<None>> Run(Call<Guid> c)
+    protected override async ValueTask<Result<McpEnded>> Run(Call<Guid> c)
     {
-        var names = await c.Tx.QueryAsync("update mcp_clients set active = false where id = $1 returning name", r => r.GetString(0), c.Ct, c.In);
+        var names = await c.Tx.QueryAsync("update mcp_clients set active = false where id = $1 and (user_id = $2 or $3) returning name", r => r.GetString(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);          // the own client, or any one for an administrator
         if (names.Count != 1) return Error.NotFound();
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // what the client waits for at JulOS is ended after the commit (ApprovalWorker.CancelAsync)
-        chatEnds.Queue(new ToolClient(c.In, names[0]), await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct));          // JulOS is told after the commit (AiHost)
+        var ended = new McpEnded(new ToolClient(c.In, names[0]), await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct));          // the caller tells JulOS after the commit
         await audit.AddAsync(c.Caller.Name, "mcp.client.block", c.Client.Address, names[0], c.Ct);
-        return new None();
+        return ended;
     }
 }
 
@@ -152,11 +153,11 @@ public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
     }
 }
 
-public sealed record NewMcpKey(string Key);
+public sealed record NewMcpKey(string Key, McpEnded Ended);
 
 /// <summary>A new key for a client (only for its own person); the old one stops at once and what the client waits for is cancelled. Shown once. A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
 [NoTool("it hands out a new key of the MCP door (step-up)")]
-public sealed class RekeyMcpClient(AuditStore audit, McpChatEnds chatEnds) : Service<Guid, NewMcpKey>
+public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
 
@@ -166,27 +167,28 @@ public sealed class RekeyMcpClient(AuditStore audit, McpChatEnds chatEnds) : Ser
         var names = await c.Tx.QueryAsync("update mcp_clients set key_hash = $2, key_hint = $3 where id = $1 and kind = 'agent' and (user_id = $4 or (user_id is null and $5)) returning name", r => r.GetString(0), c.Ct, c.In, AiRules.HashKey(key), AiRules.KeyHint(key), c.UserId, c.Caller.Role == Permissions.AdminRole);          // the own person, or an administrator for a client that has none
         if (names.Count != 1) return Error.NotFound();
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // the call that waits was made with the old key
-        chatEnds.Queue(new ToolClient(c.In, names[0]), await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct));          // JulOS is told after the commit (AiHost)
+        var ended = new McpEnded(new ToolClient(c.In, names[0]), await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct));          // the caller tells JulOS after the commit
         await audit.AddAsync(c.Caller.Name, "mcp.client.rekey", c.Client.Address, names[0], c.Ct);
-        return new NewMcpKey(key);
+        return new NewMcpKey(key, ended);
     }
 }
 
-/// <summary>Deletes a client (narrowing: no proof); its lines stay in the history by name. Permission <c>ai.write</c>.</summary>
+/// <summary>Deletes a client (narrowing: no proof), only the caller's own; an administrator may delete any. Its lines stay in the history by name. Returns the chats it ended. Permission <c>ai.write</c>.</summary>
 [NoTool("it deletes a client of the MCP door for good")]
-public sealed class DeleteMcpClient(AuditStore audit, McpChatEnds chatEnds) : Service<Guid, None>
+public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, McpEnded>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
-    protected override async ValueTask<Result<None>> Run(Call<Guid> c)
+    protected override async ValueTask<Result<McpEnded>> Run(Call<Guid> c)
     {
+        var own = await c.Tx.QueryAsync("select name from mcp_clients where id = $1 and (user_id = $2 or $3)", r => r.GetString(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);          // the own client, or any one for an administrator
+        if (own.Count != 1) return Error.NotFound();
         var chats = await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct);          // read before the rows go with the client
         var names = await c.Tx.QueryAsync("delete from mcp_clients where id = $1 returning name", r => r.GetString(0), c.Ct, c.In);
         if (names.Count != 1) return Error.NotFound();
-        chatEnds.Queue(new ToolClient(c.In, names[0]), chats);          // JulOS is told after the commit (AiHost)
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);
         await audit.AddAsync(c.Caller.Name, "mcp.client.delete", c.Client.Address, names[0], c.Ct);
-        return new None();
+        return new McpEnded(new ToolClient(c.In, names[0]), chats);          // the caller tells JulOS after the commit
     }
 }
 

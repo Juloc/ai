@@ -84,3 +84,5 @@ One line each, with the reason. Newest at the bottom.
 - **The Markdown rules moved from ChatPage.css to app.css (13 Dec):** the card on the overview uses them too.
 - **The settings page of the note is `/daily`, a personal area under Settings (13 Dec):** like the memory page, so the pill keeps its places.
 - **Suggestion cards: the press is the confirmation, no second JulOS approval (13 Dec, the owner):** one press, clear what happens; dangerous tools stay with the JulOS approval. Plan: [SUGGEST-PLAN.md](SUGGEST-PLAN.md).
+- **Repeated lines of the MCP history are cut in the store, not dropped to the log (13 Dec):** a refused call of a blocked or expired agent and `initialize` write at most one line a minute per client, tool and result with one conditional insert; the owner still sees on the agent's page that a blocked agent keeps calling, and the log is not the place a person looks.
+- **The chats a block, re-key or delete ended are returned, not queued (13 Dec):** a shared queue filled inside transactions could send the chats of a rolled-back step or of another request; the caller tells JulOS after its own commit.
