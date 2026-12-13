@@ -96,3 +96,7 @@ body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe
 .msg.card-msg { align-items: flex-start; }
 /* the chat menu in the pill of a phone opens upwards and shows its name, as in the mockup */
 .action-pill b-menu .menu-wrap .menu { top: auto; bottom: calc(100% + var(--s2)); }
+@media (max-width: 899px) {
+  .action-pill b-menu summary.icon-only { width: auto; padding-inline: var(--s4); gap: var(--s2); }
+  .action-pill b-menu summary.icon-only::after { content: attr(aria-label); font: inherit; }
+}

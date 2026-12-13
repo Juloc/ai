@@ -83,7 +83,7 @@ public sealed class MemoryPage(ReadMemory read, SetMemoryUse setUse, EditMemory 
         new ListRow(new Lead(Icon(l.Kind), Tone(l.Kind)), new Text(l.Text), Source(l),
             new El(Tag.Span,
                 new LinkButton("/memory?edit=" + l.Id, "memory.edit_line", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true },
-                new Form($"/memory/{l.Id}/delete", new Button("memory.delete_line", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" }).Class("row-end"));
+                new El(Tag.Span, new Form($"/memory/{l.Id}/delete", new Button("memory.delete_line", ButtonKind.Quiet) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" }).Class("mem-del")).Class("row-end"));
 
     /// <summary>"Aus dem Chat „…“", "Aus einem Chat" (its chat is gone) or "Von dir geschrieben".</summary>
     private static IComponent Source(MemoryLine l) =>
