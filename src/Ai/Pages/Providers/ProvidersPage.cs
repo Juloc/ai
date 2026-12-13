@@ -159,10 +159,12 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
         };
         if (!_canWrite) return new El(Tag.Div, [.. items]).Class("stack");
         items.Add(new Form(Here, new HiddenField("do", "switch"), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = "ai.provider" });
-        items.Add(new Form(Here, new HiddenField("do", "key"),
+        // the step is the pressed button's own "do" (a hidden "do" would come first in the form and win, so Test and Remove saved an empty key, found 13 Dec);
+        // "Schlüssel speichern" is the first button, so Enter in the field saves
+        items.Add(new Form(Here,
             new FormControl("key", "providers.key", Form, ControlKind.Password, maxLength: 300).Hint(p.KeySet ? "providers.key_kept" : "providers.key_hint").Hints("off").NoEcho(),
             new El(Tag.Div,
-                new Button("providers.key_save") { IconName = Ic.Check },
+                new Button("providers.key_save") { IconName = Ic.Check, Name = "do", Value = "key" },
                 new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
                 p.KeySet ? new Button("providers.key_clear", ButtonKind.QuietDanger) { IconName = Ic.Trash, Name = "do", Value = "key-clear" } : new Text("")).Class("form-actions").Class("reverse")) { Confirms = "ai.key" });
         return new El(Tag.Div, [.. items]).Class("stack");

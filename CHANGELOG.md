@@ -16,7 +16,8 @@ After a full user test at phone, tablet and computer sizes, light and dark (docs
 - **Settings is one page:** personal areas first, then administration, then the AI switch, the default model, the reserve and the agents' door switch.
 - **Agents:** after creating a key the page shows the address of the door and a ready Claude Code line. Filters appear only with many clients.
 - **Usage shows people's names**, and the security history shows words instead of internal names.
-- Base copy moved to 2.0.0-dev.71.
+- **Fixed:** "Test" and "Remove key" of a provider tried to save an empty key and failed with "not valid".
+- Base copy moved to 2.0.0-dev.72.
 
 ## 0.3.0-dev.1 (2026-12-12, dev release)
 
