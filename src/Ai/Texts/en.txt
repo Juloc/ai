@@ -429,3 +429,24 @@ providers.trusted = Trusted (gets your memory)
 providers.trusted_hint = Only a provider with this switch gets the lines that people here ask the AI to remember. A provider that forwards requests to third parties does not belong here.
 history.ai.provider.trust = Provider marked as trusted
 history.ai.provider.untrust = Trust removed from provider
+
+# The morning overview and the evening look back (docs/OVERVIEW-PLAN.md)
+daily.title = Morning and evening note
+settings.sub.daily = A short overview in the morning, a look back in the evening
+daily.hint = The AI writes you a short overview of your day in the morning and a look back in the evening. It reads your appointments and tasks but changes nothing. You get one notification for each.
+daily.on = Morning and evening note
+daily.on_hint = Off until you turn it on. The note stands at the top of the overview.
+daily.morning = In the morning at
+daily.evening = In the evening at
+daily.time_hint = Your own time, for example 07:00.
+daily.model = Model
+daily.model_hint = Which model writes the note. It counts against your budget like a chat.
+daily.model_default = Default model
+daily.saved = Saved.
+daily.card.morning = Today
+daily.card.evening = Your day
+daily.continue = Continue in chat
+daily.chat_title.morning = My morning overview
+daily.chat_title.evening = My evening look back
+daily.push.morning = Your morning overview is ready
+daily.push.evening = Your evening look back is ready

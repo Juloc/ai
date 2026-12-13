@@ -429,3 +429,24 @@ providers.trusted = Vertraut (bekommt dein Gedächtnis)
 providers.trusted_hint = Nur ein Anbieter mit diesem Schalter bekommt die Zeilen, die sich die Menschen hier von der KI merken lassen. Ein Anbieter, der Anfragen an Dritte weiterleitet, gehört nicht dazu.
 history.ai.provider.trust = Anbieter als vertraut markiert
 history.ai.provider.untrust = Vertrauen für Anbieter entfernt
+
+# The morning overview and the evening look back (docs/OVERVIEW-PLAN.md)
+daily.title = Morgen- und Abendnotiz
+settings.sub.daily = Ein kurzer Überblick am Morgen, ein Rückblick am Abend
+daily.hint = Die KI schreibt dir am Morgen einen kurzen Überblick über deinen Tag und am Abend einen Rückblick. Sie liest dafür deine Termine und Aufgaben, ändert aber nichts. Du bekommst je eine Mitteilung.
+daily.on = Morgen- und Abendnotiz
+daily.on_hint = Aus, bis du es einschaltest. Die Notiz steht oben auf der Übersicht.
+daily.morning = Morgens um
+daily.evening = Abends um
+daily.time_hint = Deine Uhrzeit, zum Beispiel 07:00.
+daily.model = Modell
+daily.model_hint = Welches Modell die Notiz schreibt. Sie zählt zu deinem Budget wie ein Chat.
+daily.model_default = Standardmodell
+daily.saved = Gespeichert.
+daily.card.morning = Heute
+daily.card.evening = Dein Tag
+daily.continue = Im Chat weiterreden
+daily.chat_title.morning = Mein Morgenüberblick
+daily.chat_title.evening = Mein Abendrückblick
+daily.push.morning = Dein Morgenüberblick ist da
+daily.push.evening = Dein Abendrückblick ist da

@@ -44,6 +44,7 @@ public static class AiHost
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
             // the person's memory is a personal area of the settings (the owner's answer of 13 Dec: the chat menu and the settings, the pill keeps its four places)
             new("/memory", "memory.title", Ic.Memory, "ai.chat", SettingsGroup: "settings.group.person", SubKey: "settings.sub.memory"),
+            new("/daily", "daily.title", Ic.Sun, "ai.chat", SettingsGroup: "settings.group.person", SubKey: "settings.sub.daily"),
             new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers") { Parent = "/settings" },
             // People is the base's own place; the app declares it here so it stands in the same group (the base adds it among the working places otherwise)
             new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people") { Parent = "/settings" },

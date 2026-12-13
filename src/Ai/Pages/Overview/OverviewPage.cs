@@ -1,13 +1,15 @@
+using Base.Service;
 using Base.Ui;
 
 namespace Ai.Overview;
 
 /// <summary>The home of the app: whether the AI is on, and each provider with its switch. Reads one service (one statement batch); nothing asks a provider here.</summary>
 [Page("/", "ai.read")]
-[Budget(Trips = 4)]      // the state, the totals and the last 7 days of usage (the usage page folded in, user test 12 Dec)
-public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, ReadUsage readUsage) : Page
+[Budget(Calls = 4, Trips = 5)]      // the state, the totals and the last 7 days of usage (the usage page folded in, user test 12 Dec) and the person's note of today (the card on top)
+public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, ReadUsage readUsage, ReadDailyNoteToday readNote) : Page
 {
     private AiOverview _view = null!;
+    private DailyNoteRow? _note;
     private AiTotals _totals = new(0, 0, 0, 0);
     private List<DayUsage> _days = [];
 
@@ -35,6 +37,8 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
         var totals = await c.Run(readTotals, default);
         if (!totals.Ok) { c.Fail(totals.Error!); return; }
         _totals = totals.Value;
+        // the card of the morning overview or the evening look back: only for a person who may chat (the notes are theirs), none when they have no note for today
+        if (c.Allows("ai.chat") && (await c.Run(readNote, new None())) is { Ok: true } note) _note = note.Value.Note;
         // the last 7 days, one line per day (the page /usage has them per app and model)
         var usage = await c.Run(readUsage, 7);
         if (!usage.Ok) { c.Fail(usage.Error!); return; }
@@ -44,6 +48,7 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
     public override void Define(PageBody page)
     {
         page.Title("overview.title").Sub("overview.sub");
+        if (_note is { } today) page.Add(new DailyNoteCard(today));          // on top: it is what the person came for in the morning
         page.Add(new Notice(_view.Settings.Enabled ? "ok" : "warn", new T(_view.Settings.Enabled ? "overview.ai_on" : "overview.ai_off"), new Text(" "), new El(Tag.A, new T("overview.manage")).Set(Attr.Href, "/providers")));
         page.Add(new NumberTrio(
             new TrioItem(new Count(_totals.TokensToday), new T("overview.tokens_today"), "/usage"),

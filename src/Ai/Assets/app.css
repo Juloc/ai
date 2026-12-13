@@ -39,3 +39,21 @@
 /* Tables (found at 375 px). The phone bar is the base's fixed row of four places and "More" (base 2.0.0-dev.70); the app no longer styles it. */
 /* A table sits in a wrapper that scrolls sideways; the rows slide in by 14 px (head-rise), and for that moment the wrapper had a vertical scroll bar of its own: "a small inner scroll box". It never scrolls vertically. */
 .table-wrap { overflow-y: hidden; }
+
+/* An answer of the model as Markdown (Components/Markdown.cs): in the chat bubbles and in the card of the daily note on the overview, so the rules stand here, not in one page's file. */
+.md ul, .md ol { margin: var(--s2) 0 0; padding-left: 1.4em; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md li + li { margin-top: 2px; }
+.md-h { margin: var(--s3) 0 var(--s1); font: 650 var(--text-m)/1.35 var(--font); }
+.md-h:first-child { margin-top: 0; }
+.md-h-small { font-weight: 600; font-size: var(--text-s); text-transform: none; }
+.md a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.md code { padding: 1px 5px; border-radius: var(--r-xs); background: var(--surface-3); font: 400 0.9em var(--font-mono); }
+.md pre { margin: var(--s2) 0 0; padding: var(--s3); overflow-x: auto; border-radius: var(--r-m); background: var(--surface-3); }
+.md pre code { padding: 0; background: none; font-size: var(--text-s); line-height: 1.5; white-space: pre; }
+.md .md-quote { margin: var(--s2) 0 0; padding: 0 0 0 var(--s3); border-left: 3px solid var(--hair); color: var(--text-2); }
+.md .md-table { margin-top: var(--s2); overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: var(--text-s); }
+.md th, .md td { padding: var(--s1) var(--s3); border: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.md th { background: var(--surface-3); font-weight: 600; }
