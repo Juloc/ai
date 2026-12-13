@@ -203,7 +203,7 @@ public sealed partial class SuggestTests
         return id;
     }
 
-    private static Task<string> StateOf(Env env, Guid id) => env.Kit.Data.ScalarAsync<string>("select state from suggestions where id = $1", TestContext.Current.CancellationToken, id);
+    private static async Task<string> StateOf(Env env, Guid id) => (await env.Kit.Data.ScalarAsync<string>("select state from suggestions where id = $1", TestContext.Current.CancellationToken, id))!;
     private static async Task<string?> CodeOf(Env env, Guid id) => await env.Kit.Data.ScalarAsync<string?>("select result_code from suggestions where id = $1", TestContext.Current.CancellationToken, id);
 
     private static async Task<List<ChatEvent>> Turn(Setup s, string text = "Bitte lege eine Aufgabe an")
