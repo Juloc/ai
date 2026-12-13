@@ -2,6 +2,11 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- A call that ends with a timeout (the gateway's 5 minutes or the provider's) is now booked with at least `maxTokens` as output, like an abort, so a slow call cannot run for free.
+- Saving an app on its page no longer drops rights the page does not show (`notify`, `bindings`).
+
 ## 0.5.0 (2026-12-13)
 
 - **Morning overview and evening look back.** Switch it on under Settings, "Morgen- und Abendnotiz" (off at the start): at 07:00 and 20:00 by default, times and model are yours. The AI reads your appointments and tasks (it changes nothing) and writes a short note; it stands as a card at the top of the overview ("Heute" in the morning, "Dein Tag" in the evening) with "Im Chat weiterreden", and you get one notification. It counts against your budget like a chat; with the budget used up there is no note. Your memory lines are used only with a trusted provider. Notes are yours alone and are removed after 30 days.
