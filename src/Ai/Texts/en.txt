@@ -439,6 +439,7 @@ daily.on_hint = Off until you turn it on. The note stands at the top of the over
 daily.morning = In the morning at
 daily.evening = In the evening at
 daily.time_hint = Your own time, for example 07:00.
+daily.evening_hint = Your own time, for example 20:00.
 daily.model = Model
 daily.model_hint = Which model writes the note. It counts against your budget like a chat.
 daily.model_default = Default model

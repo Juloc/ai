@@ -48,7 +48,7 @@ public sealed class DailyNotePage(ReadDailyNoteSettings read, ReadChatModels rea
             new Form("/daily",
                 new FormSwitch("on", "daily.on", Form, _prefs.On, "daily.on_hint"),
                 new FormControl("morning", "daily.morning", Form, ControlKind.Time, start: _prefs.Morning.ToString("HH:mm")).Required().Hint("daily.time_hint"),
-                new FormControl("evening", "daily.evening", Form, ControlKind.Time, start: _prefs.Evening.ToString("HH:mm")).Required().Hint("daily.time_hint"),
+                new FormControl("evening", "daily.evening", Form, ControlKind.Time, start: _prefs.Evening.ToString("HH:mm")).Required().Hint("daily.evening_hint"),
                 new FormSelect("model", "daily.model", Form, ModelChoices(_prefs.Model), _prefs.Model ?? "").Hint("daily.model_hint"),
                 new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
     }

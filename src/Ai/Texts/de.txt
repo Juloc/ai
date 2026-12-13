@@ -439,6 +439,7 @@ daily.on_hint = Aus, bis du es einschaltest. Die Notiz steht oben auf der Übers
 daily.morning = Morgens um
 daily.evening = Abends um
 daily.time_hint = Deine Uhrzeit, zum Beispiel 07:00.
+daily.evening_hint = Deine Uhrzeit, zum Beispiel 20:00.
 daily.model = Modell
 daily.model_hint = Welches Modell die Notiz schreibt. Sie zählt zu deinem Budget wie ein Chat.
 daily.model_default = Standardmodell
