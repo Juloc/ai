@@ -6,6 +6,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - Base copy moved to 2.0.0-dev.74 (the v2.0.0 candidate).
 - The overview no longer lists the development test provider.
+- **The AI can remember things about you, only if you say yes.** In a chat it may ask "Soll ich mir merken: ...?" with Merken and Nein; nothing is kept before you press Merken, and the message has Undo. "Was ich über dich weiß" (the chat menu, and under Settings) shows every line by kind (goals, facts, preferences, patterns): change a line in place, delete it with Undo, add one with "Neu", download all as a text file, switch "Gedächtnis benutzen" off, or delete everything. Lines are yours alone; nobody else sees them, an administrator neither.
+- **Memory goes only to trusted providers.** A new switch "Vertraut (bekommt dein Gedächtnis)" on each provider's setup dialog (off at the start) decides which provider may read your lines in a chat. Apps of the gateway and agents never get them.
+- **The chat menu** (the three dots) holds Umbenennen, Was ich über dich weiß and Löschen.
 
 ## 0.4.0 (2026-12-13)
 
