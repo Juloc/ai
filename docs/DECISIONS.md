@@ -84,3 +84,4 @@ One line each, with the reason. Newest at the bottom.
 - **The Markdown rules moved from ChatPage.css to app.css (13 Dec):** the card on the overview uses them too.
 - **The settings page of the note is `/daily`, a personal area under Settings (13 Dec):** like the memory page, so the pill keeps its places.
 - **Suggestion cards: the press is the confirmation, no second JulOS approval (13 Dec, the owner):** one press, clear what happens; dangerous tools stay with the JulOS approval. Plan: [SUGGEST-PLAN.md](SUGGEST-PLAN.md).
+- **The first key of a provider saves it switched off (13 Dec):** turning a provider on loosens the gateway and needs its own step-up (`EnableProvider`, `ai.provider`); a key save must not bypass it.

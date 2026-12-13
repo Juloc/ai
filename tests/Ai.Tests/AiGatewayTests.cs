@@ -410,6 +410,7 @@ public sealed class AiGatewayTests
         Assert.Contains("ai.app.create", dump); Assert.Contains("ai.key.set", dump);
         Assert.DoesNotContain(providerKey, string.Join('\n', env.Log)); Assert.DoesNotContain(appKey, string.Join('\n', env.Log));
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_providers where id = 'openai' and sealed_key is not null and length(sealed_key) > 28"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_providers where id = 'openai' and enabled = false"));          // a first key does not turn the provider on (that is EnableProvider's step-up)
         // the key opens only for its own provider: bound to it
         var store = env.Svc<ProviderStore>();
         Assert.Equal(providerKey, await store.GetKeyAsync("openai"));

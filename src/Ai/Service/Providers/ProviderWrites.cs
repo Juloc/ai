@@ -10,8 +10,8 @@ public sealed record ProviderKey(string Id, string Key);
 /// <summary>Rules of the provider writes, in one place so a service and a test say the same.</summary>
 public static class ProviderRules
 {
-    /// <summary>A key is 16 to 300 characters without space or control characters (the same rule as JulOS).</summary>
-    public static bool KeyOk(string key) => key.Length is >= 16 and <= 300 && !key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+    /// <summary>A key is 16 to 300 printable ASCII characters (no space, control or non-ASCII character; the same rule as JulOS).</summary>
+    public static bool KeyOk(string key) => key.Length is >= 16 and <= 300 && key.All(c => c > ' ' && c < (char)127);
 }
 
 /// <summary>Turns a provider OFF (narrowing: no proof); turning one ON loosens and is <see cref="EnableProvider"/>. Permission <c>ai.write</c>. The Codex bridge stops after the commit (<see cref="AiApply"/>).</summary>
@@ -90,7 +90,7 @@ public sealed class SetProviderKey(SecretBox box, AuditStore audit) : Service<Pr
     protected override async ValueTask<Result<None>> Run(Call<ProviderKey> c)
     {
         var sealedKey = ProviderStore.Seal(box, c.In.Id, c.In.Key.Trim());
-        await c.Tx.ExecAsync("insert into ai_providers (id, enabled, sealed_key) values ($1, true, $2) on conflict (id) do update set sealed_key = excluded.sealed_key, updated_at = now()", c.Ct, c.In.Id, sealedKey);
+        await c.Tx.ExecAsync("insert into ai_providers (id, enabled, sealed_key) values ($1, false, $2) on conflict (id) do update set sealed_key = excluded.sealed_key, updated_at = now()", c.Ct, c.In.Id, sealedKey);
         await audit.AddAsync(c.Caller.Name, "ai.key.set", c.Client.Address, c.In.Id, c.Ct);
         return new None();
     }
