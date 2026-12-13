@@ -5,6 +5,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - **The Codex container is alone on its own network.** It no longer shares a network with the database and the app; the app reaches it only through the socket.
+- **Raising or removing a limit per person needs a fresh proof**, like the budgets of an app. Lowering one works as before.
+- **The month column of a person on the usage page counts the whole month**, also when the page shows only the last days.
 
 ## 0.5.0 (2026-12-13)
 

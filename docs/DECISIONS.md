@@ -85,3 +85,4 @@ One line each, with the reason. Newest at the bottom.
 - **The settings page of the note is `/daily`, a personal area under Settings (13 Dec):** like the memory page, so the pill keeps its places.
 - **Suggestion cards: the press is the confirmation, no second JulOS approval (13 Dec, the owner):** one press, clear what happens; dangerous tools stay with the JulOS approval. Plan: [SUGGEST-PLAN.md](SUGGEST-PLAN.md).
 - **The Codex sidecar sits on its own network `codex_net` (13 Dec):** it only needs the internet and the socket volume; sharing the app's network let it reach the database.
+- **A higher or removed limit per person needs the step-up `ai.person` (13 Dec):** it allows more spending, so it is a loosening like the budgets of an app (`WidenPersonLimits`); lowering stays proof-free.

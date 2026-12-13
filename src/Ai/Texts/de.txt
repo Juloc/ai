@@ -351,6 +351,7 @@ history.ai.logout = Von ChatGPT abgemeldet
 history.ai.selftest.ok = Selbsttest der Codex-Brücke grün
 history.ai.selftest.red = Selbsttest der Codex-Brücke rot
 history.ai.person.limits = Grenzen je Person geändert
+stepup.for.ai.person = Ein höheres oder aufgehobenes Limit je Person erlaubt mehr Verbrauch. Bestätige, dass du es bist, bevor es gespeichert wird.
 history.mcp.enable = Agenten-Zugang eingeschaltet
 history.mcp.disable = Agenten-Zugang ausgeschaltet
 history.mcp.client.create = Agent angelegt

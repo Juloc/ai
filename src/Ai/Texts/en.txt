@@ -351,6 +351,7 @@ history.ai.logout = Signed out of ChatGPT
 history.ai.selftest.ok = Codex bridge self-test green
 history.ai.selftest.red = Codex bridge self-test red
 history.ai.person.limits = Limits per person changed
+stepup.for.ai.person = A higher or removed limit per person allows more spending. Confirm that it is you before it is saved.
 history.mcp.enable = Agent door switched on
 history.mcp.disable = Agent door switched off
 history.mcp.client.create = Agent created
