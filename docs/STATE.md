@@ -2,16 +2,15 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
-## Moved to the dev VM (2026-12-13, 18:00)
+## Night of 2026-12-13 (23:15)
 
-All work is on GitHub; nothing runs. Branches (none merged into dev):
-- `fix/bundle` (**WIP**): the five review-fix branches merged together plus the fixes of a read-only diff gate per branch. **Not built, not tested.** Next: `check.sh --quick`, then the full check, then merge into dev. The single branches `fix/core-review`, `fix/mcp-door`, `fix/gateway`, `fix/providers`, `fix/chat-memory-ui` are already inside it (delete them after the merge).
-- `feature/suggest` (**WIP**): suggestion cards (migration 018), 3 commits; the builder stopped while writing docs. Next: finish docs, read the diff, check, merge after `fix/bundle`. End-to-end test waits for JulOS's card side on JulOS dev.
+- **On dev:** the review fixes (`fix/bundle`, the five review branches plus four fixes found by GitHub's full run: duplicate texts `err.ai_off`/`err.timeout`, an empty allowed entry crashed the app check, the overview budget is 6 trips because the daily note reads its kept zone). Full tests green on GitHub (run 49165160542). The single fix branches are deleted.
+- **`feature/suggest`** (pushed, draft PR #4 into dev, **red on GitHub**, run 49170395050): suggestion cards (migration 018), with dev merged in; it compiles now. Two defects fixed by the builder: arguments longer than the card shows are refused (`too_long`), and a waiting card runs only its stored arguments (`arguments_mismatch`). **Next, in this order:** (1) the SuggestTests that time out (`OperationCanceledException` at lines 246, 291, 357, 437: a press or the worker never finishes; look at `ApprovedRun`/`SuggestionApprovals` after the merge with the bundle first); (2) line 552-568: the stored title is "Zug buchen morgen" where the test expects "Zug buchen", and `arguments::text` comes back with keys in jsonb order (compare parsed JSON, not text); (3) `StatementTests` line 822 (the worker finishes a begun run on shutdown) fails only on this branch, so the cards' worker change broke it. Then GitHub green, merge into dev, delete the branch. End-to-end test waits for JulOS's card side.
+- Full tests run on GitHub through a draft PR (the build workflow runs on `pull_request`; it has no `workflow_dispatch`, so `base/tools/check-gh.sh` cannot start it yet).
 - Wave 2 after the cards (same files): C-1 (the daily note is not passed to "Im Chat weiterreden"), C-2..C-5, C-13, N-1..N-3, N-5, N-6, N-11, M-1, M-3 (ask JulOS: does a gone request get a statement?), M-5..M-7, M-11, M-15, the ChatEngine part of G-5.
 - Owner decisions open: G-3, G-4, G-6, P-8, P-9 (findings judged "documented design"; fix only on his word).
 - Waiting on base: the chat part (the one stopgap, no release before), the embed slice.
-- 0.5.0 is released, not deployed (held for the base chat part).
-- Only on the old PC, not needed: the review notes (findings, verdicts) in a session scratch folder; the review fixes they led to are all in `fix/bundle`.
+- NAS app offers `nas_status`, `nas_wake`, `nas_release` through the tool door; the AI reaches them through the hub like any app's tools, nothing to build here.
 
 ## Now (2026-12-13)
 
