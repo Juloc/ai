@@ -2,10 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## 0.5.0 (2026-12-13)
 
 - **Morning overview and evening look back.** Switch it on under Settings, "Morgen- und Abendnotiz" (off at the start): at 07:00 and 20:00 by default, times and model are yours. The AI reads your appointments and tasks (it changes nothing) and writes a short note; it stands as a card at the top of the overview ("Heute" in the morning, "Dein Tag" in the evening) with "Im Chat weiterreden", and you get one notification. It counts against your budget like a chat; with the budget used up there is no note. Your memory lines are used only with a trusted provider. Notes are yours alone and are removed after 30 days.
-- Base copy moved to 2.0.0-dev.74 (the v2.0.0 candidate).
+- Base copy moved to 2.0.0 (release).
 - The overview no longer lists the development test provider.
 - **The AI can remember things about you, only if you say yes.** In a chat it may ask "Soll ich mir merken: ...?" with Merken and Nein; nothing is kept before you press Merken, and the message has Undo. "Was ich über dich weiß" (the chat menu, and under Settings) shows every line by kind (goals, facts, preferences, patterns): change a line in place, delete it with Undo, add one with "Neu", download all as a text file, switch "Gedächtnis benutzen" off, or delete everything. Lines are yours alone; nobody else sees them, an administrator neither.
 - **Memory goes only to trusted providers.** A new switch "Vertraut (bekommt dein Gedächtnis)" on each provider's setup dialog (off at the start) decides which provider may read your lines in a chat. Apps of the gateway and agents never get them.
