@@ -25,4 +25,16 @@ public sealed class ProviderStore(DataSources data, SecretBox box)
     /// <summary>The plain key for the call at the provider, or null (none stored, cannot be decrypted).</summary>
     public async Task<string?> GetKeyAsync(string id, CancellationToken ct = default) =>
         await data.Read.ScalarAsync<byte[]>("select sealed_key from ai_providers where id = $1", ct, id) is { } sealedKey ? box.Decrypt(sealedKey, Bind(id)) : null;
+
+    /// <summary>
+    /// The fake provider of the tests has no row in <c>ai_providers</c> (its id is not allowed there), so a test marks it here. A real app never has the fake provider.
+    /// </summary>
+    public bool FakeMemoryTrusted { get; set; }
+
+    /// <summary>
+    /// Whether the owner marked this provider as trusted with the memory of the people (<c>ai_providers.trusted</c>, switch on the provider's setup dialog): only then do a person's lines go into the system line of a chat turn.
+    /// Not the same as <see cref="AiRules.IsTrusted"/> (the code rule for apps with money, documents or health). A provider with no row, or an unknown one, is not trusted.
+    /// </summary>
+    public async Task<bool> MemoryTrustedAsync(string id, CancellationToken ct = default) =>
+        id == AiRules.FakeId ? FakeMemoryTrusted : await data.Read.ScalarAsync<bool?>("select trusted from ai_providers where id = $1", ct, id) == true;
 }

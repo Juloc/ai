@@ -17,12 +17,12 @@ public sealed class ReadAiOverview(ProviderRegistry registry, TimeProvider time)
     {
         var batch = c.Sql.Batch();
         var settings = batch.Add(AiSettingsStore.Sql, AiSettingsStore.Read);
-        var flags = batch.Add("select id, enabled, sealed_key is not null from ai_providers", r => (Id: r.GetString(0), Enabled: r.GetBoolean(1), KeySet: r.GetBoolean(2)));
+        var flags = batch.Add("select id, enabled, sealed_key is not null, trusted from ai_providers", r => (Id: r.GetString(0), Enabled: r.GetBoolean(1), KeySet: r.GetBoolean(2), MemoryTrusted: r.GetBoolean(3)));
         var check = batch.Add(CodexCheckStore.Sql, CodexCheckStore.Read);
         await batch.RunAsync(c.Ct);
 
         var byId = flags.Items.ToDictionary(f => f.Id);
-        var providers = registry.All.Select(p => new ProviderView(p.Id, p.Id == AiRules.FakeId || byId.TryGetValue(p.Id, out var f) && f.Enabled, byId.TryGetValue(p.Id, out var k) && k.KeySet, AiRules.IsTrusted(p.Id))).ToArray();
+        var providers = registry.All.Select(p => new ProviderView(p.Id, p.Id == AiRules.FakeId || byId.TryGetValue(p.Id, out var f) && f.Enabled, byId.TryGetValue(p.Id, out var k) && k.KeySet, AiRules.IsTrusted(p.Id), byId.TryGetValue(p.Id, out var t) && t.MemoryTrusted)).ToArray();
         var last = check.Items.FirstOrDefault();
         var codex = new CodexView(registry.Codex.LoginState(), last, last?.Counts(time.GetUtcNow()) == true, registry.Codex.Runner.Version, registry.Codex.Runner.Available);
         return new AiOverview(settings.Items[0], providers, codex, registry.Get(AiRules.FakeId) is not null);

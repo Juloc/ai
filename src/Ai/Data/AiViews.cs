@@ -2,8 +2,8 @@ using Ai.Integrations;
 
 namespace Ai;
 
-/// <summary>One provider as the settings show it: its switch and whether a key is stored. The key itself never leaves the server.</summary>
-public sealed record ProviderView(string Id, bool Enabled, bool KeySet, bool Trusted = true);
+/// <summary>One provider as the settings show it: its switch and whether a key is stored. The key itself never leaves the server. <see cref="Trusted"/> is the code rule for apps with sensitive data; <see cref="MemoryTrusted"/> is the owner's mark that the provider may get the memory of the people (docs/MEMORY-PLAN.md).</summary>
+public sealed record ProviderView(string Id, bool Enabled, bool KeySet, bool Trusted = true, bool MemoryTrusted = false);
 
 /// <summary>The Codex bridge as the settings show it: the state of a device sign-in (in memory), the last self-test (stored) and the version the container reports (in memory, from the last look).</summary>
 public sealed record CodexView(CodexLoginState Login, CodexSelfTestResult? SelfTest, bool Counts, string? SidecarVersion, bool SidecarReachable);

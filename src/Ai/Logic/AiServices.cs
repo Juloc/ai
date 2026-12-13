@@ -21,6 +21,8 @@ public static class AiServices
         services.AddSingleton(sp => new CodexBridge(sp.GetRequiredService<ICodexRunner>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModelCatalog>();
         services.AddBinPurge(ChatRules.BinTable);          // a deleted chat is kept 30 days (Undo), then removed (decision 484)
+        services.AddBinPurge(MemoryRules.BinTable);          // a deleted line of the memory is kept 30 days (Undo), then removed
+        services.AddSingleton<MemoryStore>();
         services.AddSingleton<ChatStore>();
         services.AddSingleton<ChatAgentStore>();
         services.AddSingleton<ChatToolbox>();

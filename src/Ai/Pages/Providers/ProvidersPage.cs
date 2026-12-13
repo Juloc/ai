@@ -54,7 +54,7 @@ public sealed class ProvidersPage(ReadAiOverview read, ReadModels readModels) : 
 [Budget(Calls = 3, Trips = 3)]
 [Page("/providers/{id}", "ai.read", MaxBody = 4096)]
 public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnabled, EnableProvider enableProvider, SetProviderKey setKey, ClearProviderKey clearKey, TestProvider test,
-    CodexStartLogin login, CodexCancelLogin cancelLogin, CodexLogout logout, CodexSelfTestNow selfTest, ReadCodexReserve readReserve) : Page
+    CodexStartLogin login, CodexCancelLogin cancelLogin, CodexLogout logout, CodexSelfTestNow selfTest, ReadCodexReserve readReserve, SetProviderTrusted setTrusted, EnableProviderTrust enableTrust) : Page
 {
     private AiOverview _view = null!;
     private string _id = "";
@@ -92,6 +92,13 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
             {
                 var on = form.Get("enabled") == "1";
                 var saved = on ? await c.Run(enableProvider, new ProviderSwitch(id, true)) : await c.Run(setEnabled, new ProviderSwitch(id, false));
+                return saved.Ok ? PageResult.Redirect("/providers", "providers.saved") : PageResult.Again(saved.Error!);
+            }
+            case "trust":
+            {
+                // the mark "trusted with the memory": turning it on loosens (the step that asks for the proof), taking it away narrows
+                var on = form.Get("trusted") == "1";
+                var saved = on ? await c.Run(enableTrust, new ProviderSwitch(id, true)) : await c.Run(setTrusted, new ProviderSwitch(id, false));
                 return saved.Ok ? PageResult.Redirect("/providers", "providers.saved") : PageResult.Again(saved.Error!);
             }
             case "key":
@@ -159,6 +166,7 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
         };
         if (!_canWrite) return new El(Tag.Div, [.. items]).Class("stack");
         items.Add(new Form(Here, new HiddenField("do", "switch"), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = "ai.provider" });
+        items.Add(TrustForm(p));
         // the step is the pressed button's own "do" (a hidden "do" would come first in the form and win, so Test and Remove saved an empty key, found 13 Dec);
         // "Schlüssel speichern" is the first button, so Enter in the field saves
         items.Add(new Form(Here,
@@ -169,6 +177,14 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
                 p.KeySet ? new Button("providers.key_clear", ButtonKind.QuietDanger) { IconName = Ic.Trash, Name = "do", Value = "key-clear" } : new Text("")).Class("form-actions").Class("reverse")) { Confirms = "ai.key" });
         return new El(Tag.Div, [.. items]).Class("stack");
     }
+
+    /// <summary>
+    /// The switch "Vertraut (bekommt dein Gedächtnis)" (docs/MEMORY-PLAN.md): only a provider marked here gets the lines a person asked the AI to remember. Its own form and button, like the other steps of this dialog; turning it on is a step with a
+    /// step-up (the button is the confirmation), taking it away needs none.
+    /// </summary>
+    private IComponent TrustForm(ProviderView p) =>
+        new Form(Here, new HiddenField("do", "trust"), new FormSwitch("trusted", "providers.trusted", Form, p.MemoryTrusted, "providers.trusted_hint"),
+            new El(Tag.Div, new Button("common.save", ButtonKind.Outline) { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.provider" };
 
     private IComponent CodexCard()
     {
@@ -190,6 +206,7 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
         else if (login.State is "failed" or "expired" or "cancelled") items.Add(new Notice("warn", new Say("providers.login_ended", ("state", login.State))));
         if (!_canWrite) return new El(Tag.Div, [.. items]).Class("stack");
         items.Add(new Form(Here, new HiddenField("do", "switch"), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = "ai.provider" });
+        items.Add(TrustForm(p));
         items.Add(new Form(Here,
             new El(Tag.Div,
                 new Button("providers.login") { IconName = Ic.Key, Name = "do", Value = "codex-login" },

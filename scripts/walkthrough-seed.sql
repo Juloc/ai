@@ -60,3 +60,16 @@ insert into chat_messages (id, conversation_id, role, text, tool_name, tool_stat
   ('00000000-0000-7000-8000-0000000000f6', '00000000-0000-7000-8000-0000000000e1', 'assistant', E'## Today\n\nThere are **two example hosts**, and I can:\n\n- list them with `julos.hosts_list`\n- add an item to the *to-do* list (it asks you first)\n\n```\nhosts: example-one, example-two\n```\n\nSee [the example page](https://example.com/docs) for more. A link such as [this](http://example.com) is shown as plain text.', null, null, null, null, 220, 95, now() - interval '5 minutes'),
   ('00000000-0000-7000-8000-0000000000f7', '00000000-0000-7000-8000-0000000000e2', 'user', 'Make a short shopping list: bread, milk, apples.', null, null, null, null, null, null, now() - interval '2 hours'),
   ('00000000-0000-7000-8000-0000000000f8', '00000000-0000-7000-8000-0000000000e2', 'assistant', E'1. Bread\n2. Milk\n3. Apples', null, null, null, null, 18, 12, now() - interval '2 hours');
+
+-- The memory of the first administrator for /memory, and a card of the chat that waits for "Merken" (made-up text only): goals, facts, preferences and patterns, one from a chat and one whose chat is gone.
+insert into memories (id, user_id, kind, text, source, from_chat, created_at) select v.id, u.id, v.kind, v.text, v.source, v.from_chat, now() - v.ago
+from (select id from users where 'admin' = any(roles) order by created_at limit 1) u,
+  (values
+    ('00000000-0000-7000-8000-0000000000d1'::uuid, 'goal', 'Save 300 euro every month', '00000000-0000-7000-8000-0000000000e2'::uuid, true, interval '5 days'),
+    ('00000000-0000-7000-8000-0000000000d2'::uuid, 'goal', 'Run ten kilometres in one go by summer, and keep a plan that is long enough to wrap on a phone screen', null::uuid, false, interval '4 days'),
+    ('00000000-0000-7000-8000-0000000000d3'::uuid, 'fact', 'I live in an example town.', null::uuid, false, interval '3 days'),
+    ('00000000-0000-7000-8000-0000000000d4'::uuid, 'preference', 'Answer short and in simple sentences.', null::uuid, false, interval '2 days'),
+    ('00000000-0000-7000-8000-0000000000d5'::uuid, 'preference', 'Prices in euro, please.', null::uuid, true, interval '1 day'),
+    ('00000000-0000-7000-8000-0000000000d6'::uuid, 'pattern', 'Asks for recipes in the evening.', '00000000-0000-7000-8000-0000000000e2'::uuid, true, interval '1 hour')) as v (id, kind, text, source, from_chat, ago);
+insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, at) values
+  ('00000000-0000-7000-8000-0000000000f9', '00000000-0000-7000-8000-0000000000e2', 'tool', E'The person is being asked whether to remember this. Nothing is saved unless they agree. Do not say that it is saved.', 'memory_propose', 'proposed', 'call_4', '{"kind":"goal","text":"Cook at home three times a week"}', now() - interval '1 hour' + interval '1 minute');

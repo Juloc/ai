@@ -1,0 +1,8 @@
+/* "Was ich über dich weiß" (docs/MEMORY-PLAN.md): only tokens of the base. A line is one row; its text may be long and wraps. */
+.row .rn { white-space: normal; overflow-wrap: anywhere; }
+.row .row-end { display: flex; flex-wrap: nowrap; gap: 0; margin-left: 0; }
+.row .row-end .btn, .row .row-end form { flex: none; }
+.memory-edit { display: flex; flex-direction: column; gap: var(--s2); width: 100%; }
+.memory-edit .form-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+@media (min-width: 900px) { .shell-main .page-head, .shell-main .page.stack { max-width: 820px; margin-inline: auto; } .shell-main .page.stack { width: 100%; } }
+/* the switch has no button of its own with script: it sends itself when it moves (MemoryPage.js hides the button) */

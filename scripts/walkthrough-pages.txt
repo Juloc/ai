@@ -46,3 +46,8 @@
 /chat/00000000-0000-7000-8000-0000000000e2
 /chat/00000000-0000-7000-8000-0000000000e3
 /chat/00000000-0000-7000-8000-0000000000e2/rename
+# the memory of a person: the page, one line open for change, the new-line dialog, the question before "delete everything"
+/memory
+/memory?edit=00000000-0000-7000-8000-0000000000d2
+/memory/new
+/memory/clear

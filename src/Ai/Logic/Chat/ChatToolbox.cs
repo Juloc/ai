@@ -42,6 +42,13 @@ public sealed record ChatTool(string Name, string Description, string SchemaJson
 public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tools, ToolNameMap Names, string? Off)
 {
     public static ChatToolSet None(string? why, McpClient? client = null) => new(client, [], AiToolNames.Map([]), why);
+
+    /// <summary>The set with one more tool of the chat itself (<c>memory_propose</c>); a tool of the sources with the same name is dropped, so the name means one thing. Having a tool ends the "no tools" state of the sources.</summary>
+    public ChatToolSet With(ChatTool own)
+    {
+        var tools = new List<ChatTool>(Tools.Where(t => t.Name != own.Name)) { own };
+        return new ChatToolSet(Client, tools, AiToolNames.Map(tools.Select(t => t.Name)), Off == "tools_none" ? null : Off);
+    }
 }
 
 /// <summary>What one tool call came to: <see cref="State"/> is ok, error, denied, ended, unclear, not_permitted, unavailable, unknown_tool or blocked; <see cref="Text"/> is the result as data (capped at 8 KB) or a short sentence.</summary>

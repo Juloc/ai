@@ -42,6 +42,8 @@ public static class AiHost
             new("/apps", "nav.apps", "grid", "ai.read"),
             new("/mcp", "nav.mcp", "key", "ai.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+            // the person's memory is a personal area of the settings (the owner's answer of 13 Dec: the chat menu and the settings, the pill keeps its four places)
+            new("/memory", "memory.title", Ic.Memory, "ai.chat", SettingsGroup: "settings.group.person", SubKey: "settings.sub.memory"),
             new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers") { Parent = "/settings" },
             // People is the base's own place; the app declares it here so it stands in the same group (the base adds it among the working places otherwise)
             new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people") { Parent = "/settings" },
@@ -75,6 +77,7 @@ public static class AiHost
         app.MapMcp();           // /api/agents/v1: the door for the owner's AI agents (A5)
         app.MapSystemApps();    // /api/system/apps: the centre makes app entries (a key of connect with the right apps.manage)
         app.MapGateway();       // /api/ai/v1: the contract for apps (docs/GATEWAY.md)
+        app.MapMemory();        // /memory/download: the person's own lines as a text file (docs/MEMORY-PLAN.md)
         // after a committed change of the settings or a provider: stop or wake what runs (AiApply)
         var apply = app.Services.GetRequiredService<AiApply>();
         app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>

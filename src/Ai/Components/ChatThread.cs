@@ -27,9 +27,41 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages) : IComponent
                     h.Open(Tag.Div); h.Class("msg-copy"u8); new CopyText(m.Text, "chat.copy").Write(ref h); h.Close(Tag.Div);
                     h.Close(Tag.Div);
                     break;
+                case "tool" when m.ToolName == MemoryRules.ToolName: MemoryCard(ref h, m); break;
                 case "tool": Step(ref h, m.ToolName ?? "", m.ToolState ?? "ok"); break;
             }
         }
+    }
+
+    /// <summary>
+    /// The card "Soll ich mir merken: ...?" (docs/MEMORY-PLAN.md): the step of the tool <c>memory_propose</c> in its state <c>proposed</c> is a card with two buttons, each a form that posts to the chat's own pages (the press names only the step; what is saved is what the
+    /// step holds). Once kept it is one quiet line with the kept text; a card answered "Nein" and a step with a failed call leave nothing in the thread. The text is written as text (SEC-05).
+    /// </summary>
+    private static void MemoryCard(ref Html h, ChatMessage m)
+    {
+        if (MemoryProposals.Parse(m.ToolInput) is not { } p) return;
+        if (m.ToolState == MemoryRules.Saved)
+        {
+            h.Open(Tag.Div); h.Class("step"u8); h.Class("st-ok"u8); h.Set(Attr.Role, "status");
+            Icon.Write(ref h, Ic.Memory);
+            h.Open(Tag.Span); h.Class("step-name"u8); h.T("memory.card.kept", "text", p.Text); h.Close(Tag.Span);
+            h.Close(Tag.Div);
+            return;
+        }
+        if (m.ToolState != MemoryRules.Proposed) return;
+        var action = $"/chat/{m.ConversationId}/memory/{m.Id}";
+        h.Open(Tag.Div); h.Class("msg"u8); h.Class("ai"u8); h.Class("card-msg"u8);
+        h.Open(Tag.Div); h.Class("memory-card"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "memory.card.label");
+        h.Open(Tag.Div); h.Class("mc-head"u8); Icon.Write(ref h, Ic.Memory);
+        h.Open(Tag.Span); h.T("memory.card.head"); h.Text(" \u00b7 "); h.T("memory.kind_one." + p.Kind); h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        h.Open(Tag.P); h.Class("mc-q"u8); h.T("memory.card.question", "text", p.Text); h.Close(Tag.P);
+        h.Open(Tag.Div); h.Class("mc-actions"u8);
+        new Form(action + "/keep", new Button("memory.card.keep") { IconName = Ic.Check }) { Layout = "" }.Write(ref h);
+        new Form(action + "/no", new Button("memory.card.no", ButtonKind.Quiet)) { Layout = "" }.Write(ref h);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
     }
 
     /// <summary>A tool step as one small grey line: an icon of its state, the name of the tool and the state in words.</summary>
