@@ -30,6 +30,11 @@ public sealed class HubHandoverTests
         await using var tx = await Base.Data.SqlTx.BeginAsync(env.Kit.Data, TestContext.Current.CancellationToken);
         await env.Svc<AppConnectionStore>().SaveAsync(tx, Hub, ConnectionKind.Hub, "JulOS", Hub, null, scopes, null, null, null, null, ConnectRules.Hash(stub.Key), null, admin, TestContext.Current.CancellationToken);
         await tx.CommitAsync(TestContext.Current.CancellationToken);
+        // the install link also sets the hub's address and switches it on (base HubGrantKeys requires both, decision 752)
+        await env.Kit.Data.ScalarAsync<int>("""
+            insert into instance_settings (key, value) values ('hub.url', to_jsonb($1::text)), ('hub.enabled', 'true'::jsonb)
+            on conflict (key) do update set value = excluded.value returning 1
+            """, TestContext.Current.CancellationToken, Hub);
     }
 
     private static async Task<(Env Env, FakeJulos Julos, StubHub Stub, HubHandoverWorker Worker)> SetupAsync(params string[] scopes)
