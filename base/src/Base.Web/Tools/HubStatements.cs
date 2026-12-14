@@ -60,7 +60,7 @@ internal readonly record struct StatementEntry(HubStatement? Statement, Connecte
 /// 2 and 3: <see cref="HubTokens.ValidateStatementAsync"/> against the hub this app is connected to (it must be connected and switched on: no hub, no statement) and the audience, which is the address of THIS app the grant named when the key's app connected (<see cref="ConnectedApp.BaseUrl"/>, the <c>iss</c> of connect), never what the request says it was sent to (a Host header is written by whoever reaches the app, decision 352; a connected app without one cannot use a statement: <c>audience</c>). 4: the hub's <c>azp</c> is the id the connected app gave when it connected
 /// (<see cref="ConnectedApp.ClientId"/>, the <c>client_id</c> of the connect request; a connected app that gave none can never use a statement), compared in constant time. The checks that need the request (the tool, the arguments, the single use, the person) come after the body is read, in the door.
 /// </summary>
-internal sealed class HubStatementReader(ConnectedApps connected, HubSettingsStore settings, HubDirectory directory, HubTokens tokens, AppId thisApp)
+internal sealed class HubStatementReader(ConnectedApps connected, HubSettingsStore settings, HubDirectory directory, HubTokens tokens, AppId thisApp, PasskeySite site)
 {
     /// <summary>The <see cref="StatementEntry.Failure"/> that says the key was wrong, not the statement.</summary>
     public const string KeyWord = "key";
@@ -77,6 +77,22 @@ internal sealed class HubStatementReader(ConnectedApps connected, HubSettingsSto
         if (read.Statement is not { } st) return new(null, app, read.Reason ?? "signature");
         if (app.ClientId is null || !Same(app.ClientId, st.Azp)) return new(null, app, "azp");
         return new(st, app, null);
+    }
+
+    /// <summary>
+    /// The statement alone, no connect key (decision of 14 Dec, the owner's one-click order): the hub signs only for the key of its own AI app and this app already trusts the hub for sign-in, so the same checks as above pass without a key's app to compare with:
+    /// the hub this app is linked to and switched on (<c>no_hub</c>), its keys (<see cref="HubTokens.ValidateStatementAsync"/>: type, signature, <c>iss</c>, <c>aud</c>, <c>exp</c>, <c>iat</c>, the claims, the chat), and the audience is the address of THIS app that the
+    /// installation holds (<see cref="PasskeySite"/>, <c>site.address</c>, which the install link sets to the origin the hub signs for), never the request's Host; an app with no such address cannot use a statement alone (<c>audience</c>). There is no <c>azp</c> to compare
+    /// (no connected app gave an id): the hub's own choice of whom it signs for is what is trusted. The tool, the arguments and the single use are the door's, as always. <see cref="StatementEntry.App"/> stays null: <see cref="HubCallerReader.HubAiApp"/> stands in for it.
+    /// </summary>
+    public async Task<StatementEntry> ReadAloneAsync(string statement, CancellationToken ct)
+    {
+        if (settings.ActiveOrigin is not { } hub) return new(null, null, "no_hub");
+        if (site.Where?.Origin is not { Length: > 0 } audience) return new(null, null, "audience");
+        var meta = await directory.DiscoverAsync(hub, ct);
+        if (!meta.Ok) return new(null, null, "hub_unreachable");
+        var read = await tokens.ValidateStatementAsync(statement, meta.Value, audience, thisApp.Value, ct);
+        return read.Statement is { } st ? new(st, null, null) : new(null, null, read.Reason ?? "signature");
     }
 
     private static bool Same(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));

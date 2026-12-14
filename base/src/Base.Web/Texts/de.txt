@@ -1201,3 +1201,7 @@ catalog.wake.s_signal = Startsignal gesendet
 catalog.wake.s_answers = Der Server antwortet
 catalog.wake.s_share = Freigabe bereit
 err.wake_unreachable = Der Server antwortet nicht. Strom und Netzwerk prüfen, oder später nochmal.
+err.connect.no_hub = Diese App ist mit keinem Hub verbunden.
+err.connect.address = Diese App hat keine eigene Adresse eingestellt, ein Schlüssel kann sie nicht nennen.
+err.connect.scope = Ein Schlüssel kann nur Rechte tragen, die diese App anbietet.
+err.connect.own_origin = Die Adresse oder der Name des Schlüssels ist nicht gültig.
