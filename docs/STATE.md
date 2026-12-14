@@ -2,15 +2,13 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
-## One-click install from the JulOS store (2026-12-14, 22:55)
+## One-click install from the JulOS store (2026-12-15, 00:05)
 
-The owner's order: the AI app installs with one click from the JulOS store, with no own account, no codes and no hand connects. Contract agreed with the JulOS chief; the owner said yes to the statement-only door.
-- **On dev:** base 2.0.1-dev.18; transient tool results (mail) are not kept in the chat; the AI takes the apps from JulOS's list (`GET {hub}/api/tools/v1/apps`) and calls them with the statement alone. Both green on GitHub.
-- **`feature/hub-handover`** (draft PR #6, green on GitHub with a base copy from the base branch): `HubHandoverWorker` hands JulOS a key with `apps.manage` after the install link (`POST {hub}/api/ai/v1/handover`), migration 020. **Next:** when base tags `feature/hub-ai-oneclick`, re-sync base to that tag (`sync-base.sh --pre`), GitHub run, merge, then a dev tag for the coordinator (he publishes the catalog).
-- **Waiting on base:** branch `feature/hub-ai-oneclick` (tool door accepts the hub's statement alone, decision 748; `HubGrantKeys`, decision 749) with base-vm for the security check. Asked: a limit for failed statement-only attempts.
-- **Waiting on JulOS:** auto `tools.ai_origin` at the store install of `ai`, scope `aihost`, the handover and apps endpoints.
-- **Then every app with tools** (Caddy, Files, Finance, Mail, Remote, School Notes, To-Do) pulls the new base and is updated on the server, or it refuses calls without a key.
-- Provider key: one field on the providers page; nothing is read from other stacks.
+The owner's order of 14 Dec: the AI app installs with one click from the JulOS store, with no own account, no codes and no hand connects. **Done as dev release `v0.6.0-dev.1`** (GitHub pre-release; images built), full tests green on GitHub.
+- The AI app links itself to JulOS at the first start (base InstallLink), hands JulOS a key with `apps.manage` (`HubHandoverWorker`, `POST {hub}/api/ai/v1/handover`), takes the apps from `GET {hub}/api/tools/v1/apps` and calls them with the statement alone. Transient tool results (mail) are not kept in the chat. Base 2.0.1-dev.22 (decisions 751-753 there). JulOS side: v1.0.1-dev.2.
+- **Before Install:** JulOS v1.0.1-dev.2 on the server; every app with tools on base >= 2.0.1-dev.22 and updated; the old live AI stack 0.4.0 (no account, no data) removed or another address. The coordinator has these.
+- **After Install:** the owner signs in through JulOS and pastes the provider key once on `/providers`.
+- Not tried against the real server; only fakes and GitHub tests. Open low point in base: unlinking the hub does not revoke the own-key row.
 
 ## Still open from 13 Dec
 
