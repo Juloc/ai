@@ -2,15 +2,22 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
-## Night of 2026-12-13 (23:15)
+## One-click install from the JulOS store (2026-12-14, 22:55)
 
-- **On dev:** the review fixes (`fix/bundle`, the five review branches plus four fixes found by GitHub's full run: duplicate texts `err.ai_off`/`err.timeout`, an empty allowed entry crashed the app check, the overview budget is 6 trips because the daily note reads its kept zone). Full tests green on GitHub (run 49165160542). The single fix branches are deleted.
+The owner's order: the AI app installs with one click from the JulOS store, with no own account, no codes and no hand connects. Contract agreed with the JulOS chief; the owner said yes to the statement-only door.
+- **On dev:** base 2.0.1-dev.18; transient tool results (mail) are not kept in the chat; the AI takes the apps from JulOS's list (`GET {hub}/api/tools/v1/apps`) and calls them with the statement alone. Both green on GitHub.
+- **`feature/hub-handover`** (draft PR #6, green on GitHub with a base copy from the base branch): `HubHandoverWorker` hands JulOS a key with `apps.manage` after the install link (`POST {hub}/api/ai/v1/handover`), migration 020. **Next:** when base tags `feature/hub-ai-oneclick`, re-sync base to that tag (`sync-base.sh --pre`), GitHub run, merge, then a dev tag for the coordinator (he publishes the catalog).
+- **Waiting on base:** branch `feature/hub-ai-oneclick` (tool door accepts the hub's statement alone, decision 748; `HubGrantKeys`, decision 749) with base-vm for the security check. Asked: a limit for failed statement-only attempts.
+- **Waiting on JulOS:** auto `tools.ai_origin` at the store install of `ai`, scope `aihost`, the handover and apps endpoints.
+- **Then every app with tools** (Caddy, Files, Finance, Mail, Remote, School Notes, To-Do) pulls the new base and is updated on the server, or it refuses calls without a key.
+- Provider key: one field on the providers page; nothing is read from other stacks.
+
+## Still open from 13 Dec
+
 - **`feature/suggest`** (pushed, draft PR #4 into dev, **red on GitHub**, run 49170395050): suggestion cards (migration 018), with dev merged in; it compiles now. Two defects fixed by the builder: arguments longer than the card shows are refused (`too_long`), and a waiting card runs only its stored arguments (`arguments_mismatch`). **Next, in this order:** (1) the SuggestTests that time out (`OperationCanceledException` at lines 246, 291, 357, 437: a press or the worker never finishes; look at `ApprovedRun`/`SuggestionApprovals` after the merge with the bundle first); (2) line 552-568: the stored title is "Zug buchen morgen" where the test expects "Zug buchen", and `arguments::text` comes back with keys in jsonb order (compare parsed JSON, not text); (3) `StatementTests` line 822 (the worker finishes a begun run on shutdown) fails only on this branch, so the cards' worker change broke it. Then GitHub green, merge into dev, delete the branch. End-to-end test waits for JulOS's card side.
-- Full tests run on GitHub through a draft PR (the build workflow runs on `pull_request`; it has no `workflow_dispatch`, so `base/tools/check-gh.sh` cannot start it yet).
 - Wave 2 after the cards (same files): C-1 (the daily note is not passed to "Im Chat weiterreden"), C-2..C-5, C-13, N-1..N-3, N-5, N-6, N-11, M-1, M-3 (ask JulOS: does a gone request get a statement?), M-5..M-7, M-11, M-15, the ChatEngine part of G-5.
 - Owner decisions open: G-3, G-4, G-6, P-8, P-9 (findings judged "documented design"; fix only on his word).
 - Waiting on base: the chat part (the one stopgap, no release before), the embed slice.
-- NAS app offers `nas_status`, `nas_wake`, `nas_release` through the tool door; the AI reaches them through the hub like any app's tools, nothing to build here.
 
 ## Now (2026-12-13)
 
