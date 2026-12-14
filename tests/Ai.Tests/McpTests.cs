@@ -264,9 +264,9 @@ public sealed class McpTests
         // a tool that is not from a source: unknown, and its name is never in the history
         var unknown = await Rpc(env, key, """{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"evil;drop table","arguments":{}}}""");
         Assert.Equal("unknown_tool", await RpcCode(unknown));
-        var callsBefore = julos.Calls.Count;
+        var callsBefore = julos.Calls.Count(c => c.Path != "/api/tools/v1/apps");          // asking JulOS for its list of apps (to know the prefixes) is no tool call
         Assert.Equal("unknown_tool", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"hosts_list"}}""")));      // without the prefix
-        Assert.Equal(callsBefore, julos.Calls.Count);
+        Assert.Equal(callsBefore, julos.Calls.Count(c => c.Path != "/api/tools/v1/apps"));
 
         // the history: client, tool, result; never an argument or an answer
         var dump = await env.DumpAsync();

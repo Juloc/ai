@@ -95,7 +95,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             await store.RemoveAsync(row.Id, none);
             return;
         }
-        var shown = (await apps.AppsAsync(none)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
+        var shown = (await apps.AppsAsync(who, none)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
         SourceReply reply;
         try
         {

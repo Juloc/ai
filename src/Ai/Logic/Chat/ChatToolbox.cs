@@ -126,7 +126,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         try
         {
             if (McpRules.IsJulosTool(name)) reply = await julos.CallAsync(client, name[McpRules.JulosPrefix.Length..], args, ct);
-            else if (await apps.ResolveAsync(name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
+            else if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }

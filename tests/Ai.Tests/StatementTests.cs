@@ -20,7 +20,7 @@ public sealed class StatementTests
 {
     private const string JulosKey = "jos_tool_fake-julos-key-0123456789abcdef";
     private const string NotesKey = "cak_fake-notes-key-0123456789abcdef01234567";
-    private const string Notes = "https://notes.example", Julos = "https://julos.example";
+    private const string Notes = "https://notes.example", Julos = "https://julos.example", Docs = "https://docs.example";
     private const string Person = "6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e";
     private const string Secret = "SECRET-VALUE-4711";
 
@@ -51,8 +51,10 @@ public sealed class StatementTests
         private int _n;
 
         public bool ChatEndFails;
+        public string? AppsList;                                       // the body JulOS answers GET apps with; null: JulOS has no such door (it fails)
         public List<Req> Julos => [.. Calls.Where(c => c.Host == "julos.example")];
         public List<Req> App => [.. Calls.Where(c => c.Host == "notes.example")];
+        public List<Req> DocsApp => [.. Calls.Where(c => c.Host == "docs.example")];          // an app only JulOS's list names: no key here, the statement alone
 
         public void Decide(Guid id, string state) { var p = Proposals[id]; p.State = state; var done = p.Changed; p.Changed = new(TaskCreationOptions.RunContinuationsAsynchronously); done.TrySetResult(); }
 
@@ -81,7 +83,7 @@ public sealed class StatementTests
             var host = req.RequestUri!.Host;
             Calls.Enqueue(new Req(host, req.Method.Method, req.RequestUri.AbsolutePath, req.RequestUri.Query, req.Headers.Authorization?.ToString(), req.Headers.TryGetValues("X-Hub-Statement", out var s) ? s.Single() : null,
                 req.Headers.TryGetValues("X-Tool-Client", out var c) ? c.Single() : null, body));
-            return host == "julos.example" ? await JulosAsync(req, body, ct) : host == "notes.example" ? AppAsync(req, body) : new HttpResponseMessage(HttpStatusCode.NotFound);
+            return host == "julos.example" ? await JulosAsync(req, body, ct) : host is "notes.example" or "docs.example" ? AppAsync(req, body) : new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
         // ---------------------------------------------------------------- JulOS
@@ -96,6 +98,7 @@ public sealed class StatementTests
             string? Text(string n) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             string Raw(string n) => root.TryGetProperty(n, out var v) ? v.GetRawText() : "{}";
 
+            if (path == "/apps") return AppsList is null ? Fail(500, "boom") : Json(HttpStatusCode.OK, AppsList);
             if (path == "/statement")
             {
                 var app = Text("app")!;
@@ -151,7 +154,8 @@ public sealed class StatementTests
         {
             static HttpResponseMessage Rpc(string json) => Json(HttpStatusCode.OK, json);
             static string Err(string code) => "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32001,\"message\":\"x\",\"data\":{\"code\":\"" + code + "\"}}}";
-            if (req.Headers.Authorization?.ToString() != "Bearer " + NotesKey) return Json(HttpStatusCode.Unauthorized, Err("invalid_token"));
+            var statementOnly = req.RequestUri!.Host == "docs.example";
+            if (statementOnly ? req.Headers.Authorization is not null : req.Headers.Authorization?.ToString() != "Bearer " + NotesKey) return Json(HttpStatusCode.Unauthorized, Err("invalid_token"));
             if (!req.Headers.TryGetValues("X-Hub-Statement", out var h)) return Json(HttpStatusCode.Unauthorized, Err("statement_required"));
             using var st = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(h.Single())));
             if (!_seen.TryAdd(st.RootElement.GetProperty("n").GetRawText(), true)) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));          // a statement is used once
@@ -161,7 +165,7 @@ public sealed class StatementTests
             var stTool = st.RootElement.GetProperty("tool").GetString();
             var stArgs = st.RootElement.GetProperty("args").GetRawText();
             var mode = st.RootElement.GetProperty("mode").GetString();
-            if (st.RootElement.GetProperty("aud").GetString() != Notes) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
+            if (st.RootElement.GetProperty("aud").GetString() != (statementOnly ? Docs : Notes)) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
 
             if (method is "initialize" or "tools/list")
             {
@@ -1089,6 +1093,75 @@ public sealed class StatementTests
         var answer = await Rpc(s.S, list);
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.Contains(McpRules.ApprovalWaitTool, ToolNames(await J(answer)));
+    }
+
+    // ---------------------------------------------------------------- the apps of JulOS's list (no own connection)
+
+    private const string ListJson = """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""";
+    private static string AppsOf(params string[] origins) => "{\"apps\":[" + string.Join(",", origins.Select((o, i) => "{\"app\":\"a" + i + "\",\"name\":\"App " + i + "\",\"origin\":\"" + o + "\"}")) + "]}";
+
+    [Fact]
+    public async Task An_app_only_JulOS_names_is_listed_and_called_with_the_statement_alone_and_one_with_an_own_connection_keeps_its_key()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.AppsList = AppsOf(Docs, Notes);                                                          // Notes has its own connection too: the own one wins
+        var names = ToolNames(await J(await Rpc(s.S, ListJson)));
+        Assert.Contains("docs_read_items", names);
+        Assert.Single(names, n => n == "notes_read_items");
+        Assert.NotEmpty(world.DocsApp);
+        Assert.All(world.DocsApp, c => Assert.Null(c.Auth));                                           // no Authorization header at all
+        Assert.All(world.DocsApp, c => Assert.NotNull(c.Statement));
+        Assert.Equal(world.DocsApp.Count, world.DocsApp.Select(c => c.Statement).Distinct().Count());   // a fresh statement for every request
+        Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
+        var asked = Assert.Single(world.Julos, c => c.Path == "/api/tools/v1/apps");                    // the list is asked once per tools/list, with the key and the headers of the client
+        Assert.Equal(("GET", "Bearer " + JulosKey), (asked.Method, asked.Auth));
+        Assert.NotNull(asked.Client);
+        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("docs_read_items", "{}")))));
+        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.All(world.DocsApp, c => Assert.Null(c.Auth));
+        Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
+        var seen = await SeenApps(env);
+        Assert.Contains((Docs, "allowed", 4), seen);                                                    // recorded like an own connection
+        AssertNoModeChosen(world);
+    }
+
+    [Fact]
+    public async Task An_app_of_the_list_JulOS_refuses_is_hidden_and_a_call_says_not_permitted_and_nothing_is_sent()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.AppsList = AppsOf(Docs);
+        world.Refused.Add(Docs);
+        Assert.DoesNotContain(ToolNames(await J(await Rpc(s.S, ListJson))), n => n.StartsWith("docs_"));
+        Assert.Contains((Docs, "hidden", 0), await SeenApps(env));
+        var call = await J(await Rpc(s.S, CallJson("docs_read_items", "{}")));
+        Assert.Equal("not_permitted", call.GetProperty("error").GetProperty("data").GetProperty("code").GetString());
+        Assert.Empty(world.DocsApp);
+    }
+
+    [Fact]
+    public async Task A_bad_origin_in_the_list_is_dropped_and_never_called()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.AppsList = AppsOf("http://docs.example", "https://Docs.Example", "https://docs.example/path", "https://user@docs.example", Julos, "ftp://docs.example", "nonsense");
+        var names = ToolNames(await J(await Rpc(s.S, ListJson)));
+        Assert.DoesNotContain(names, n => n.StartsWith("docs_") || n.StartsWith("julos_"));
+        Assert.Empty(world.DocsApp);
+        Assert.DoesNotContain(world.Calls, c => c.Host == "julos.example" && c.Path == "/api/mcp/v1");   // JulOS itself is no app
+        Assert.Equal(["julos", Notes], (await SeenApps(env)).Select(a => a.Key));
+        world.AppsList = AppsOf("http://docs.example", Docs);                                           // the good entry beside a bad one still works
+        Assert.Contains("docs_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
+    }
+
+    [Fact]
+    public async Task When_JulOS_cannot_give_the_list_the_own_connections_still_work()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        world.AppsList = null;                                                                         // the list door fails
+        Assert.Contains("notes_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
+        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        world.AppsList = """{"nope":1}""";                                                            // an answer that is no list
+        Assert.Contains("notes_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
+        Assert.Empty(world.DocsApp);
     }
 
     private static async Task<Guid[]> ThreeRequests(Setup s)
