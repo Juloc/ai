@@ -64,6 +64,16 @@ The table `mcp_approvals` holds only the request's id, the client, the app, the 
 
 For a client that gives up on a long call: waits up to `minutes` (1 to 10, 5 when left out) for the request and says `{"id", "state", "gone"}` and nothing else. `id` is a request of this client (the progress notices name it; JulOS answers for the own client only, another is `unknown_request`); without an id it takes the newest open request of this client. It changes nothing and returns no values. The answer of a call that ran after the agent left is not kept: the person sees it at JulOS.
 
+## Handover to JulOS (one-click install)
+
+An app installed from the JulOS store is linked to JulOS by its install link at the first start; the hub grants `signin`, `tools`, `notify` and `aihost`. JulOS then needs a key AT this app with the right `apps.manage` (to make app entries on `/api/system/apps`). `HubHandoverWorker` (every minute) does it: when the hub connection holds `aihost` and no handover is recorded for the hub key of this link, it makes the key with `HubGrantKeys.MakeAsync(["apps.manage"])` (decision 749; a new key replaces the old one) and posts `POST {hub}/api/ai/v1/handover` with `Authorization: Bearer <the hub key>` and the body `{"key":"..."}`. The inner address of the hub is used when it has one; the call goes through the guarded client (`ToolHttp`) like every call to JulOS.
+
+- 204: recorded in `hub_handover` (hub origin, hash of the hub key, state `done`). A new install link or a reconnect makes a new hub key, so the handover is done again.
+- 403 (`not_store_install`: the link did not come from the store): recorded as `refused`, one log line with the code, never tried again for this hub key.
+- 401, 400, 5xx, not reached: tried again after 1 minute, then twice as long up to 1 hour.
+
+The key travels only in the request body: it is never logged and never stored here (the base keeps its hash). The app names `aihost` in `BaseAppOptions.HubScopes` (a tick on the manual connect page); what an install link grants is decided by JulOS.
+
 ## History
 
 Client, tool, result code. Never arguments, values or answers. A line that an agent can repeat without limit (a refused call of a blocked or expired client, `initialize`) is written at most once a minute per client, tool and result (one conditional insert in the history store), so one agent cannot fill the 5000 lines. Codes: `ok`, `is_error`, `source_error`, `source_unavailable`, `unknown_tool`, `not_permitted`, `approval_waiting`, `approval_denied`, `approval_done`, `approval_gone`, `approval_ended` (the request ended without an approval: expired, cancelled, handled elsewhere, or the client may not run it any more), `approval_unclear`. Tool names of apps are the prefixed names.
