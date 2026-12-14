@@ -93,6 +93,9 @@ public static class ChatRules
         return text[..end] + mark;
     }
 
+    /// <summary>What the chat keeps of a transient tool result (TOOL-01): a short line with the size, never the content.</summary>
+    public static string TransientLine(string? text) => $"Result shown once, not kept ({Encoding.UTF8.GetByteCount(text ?? "")} bytes).";
+
     /// <summary>The arguments of a tool call as kept: valid JSON as sent, or an empty object when they are too long.</summary>
     public static string CapToolInput(string? json) =>
         string.IsNullOrWhiteSpace(json) ? "{}" : Encoding.UTF8.GetByteCount(json) > MaxToolInputBytes ? "{}" : json;

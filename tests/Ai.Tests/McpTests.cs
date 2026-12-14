@@ -25,6 +25,8 @@ public sealed class McpTests
         public readonly List<(string Method, string Path, string? Auth, string? Client, string? ClientName, string Body)> Calls = [];
         public string CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"hosts\":[]}"}],"isError":false}}""";
         public bool Down;
+        /// <summary>When set, the tool list is this answer instead of the two tools below (a tool marked transient, TOOL-01).</summary>
+        public string? ListJson;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
@@ -37,7 +39,7 @@ public sealed class McpTests
             if (path != "/api/tools/v1" || req.Headers.Authorization?.ToString() != "Bearer " + JulosKey) return new(HttpStatusCode.Unauthorized);
             using var doc = JsonDocument.Parse(body);
             return doc.RootElement.GetProperty("method").GetString() == "tools/list"
-                ? Json("""{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}""")
+                ? Json(ListJson ?? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}""")
                 : Json(CallResult);
         }
     }
