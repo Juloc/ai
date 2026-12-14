@@ -45,6 +45,8 @@ public static class AiServices
         services.AddSingleton<ApprovalFlow>();
         services.AddSingleton<AppSource>();
         services.AddSingleton<McpChatEnds>();
+        services.AddSingleton<HubHandoverStore>();
+        services.AddHostedService<HubHandoverWorker>();          // after a one-click install: hands JulOS a key for apps.manage (docs/MCP.md)
         services.AddSingleton<ApprovalWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<ApprovalWorker>());
         services.AddSingleton(sp => new Ai.Gateway.McpAuthLimiter(sp.GetRequiredService<TimeProvider>()));

@@ -183,6 +183,7 @@ mcp.calls_empty = Noch kein Aufruf.
 mcp.source = Quelle: JulOS
 mcp.back = Zurück zu den KI-Agenten
 connect.scope.apps_manage = App-Einträge hier anlegen, ändern und entfernen (für den KI-Teil einer App der Familie). Es kann kein Modell aufrufen und keine Schlüssel sehen.
+linkto.want.aihost = Der Zentrale erlauben, den Schlüssel zum Verwalten der App-Einträge hier zu übergeben (Ein-Klick-Installation)
 connect.scope.ai = Die KI dieser App nutzen: diese App erzeugt einen Schlüssel für die verbindende App, damit sie die hier erlaubten Modelle fragen kann (im hier eingestellten Budget). Sie kann keine Einstellungen ändern und keine anderen Apps sehen.
 mcp.source_none = JulOS ist nicht verbunden. Öffne „Mit anderer App verbinden“, wähle „Andere App“, tippe die Adresse von JulOS und das Recht „tools“, und erlaube es bei JulOS.
 mcp.col.owner = Besitzer
