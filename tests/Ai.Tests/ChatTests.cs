@@ -200,6 +200,60 @@ public sealed class ChatTests
         Assert.True(await env.Scalar($"select count(*) from ai_usage where app_id = '{ChatRules.AppId}'") >= 1);
     }
 
+    private const string Secret = "SECRET-MAIL-BODY";
+
+    /// <summary>One turn that calls the tool once and answers, then a second turn; returns what the model was sent in each call (TOOL-01).</summary>
+    private static async Task<(List<string> Sent, string Stored, string State)> TransientRun(string listJson, string callResult)
+    {
+        await using var env = await Start();
+        var julos = new McpTests.FakeJulos { ListJson = listJson, CallResult = callResult };
+        env.Svc<ToolHttp>().Create = () => new HttpClient(julos, disposeHandler: false);
+        await env.Ok(env.Svc<EnableMcp>(), default);
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        await McpTests.SaveConnection(env, "https://julos.example", "JulOS", McpTests.JulosKey, [McpRules.JulosScope], admin);
+        await McpTests.SetHub(env, "https://julos.example");
+        var asked = 0;
+        env.Fake.Script = request => asked++ == 0
+            ? [new AiChunk(null, null, new AiToolCall("call_1", request.Tools!.First(t => t.Name.Contains("mail_read")).Name, "{}")), new AiChunk(null, new AiUsage(10, 5))]
+            : [new AiChunk("ok", null, null), new AiChunk(null, new AiUsage(10, 5))];
+        var chat = await NewChat(env);
+        var engine = env.Svc<ChatEngine>();
+        foreach (var text in new[] { "read my mail", "and now?" })
+        {
+            var prepared = await engine.PrepareAsync(new ChatTurnInput(admin, "admin1", chat, text, "fake/echo", null), TestContext.Current.CancellationToken);
+            Assert.True(prepared.Ok, prepared.Error?.Code);
+            await foreach (var _ in engine.Run(prepared.Value, TestContext.Current.CancellationToken)) { }
+        }
+        var sent = env.Fake.Requests.Select(r => string.Join("\n", r.Messages.Where(m => m.Role == "tool").Select(m => m.Text))).ToList();
+        var row = (await env.Kit.Data.QueryAsync("select text, tool_state from chat_messages where role = 'tool'", r => (r.GetString(0), r.GetString(1)), TestContext.Current.CancellationToken)).Single();
+        return (sent, row.Item1, row.Item2);
+    }
+
+    private static string Listed(string meta) => """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"mail_read","description":"Read a mail.","inputSchema":{"type":"object","properties":{}}__META__}]}}""".Replace("__META__", meta);
+    private static string Answer(string meta) => """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"SECRET-MAIL-BODY"}],"isError":false__META__}}""".Replace("__META__", meta);
+
+    [Theory]
+    [InlineData(true)]          // the list entry says transient
+    [InlineData(false)]         // only the result says transient
+    public async Task A_transient_tool_result_is_given_to_the_model_in_its_own_turn_and_never_stored_or_handed_on(bool byListEntry)
+    {
+        var (sent, stored, state) = await TransientRun(Listed(byListEntry ? ""","_meta":{"transient":true}""" : ""), Answer(byListEntry ? "" : ""","_meta":{"transient":true}"""));
+        Assert.Contains(Secret, sent[1]);          // the second call of the same turn sees it
+        Assert.DoesNotContain(Secret, sent[2]);          // the next turn does not
+        Assert.Contains("not kept", sent[2]);          // it sees the short line
+        Assert.DoesNotContain(Secret, stored);
+        Assert.Contains("not kept", stored);
+        Assert.Equal("ok", state);
+    }
+
+    [Fact]
+    public async Task A_tool_that_is_not_transient_is_stored_and_handed_on_as_before()
+    {
+        var (sent, stored, _) = await TransientRun(Listed(""), Answer(""));
+        Assert.Contains(Secret, sent[2]);
+        Assert.Contains(Secret, stored);
+    }
+
     [Fact]
     public async Task A_turn_stops_after_the_tool_rounds_that_are_allowed_and_keeps_every_tool_result_small()
     {

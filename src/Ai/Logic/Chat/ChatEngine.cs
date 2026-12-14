@@ -253,7 +253,8 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
                     await store.AddAsync(input.UserId, input.ConversationId, "tool", "The chat was stopped while this call was waiting or running.", CancellationToken.None, shown, "ended", call.Id, ChatRules.CapToolInput(call.ArgumentsJson));
                     return;
                 }
-                await store.AddAsync(input.UserId, input.ConversationId, "tool", outcome.Text, CancellationToken.None, shown, outcome.State, call.Id, ChatRules.CapToolInput(call.ArgumentsJson));
+                // a transient result (TOOL-01) is given to the model in this turn only; the row holds the short line, the later turns read that
+                await store.AddAsync(input.UserId, input.ConversationId, "tool", outcome.Kept, CancellationToken.None, shown, outcome.State, call.Id, ChatRules.CapToolInput(call.ArgumentsJson));
                 w.TryWrite(new ChatToolStep(shown, outcome.State));
                 messages.Add(new AiMessage("tool", outcome.Text, ToolCallId: call.Id));
             }

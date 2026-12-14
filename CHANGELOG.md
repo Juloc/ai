@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Base updated from 2.0.0 to 2.0.1-dev.18.** No change to the app was needed.
+- **A tool whose answer is only for the moment (`_meta.transient`) is not kept in the chat.** The model gets its result in the turn it was asked in; the chat stores the tool name, the state and one short line ("Result shown once, not kept", with the size), so later turns and the history never hold the content (mail texts).
 - **The Codex container is alone on its own network.** It no longer shares a network with the database and the app; the app reaches it only through the socket.
 - **Raising or removing a limit per person needs a fresh proof**, like the budgets of an app. Lowering one works as before.
 - **The month column of a person on the usage page counts the whole month**, also when the page shows only the last days.
