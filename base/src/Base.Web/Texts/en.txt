@@ -351,6 +351,9 @@ form.error.install.zone_bad = This is not a time zone of this system (for exampl
 
 # Sign in through the hub (1.0 step 6b; the wording of 0.x: ui/i18n)
 auth.hub = Sign in with {name}
+auth.window_title = Signed in
+auth.window_line = You can close this window: the app goes on in its own.
+auth.window_go = Back to the app
 auth.or = or
 err.hub.unreachable = The centre cannot be reached. The own form still works.
 err.hub.metadata = The description of the centre does not fit (issuer, addresses or keys).

@@ -114,10 +114,11 @@ internal static class ToolDoor
             {
                 // the statement alone (the owner's one-click order, decision of 14 Dec): the same checks without a key; any failure is the 401 a missing key always was (the word goes to the log only)
                 if (statements.Count != 1) return new(EntryKind.Missing);
-                var alone = await sp.GetRequiredService<HubStatementReader>().ReadAloneAsync(statements[0]!, ct);
+                var aloneReader = sp.GetRequiredService<HubStatementReader>();
+                var alone = await aloneReader.ReadAloneAsync(statements[0]!, scope.Client.Address, ct);
                 if (alone.Statement is { } only) return new(EntryKind.Hub, Hub: only);
-                sp.GetRequiredService<ILoggerFactory>().CreateLogger("Base.Web.ToolDoor").LogWarning("A statement of the hub without a key was refused ({Reason}).", alone.Failure);
-                return new(EntryKind.Missing);
+                if (aloneReader.LogDue(scope.Client.Address)) sp.GetRequiredService<ILoggerFactory>().CreateLogger("Base.Web.ToolDoor").LogWarning("A statement of the hub without a key was refused ({Reason}); logged once a minute per address.", alone.Failure);
+                return alone.Failure == HubStatementReader.LockedWord ? new(EntryKind.Locked, Wait: aloneReader.WaitSeconds(scope.Client.Address)) : new(EntryKind.Missing);
             }
             if (statements.Count != 1) return new(EntryKind.InvalidStatement, Reason: "malformed");
             var read = await sp.GetRequiredService<HubStatementReader>().ReadAsync(key, statements[0]!, scope.Client.Address, ct);
@@ -175,7 +176,7 @@ internal static class ToolDoor
             case ReplayOutcome.Full: return (null, null, "busy", true);
         }
         // 7: the person
-        var caller = await HubCallerReader.ReadAsync(scope.Sql, st.Sub, entry.App?.Id ?? HubCallerReader.HubAiApp, st.ClientName, st.Mode == ToolMode.Approved, ct);
+        var caller = await HubCallerReader.ReadAsync(scope.Sql, st.Sub, entry.App?.Id ?? HubCallerReader.HubAiApp, st.ClientName, st.Mode == ToolMode.Approved, ct, entry.App is null ? sp.GetRequiredService<HubSettingsStore>().ActiveOrigin : null);
         return (caller, new ToolStatement(st.Mode, st.Args, st.ClientId, st.Jti, st.ExpiresAt + HubTokens.StatementSkew, st.Card, st.Chat, st.ChatEnds), null, false);
     }
 

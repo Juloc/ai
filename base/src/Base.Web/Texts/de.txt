@@ -351,6 +351,9 @@ form.error.install.zone_bad = Das ist keine Zeitzone dieses Systems (zum Beispie
 
 # Anmeldung über die Zentrale (1.0 Schritt 6b; der Wortlaut von 0.x: ui/i18n)
 auth.hub = Mit {name} anmelden
+auth.window_title = Angemeldet
+auth.window_line = Du kannst dieses Fenster schließen: Die App geht in ihrem eigenen weiter.
+auth.window_go = Zurück zur App
 auth.or = oder
 err.hub.unreachable = Die Zentrale ist nicht erreichbar. Das eigene Formular geht weiter.
 err.hub.metadata = Die Beschreibung der Zentrale passt nicht (Aussteller, Adressen oder Schlüssel).

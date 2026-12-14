@@ -238,8 +238,13 @@ public sealed class ConnectStore(NpgsqlDataSource db, TimeProvider clock, AuditS
     /// a key of this origin that stood is replaced and stops working. Only rights the app declares (<see cref="ConnectOptions.Scopes"/>) may be given, at least one; <paramref name="baseUrl"/> is this app's own address (an https origin, or http for this machine).
     /// Returns the key, once, or the refusal. Used by <see cref="HubGrantKeys"/>.
     /// </summary>
+    /// <summary>What the origin of an own key ends with: its row is apart from the one a connect of that granter makes.</summary>
+    public const string OwnSuffix = "#own-key";
+
     public async Task<Result<string>> MakeOwnKeyAsync(string origin, string name, string baseUrl, IReadOnlyList<string> scopes, CancellationToken ct)
     {
+        // the own key has a row of its own (the origin of the granter plus a fixed suffix), so the grant the granter holds through a connect (its rights, its client id, its key) is never touched
+        var granter = origin;
         var declared = options.Scopes.Select(s => s.Key).ToArray();
         var wanted = scopes.Distinct(StringComparer.Ordinal).ToArray();
         if (wanted.Length == 0 || wanted.Any(s => !declared.Contains(s, StringComparer.Ordinal))) return Error.Invalid("connect.scope", "A key can only hold rights this app declares.");
@@ -248,9 +253,10 @@ public sealed class ConnectStore(NpgsqlDataSource db, TimeProvider clock, AuditS
         var now = clock.GetUtcNow();
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        origin += OwnSuffix;
         await using (var lk = conn.Cmd(tx, LockSql, origin)) await lk.ExecuteNonQueryAsync(ct);
-        var made = await MakeAsync(conn, tx, new Make(origin, name, origin, wanted, null, baseUrl, null, NewKey: true, HeldKey: null, ConnectGrant.Own, new Dictionary<string, string>()), declared, now, ct);
-        await audit.AddAsync(conn, tx, "(connect)", "connect.own_key", null, $"{made.App.Name} ({made.App.Origin}) scopes={string.Join(",", made.App.Scopes)}", ct);
+        var made = await MakeAsync(conn, tx, new Make(origin, name + " (own key)", granter, wanted, null, baseUrl, null, NewKey: true, HeldKey: null, ConnectGrant.Own, new Dictionary<string, string>()), declared, now, ct);
+        await audit.AddAsync(conn, tx, "(connect)", "connect.own_key", null, $"{name} ({granter}) scopes={string.Join(",", made.App.Scopes)}", ct);
         await tx.CommitAsync(ct);
         return made.Key ?? throw new InvalidOperationException("Connect: a new key was asked for and none was made.");
     }
