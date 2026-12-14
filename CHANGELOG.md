@@ -4,9 +4,11 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.1 (2026-12-15, dev release)
+
 - **One-click install from the JulOS store: the AI app hands JulOS its key.** After the install link, the app makes a key with the right `apps.manage` and gives it to JulOS once (`POST /api/ai/v1/handover`), so JulOS can make app entries here without any step by you. It is done again after a new link, and stops for good for a link that did not come from the store. The key is never logged or kept.
 - **Apps of the family need no connect here any more.** The AI app asks JulOS which apps are linked with tools and offers their tools too; such an app is called with JulOS's statement alone. An app you connected by hand keeps working as before (its own key wins). If JulOS cannot be reached, only the hand-connected apps are offered.
-- **Base updated from 2.0.0 to 2.0.1-dev.18.** No change to the app was needed.
+- **Base updated from 2.0.0 to 2.0.1-dev.22.** It brings the statement-only tool door (azp pinned) and the own key for the hub.
 - **A tool whose answer is only for the moment (`_meta.transient`) is not kept in the chat.** The model gets its result in the turn it was asked in; the chat stores the tool name, the state and one short line ("Result shown once, not kept", with the size), so later turns and the history never hold the content (mail texts).
 - **The Codex container is alone on its own network.** It no longer shares a network with the database and the app; the app reaches it only through the socket.
 - **Raising or removing a limit per person needs a fresh proof**, like the budgets of an app. Lowering one works as before.
