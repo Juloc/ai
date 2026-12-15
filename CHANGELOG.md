@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.2 (2026-12-15, dev release)
+
 - **You are told when Codex is not ready for apps.** One notice when its self-test turns red or too old, or the ChatGPT sign-in is lost, and none again until it was ready once more. Before, only the apps' own errors showed it.
 - **A call answered by an app's fallback model is no longer quiet.** The usage page marks the row "Ersatzmodell" and the admins get one notice per app and day (a fallback is often a paid API).
 - **One app with an old key can no longer lock the other apps out of the AI.** After 20 wrong keys an address is still blocked for wrong and missing keys, but a key that is right always passes (before, the block also refused right keys, so one app with an old key could stop Mail, Finance and To-Do behind the same proxy address).
