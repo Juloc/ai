@@ -13,7 +13,7 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save, WidenPerson
     [
         new("usage.col.day", static (ref Html h, UsageRow r) => h.ShortDate(r.Day)),
         new("usage.col.app", static (ref Html h, UsageRow r) => h.Text(r.App)),
-        new("usage.col.model", static (ref Html h, UsageRow r) => h.Text(r.Provider + "/" + r.Model)) { From = ColumnFrom.M },
+        new("usage.col.model", static (ref Html h, UsageRow r) => { h.Text(r.Provider + "/" + r.Model); if (r.FallbackRequests > 0) { h.Text(" "); Badge.Write(ref h, "usage.fallback", "warn"); } }) { From = ColumnFrom.M },
         new("usage.col.requests", static (ref Html h, UsageRow r) => h.Num(r.Requests, 0)),
         new("usage.col.tokens", static (ref Html h, UsageRow r) => h.Num(r.TokensIn + r.TokensOut, 0)),
     ];

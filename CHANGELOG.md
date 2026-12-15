@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **A call answered by an app's fallback model is no longer quiet.** The usage page marks the row "Ersatzmodell" and the admins get one notice per app and day (a fallback is often a paid API).
 - **One app with an old key can no longer lock the other apps out of the AI.** After 20 wrong keys an address is still blocked for wrong and missing keys, but a key that is right always passes (before, the block also refused right keys, so one app with an old key could stop Mail, Finance and To-Do behind the same proxy address).
 - **A request for your yes expires after 24 hours.** An agent's write, or a suggestion card JulOS holds for you, that nobody answered within a day is ended at JulOS and never runs (also when you allow it late); the waiting call hears "expired". Before, it waited for ever and ran the values of back then.
 - **A connected app gets a monthly token limit of 5 000 000** (the new-app form shows the same value first; apps connected earlier without a limit get it too). You raise or remove it on the apps page. The admins get one notice when an app reaches 80 % of its monthly limit and one at 100 %, once per app and month.

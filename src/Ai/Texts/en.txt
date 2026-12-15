@@ -475,3 +475,6 @@ notice.limit80.title = {app}: 80 % of the monthly budget used
 notice.limit80.body = The app {app} has used 80 % of its monthly token budget. You can raise the limit on the Apps page.
 notice.limit100.title = {app}: monthly budget used up
 notice.limit100.body = The app {app} has used up its monthly token budget; its requests are refused until next month. You can raise the limit on the Apps page.
+notice.fallback.title = {app}: fallback model used
+notice.fallback.body = The app {app} was answered by the fallback model {model} today because its first model was at its limit. A fallback model can cost money. The row is marked on the Usage page.
+usage.fallback = Fallback model

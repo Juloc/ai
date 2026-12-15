@@ -83,4 +83,35 @@ public sealed class AdminNoticeTests
         Assert.Equal(NoticeResult.Failed, await notices.SendOnceAsync("x:1", "ai.limit80", "notice.nothing", "/apps", "warn", null, ct));
         Assert.False(await notices.HeldAsync("x:1", ct));
     }
+
+    [Fact]
+    public async Task A_call_answered_by_the_fallback_model_marks_its_usage_row_and_tells_the_admins_once_per_app_and_day()
+    {
+        await using var env = await Start();
+        await env.Kit.AddPersonAsync("admin2", Roles.Admin);
+        var (id, key) = await env.NewApp("Notes", allowed: ["fake"], fallback: "fake/echo-big");
+        var other = await env.NewApp("Mail", allowed: ["fake"], fallback: "fake/echo-big");
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "plain hello")).StatusCode);          // the first model answers: no mark, no notice
+        Assert.Equal(0L, await Count(env, "kind = 'ai.fallback'"));
+        Assert.Equal(0L, await env.Scalar("select coalesce(sum(fallback_requests), 0) from ai_usage"));
+
+        for (var i = 0; i < 3; i++) Assert.True((await Json(await env.Chat(key, "PLANLIMIT hello"))).GetProperty("fallback").GetBoolean());
+        Assert.Equal(2L, await Count(env, "kind = 'ai.fallback'"));                                  // one per admin, once for the app and the day
+        Assert.Equal(3L, await env.Scalar("select fallback_requests::bigint from ai_usage where app_id = $1 and model = 'echo-big'", id));
+        Assert.Equal(0L, await env.Scalar("select coalesce(sum(fallback_requests), 0)::bigint from ai_usage where app_id = $1 and model = 'echo'", id));
+        var title = await env.Kit.Data.ScalarAsync<string>("select title from notifications where kind = 'ai.fallback' limit 1", ct);
+        Assert.Contains("Notes", title);
+
+        // another app, the same day: its own notice; the same app a new day: told again (the key holds the day)
+        Assert.True((await Json(await env.Chat(other.Key, "PLANLIMIT hello"))).GetProperty("fallback").GetBoolean());
+        Assert.Equal(4L, await Count(env, "kind = 'ai.fallback'"));
+        Assert.NotEqual(FallbackNotices.Key(id, new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero)), FallbackNotices.Key(id, new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero)));
+
+        // the usage page marks the row of the fallback model and no other
+        var rows = (await env.Run(env.Svc<ReadUsage>(), 7)).Value.Rows;
+        Assert.Contains(rows, r => r.App == "Notes" && r.Model == "echo-big" && r.FallbackRequests == 3);
+        Assert.DoesNotContain(rows, r => r.Model == "echo" && r.FallbackRequests > 0);
+    }
 }

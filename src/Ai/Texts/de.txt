@@ -475,3 +475,6 @@ notice.limit80.title = {app}: 80 % des Monatsbudgets verbraucht
 notice.limit80.body = Die App {app} hat 80 % ihres Monatsbudgets an Tokens verbraucht. Auf der Seite Apps kannst du die Grenze anheben.
 notice.limit100.title = {app}: Monatsbudget aufgebraucht
 notice.limit100.body = Die App {app} hat ihr Monatsbudget an Tokens aufgebraucht; ihre Anfragen werden bis zum nächsten Monat abgelehnt. Auf der Seite Apps kannst du die Grenze anheben.
+notice.fallback.title = {app}: Ersatzmodell benutzt
+notice.fallback.body = Die App {app} wurde heute vom Ersatzmodell {model} beantwortet, weil ihr erstes Modell an seiner Grenze war. Ein Ersatzmodell kann Geld kosten. Die Zeile ist auf der Seite Nutzung markiert.
+usage.fallback = Ersatzmodell
