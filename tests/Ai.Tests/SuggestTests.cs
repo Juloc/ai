@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Ai.Integrations;
 using Base.Accounts;
@@ -156,6 +157,15 @@ public sealed partial class SuggestTests
         }
     }
 
+    /// <summary>The one write the app saw: the tool and the arguments as JSON values. The card keeps its arguments as jsonb, which hands the keys back in its own order ("due" before "title"), so the text of the arguments is never compared, the parsed JSON is.</summary>
+    private static void AssertWrittenOnce(World world, string tool, string arguments)
+    {
+        var written = Assert.Single(world.Written);
+        var space = written.IndexOf(' ', StringComparison.Ordinal);
+        Assert.Equal(tool, written[..space]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(arguments), JsonNode.Parse(written[(space + 1)..])), $"the arguments differ: {written[(space + 1)..]} (expected {arguments})");
+    }
+
     private sealed record Setup(Env Env, World World, Guid A, string ATok, Guid B, string BTok, Guid Chat);
 
     private static async Task<Setup> StartAsync()
@@ -289,7 +299,7 @@ public sealed partial class SuggestTests
         Assert.True(pressed.Ok, pressed.Error?.Code);
         Assert.Equal("done", pressed.Value.State);
         Assert.Equal(("chat", s.S.Chat), (pressed.Value.SourceKind, pressed.Value.SourceId));          // the page goes back to the chat
-        Assert.Equal(["add_item " + Add], world.Written.ToArray());          // exactly the stored arguments, once
+        AssertWrittenOnce(world, "add_item", Add);          // exactly the stored arguments, once
         Assert.Equal("ok", await CodeOf(env, card));
 
         // the proposal: kind card, the id of the card, the moment of the press, the exact arguments; no client, no chat, no mode
@@ -355,7 +365,7 @@ public sealed partial class SuggestTests
         var done = await env.Http.SendAsync(press, TestContext.Current.CancellationToken);
         Assert.InRange((int)done.StatusCode, 300, 399);
         Assert.Equal("/chat/" + s.S.Chat, done.Headers.Location?.OriginalString);
-        Assert.Equal(["add_item " + Add], world.Written.ToArray());
+        AssertWrittenOnce(world, "add_item", Add);
         Assert.DoesNotContain(world.Calls, c => c.Body.Contains("EVIL") || c.Host == "evil.example");
     }
 
@@ -435,7 +445,7 @@ public sealed partial class SuggestTests
 
         prop.State = "approved";          // the person says Allow in JulOS
         await Task.WhenAll(worker.RunOnceAsync(TestContext.Current.CancellationToken), worker.RunOnceAsync(TestContext.Current.CancellationToken));          // two workers: still once
-        Assert.Equal(["add_item " + Add], world.Written.ToArray());
+        AssertWrittenOnce(world, "add_item", Add);
         Assert.Equal("done", await StateOf(env, card));
         Assert.Equal((1, "ok"), (prop.Ends, prop.EndCode));
         Assert.All(world.CardCalls, c => Assert.Null(c.Client));          // the worker speaks for the card too: no client headers
