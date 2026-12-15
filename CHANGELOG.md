@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.3 (2026-12-16, dev release)
+
+- **Base updated from 2.0.1-dev.22 to 2.0.1-dev.38.** A store install from the same JulOS the app is already connected to links it again (new key and rights; people and roles stay; no first admin). A critical step no longer sends you to sign in again: it asks "Wirklich?" on the same page.
+
 ## 0.6.0-dev.2 (2026-12-15, dev release)
 
 - **You are told when Codex is not ready for apps.** One notice when its self-test turns red or too old, or the ChatGPT sign-in is lost, and none again until it was ready once more. Before, only the apps' own errors showed it.
