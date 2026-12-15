@@ -470,3 +470,7 @@ suggest.card.failed = Could not be created: "{title}"
 suggest.toast.done = Created.
 suggest.toast.waiting = Waiting for approval in JulOS.
 suggest.toast.failed = Could not be created.
+notice.limit80.title = {app}: 80 % of the monthly budget used
+notice.limit80.body = The app {app} has used 80 % of its monthly token budget. You can raise the limit on the Apps page.
+notice.limit100.title = {app}: monthly budget used up
+notice.limit100.body = The app {app} has used up its monthly token budget; its requests are refused until next month. You can raise the limit on the Apps page.

@@ -91,6 +91,8 @@ public sealed class ConnectAiTests
         Assert.Equal("Recipes", entry.Name); Assert.Equal(["ai"], entry.Scopes); Assert.Equal(30, entry.RatePerMinute);
         Assert.DoesNotContain("openrouter", entry.Allowed); Assert.DoesNotContain("fake", entry.Allowed);
         Assert.Null(entry.DailyTokens); Assert.False(entry.AllowFiles); Assert.False(entry.Sensitive);
+        Assert.Equal(ConnectAiKeys.DefaultMonthlyTokens, entry.MonthlyTokens);              // D-1: a connected app has a monthly limit from the start
+        Assert.Equal(5_000_000L, ConnectAiKeys.DefaultMonthlyTokens);
         Assert.DoesNotContain(granted.AiKey!, await env.DumpAsync());
         await OpenToFake(env, "Recipes");
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(granted.AiKey, "hi")).StatusCode);

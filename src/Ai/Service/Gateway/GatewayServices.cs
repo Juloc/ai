@@ -67,7 +67,7 @@ public sealed record ChatOutcome(ChatResponseDto? Whole);
 /// POST /chat, as a whole or as a stream. Ported from JulOS (AiGateway.ChatAsync, ParseAsync) with the additions of 2026-12-01: the reserve for the owner (Codex), the fallback model, PDFs. Nothing of the content of a request or an answer
 /// is stored or logged; a refused request never reaches a provider; the booking is the larger of what the provider reports and the own estimate (an abort books at least maxTokens).
 /// </summary>
-public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, BudgetReservations reservations, CodexReserve reserve, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
+public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, BudgetReservations reservations, CodexReserve reserve, LimitNotices limits, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
 
@@ -137,7 +137,9 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
             (tin, tout) = AiRules.Book(reported?.InputTokens ?? 0, reported?.OutputTokens ?? 0, estimatedIn, AiText.EstimateTokens(text.ToString()), result == "aborted" || timedOut, request.MaxTokens);
             try { await usage.RecordAsync(app.Id, providerId, request.Model, result, tin, tout, watch.ElapsedMilliseconds, person); await apps.TouchAsync(app.Id); }
             catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogError(e, "AI: usage could not be booked"); }
-            return await usage.BudgetAsync(app, CancellationToken.None);
+            var booked = await usage.BudgetAsync(app, CancellationToken.None);
+            await limits.CheckAsync(app, booked);          // 80 % and 100 % of the monthly limit: one notice each to the admins (D-1)
+            return booked;
         }
         async Task<AiBudget?> PersonNow() => checkPerson ? await usage.PersonBudgetAsync(person!, personDay, personMonth, CancellationToken.None) : null;
 
