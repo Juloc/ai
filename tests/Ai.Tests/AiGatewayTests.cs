@@ -158,16 +158,34 @@ public sealed class AiGatewayTests
     }
 
     [Fact]
-    public async Task Wrong_keys_are_rate_limited_and_the_block_holds_even_for_the_right_key()
+    public async Task Wrong_keys_are_counted_and_block_the_address_but_a_valid_key_still_passes_the_block()
     {
         await using var env = await Start();
         var (_, key) = await env.NewApp();
         for (var i = 0; i < 20; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await env.Chat("jos_ai_wrong" + i, "hi")).StatusCode);
-        var blocked = await env.Chat(key, "hi");                     // now the right key too: wait first
-        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
-        Assert.Equal("rate_limited", await Code(blocked));
-        Assert.True(blocked.Headers.Contains("Retry-After"));
+
+        // the address is blocked now: wrong and missing keys (also one that looks right) are refused as blocked, and keep being counted
+        foreach (var wrong in new[] { "jos_ai_wrong-after", "wrong-shape", null })
+        {
+            var blocked = await env.Chat(wrong, "hi");
+            Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+            Assert.Equal("rate_limited", await Code(blocked));
+            Assert.True(blocked.Headers.Contains("Retry-After"));
+        }
         Assert.Equal(0, env.Fake.Calls);
+
+        // D-4: the key of an app is never refused by the wrong keys of others on the same address (one app with an old key must not lock the others out)
+        var ok = await env.Chat(key, "hi");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("echo: hi", (await Json(ok)).GetProperty("text").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await env.Call(HttpMethod.Get, "/api/ai/v1/models", key)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await env.Call(HttpMethod.Get, "/api/ai/v1/usage", key)).StatusCode);
+
+        // the valid key did not clear the block for the others: a wrong key is still blocked afterwards
+        Assert.Equal("rate_limited", await Code(await env.Chat("jos_ai_wrong-last", "hi")));
+        // a valid key of a blocked app is still refused as such, not waved through
+        await env.Exec("update ai_apps set active = false where not builtin");
+        Assert.Equal("app_disabled", await Code(await env.Chat(key, "hi")));
     }
 
     [Fact]

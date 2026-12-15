@@ -5,19 +5,24 @@ using Base.Web;
 namespace Ai;
 
 /// <summary>
-/// The access to <c>/api/ai/v1</c>: the key of the app from <c>Authorization: Bearer</c> (a cookie is never read), the lock after wrong keys (BEFORE a key is checked, so a right key does not get through a block; a request
-/// without a key counts too), the scope <c>ai</c>, the switch of the AI and the rate per minute. The refusals have the shape of the contract of JulOS (docs/GATEWAY.md). Ported from JulOS (AiGateway.AuthenticateAsync and friends).
+/// The access to <c>/api/ai/v1</c>: the key of the app from <c>Authorization: Bearer</c> (a cookie is never read), the lock after wrong keys (D-4: a wrong or missing key is counted and, while the address is blocked, refused; a key that is right passes the
+/// block, so one app with an old key cannot lock the others out of a shared address), the scope <c>ai</c>, the switch of the AI and the rate per minute. The refusals have the shape of the contract of JulOS (docs/GATEWAY.md). Ported from JulOS (AiGateway.AuthenticateAsync and friends).
 /// </summary>
 public sealed class GatewayAccess(AiAppStore apps, AiSettingsStore settings, AiAuthLimiter limiter, RateLimit rate, IClientReader? clients = null)
 {
+    private static readonly AiFail Blocked = new(429, "rate_limited", "Zu viele ungültige Anfragen, bitte später wieder versuchen.", RetryAfter: 60);
+
     public async Task<(AiApp? App, AiFail? Fail)> AuthenticateAsync(HttpContext ctx)
     {
         var client = clients?.Read(ctx).Address ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "?";
-        if (limiter.Blocked(client)) return (null, new AiFail(429, "rate_limited", "Zu viele ungültige Anfragen, bitte später wieder versuchen.", RetryAfter: 60));
+        var blocked = limiter.Blocked(client);
         var key = AiRules.BearerKey(ctx.Request.Headers.Authorization.ToString());
-        if (key is null) { limiter.Fail(client); return (null, new AiFail(401, "missing_key", "Authorization: Bearer <Schlüssel> fehlt.")); }
+        // D-4 (15 Dec): the block is for WRONG and MISSING keys, not for the right one. Behind a proxy all apps may share one address, so one app with an old key must not lock the others out. A missing key, a key of the wrong shape and
+        // a key that matches no app are counted and, while the address is blocked, refused with rate_limited as before. Only a key that matches an entry passes a block. The lookup is the same constant-time comparison of the stored hashes (no
+        // own cryptography); a blocked address cannot learn from the answer whether a wrong key was "wrong" or the address "blocked" (both are rate_limited), and guessing a key of 256 bits is no more possible than before.
+        if (key is null || blocked && !key.StartsWith(AiRules.KeyPrefix, StringComparison.Ordinal)) { limiter.Fail(client); return (null, blocked ? Blocked : new AiFail(401, "missing_key", "Authorization: Bearer <Schlüssel> fehlt.")); }
         var app = await apps.FindByKeyAsync(key, ctx.RequestAborted);
-        if (app is null) { limiter.Fail(client); return (null, new AiFail(401, "invalid_key", "Der Schlüssel ist ungültig.")); }
+        if (app is null) { limiter.Fail(client); return (null, blocked ? Blocked : new AiFail(401, "invalid_key", "Der Schlüssel ist ungültig.")); }
         if (!app.Active) return (null, new AiFail(403, "app_disabled", "Diese App ist gesperrt."));
         // the scope ai holds for every way under /api/ai/v1: checked after the key and before anything that reaches a provider
         if (!app.Scopes.Contains("ai")) return (null, new AiFail(403, "scope_missing", "Der Schlüssel dieser App hat das Recht ai nicht.", Scope: "ai"));
