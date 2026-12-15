@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
+      # every test starts its own host; a host must not watch its files for changes (the runner allows 128 watchers per user)
+      DOTNET_hostBuilder__reloadConfigOnChange: "false"
       BASE_TEST_DB: Host=127.0.0.1;Port=5432;Database=base;Username=base;Password=ci-throwaway
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -20,6 +22,7 @@ jobs:
       # service, so it can take more connections than the default 100: since base 2.0.1-dev.38 the tests hold more at once.
       - name: PostgreSQL
         run: |
+          sudo sysctl -w fs.inotify.max_user_instances=1024
           docker run -d --name ci-postgres -e POSTGRES_DB=base -e POSTGRES_USER=base -e POSTGRES_PASSWORD=ci-throwaway -p 5432:5432 \
             postgres:18.7 -c max_connections=400 -c fsync=off -c synchronous_commit=off
           for i in $(seq 1 40); do docker exec ci-postgres pg_isready -U base -d base >/dev/null 2>&1 && exit 0; sleep 2; done
