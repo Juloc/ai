@@ -74,6 +74,13 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogError(e, "Chat: the history could not be written"); return false; }
     }
 
+    /// <summary>The agent of the person when it may use tools now (the door is on, the agent is not blocked or expired); null otherwise. For the press of a suggestion card, which asks the app about the danger of its tool as this agent.</summary>
+    public async Task<McpClient?> ActiveAgentAsync(Guid userId, string person, CancellationToken ct)
+    {
+        var client = await agents.EnsureAsync(userId, person, ct);
+        return await settings.EnabledAsync(ct) && client.Active && !client.IsExpired(time.GetUtcNow()) ? client : null;
+    }
+
     /// <summary>The agent of the person and what it may use now (JulOS and the apps are asked; a source that does not answer simply has no tools).</summary>
     public async Task<ChatToolSet> OpenAsync(Guid userId, string person, CancellationToken ct)
     {

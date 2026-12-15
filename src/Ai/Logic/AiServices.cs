@@ -44,6 +44,11 @@ public static class AiServices
         services.AddSingleton<McpRunGate>();
         services.AddSingleton<ApprovalFlow>();
         services.AddSingleton<AppSource>();
+        services.AddSingleton<ApprovedRun>();
+        services.AddSingleton<SuggestionStore>();          // the suggestion cards (docs/SUGGEST-PLAN.md): the intake of the chat and the notes, the press, and the worker step for cards JulOS holds for the person
+        services.AddSingleton<SuggestionIntake>();
+        services.AddSingleton<SuggestionRunner>();
+        services.AddSingleton<SuggestionApprovals>();
         services.AddSingleton<McpChatEnds>();
         services.AddSingleton<HubHandoverStore>();
         services.AddHostedService<HubHandoverWorker>();          // after a one-click install: hands JulOS a key for apps.manage (docs/MCP.md)

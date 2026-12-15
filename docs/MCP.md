@@ -74,6 +74,16 @@ An app installed from the JulOS store is linked to JulOS by its install link at 
 
 The key travels only in the request body: it is never logged and never stored here (the base keeps its hash). The app names `aihost` in `BaseAppOptions.HubScopes` (a tick on the manual connect page); what an install link grants is decided by JulOS.
 
+## The card caller (suggestion cards)
+
+A suggestion card (docs/SUGGEST-PLAN.md) is a press of the person in this app, not an agent. The same `JulosStatements` serves it with a `ToolClient` of kind `card` (`ToolClient.ForCard`); the differences, all the final contract of the JulOS chief (13 Dec):
+
+- **No `X-Tool-Client` headers** on any call of a card (no client exists), and the statement says `kind: "card"`, never `outside`, `chat` or `stp`.
+- **Propose** (`POST /api/tools/v1/proposals`): `{sub, app, kind: "card", tool, title, danger, arguments, preview, card: {id, confirmedAt}}`; `card.id` is the id of the card (used once at JulOS), `confirmedAt` the press (ISO UTC, at most 60 s old and at most 5 s ahead). Answer `201 {proposal, state, notified}` with `state` `approved` or `waiting`. `409 card_used`, `400 card_stale`, `403 not_permitted`, `400 bad_request`, `400 critical_refused` run nothing. `waiting` (over 30 an hour, the person's switch off, or `danger: "dangerous"`) is the normal approval, not an error.
+- **approved:** `POST /statement {sub, app, kind: "card", tool, arguments, proposal}` (the arguments must equal the card's), the call of the app once, `end` with a short code. **waiting:** the `ApprovalWorker` goes the steps of a gone request (`gone`, state, `values` once, statement, call, `end`) through the shared `ApprovedRun`. A really dangerous tool is refused by its app (a card never carries a step-up) and the card fails.
+- The danger is read from the app's tool list as the person's chat agent (`DangerOfAsync`), as for any write.
+- The `mcp_approvals` table and the history of the agents are not used by cards: the state of a card is its row in `suggestions` (no value is kept anywhere but there).
+
 ## History
 
 Client, tool, result code. Never arguments, values or answers. A line that an agent can repeat without limit (a refused call of a blocked or expired client, `initialize`) is written at most once a minute per client, tool and result (one conditional insert in the history store), so one agent cannot fill the 5000 lines. Codes: `ok`, `is_error`, `source_error`, `source_unavailable`, `unknown_tool`, `not_permitted`, `approval_waiting`, `approval_denied`, `approval_done`, `approval_gone`, `approval_ended` (the request ended without an approval: expired, cancelled, handled elsewhere, or the client may not run it any more), `approval_unclear`. Tool names of apps are the prefixed names.

@@ -7,7 +7,7 @@ namespace Ai;
 /// between them (name and state). Written by the page and, after a turn, by the part that replaces what the script built while the answer streamed. Never raw HTML: every text is encoded (SEC-05).
 /// // stopgap until base has a chat part (C-14): the base has no chat thread.
 /// </summary>
-public sealed class ChatThread(IReadOnlyList<ChatMessage> messages) : IComponent
+public sealed class ChatThread(IReadOnlyList<ChatMessage> messages, IReadOnlyList<SuggestionRow>? suggestions = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -28,6 +28,7 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages) : IComponent
                     h.Close(Tag.Div);
                     break;
                 case "tool" when m.ToolName == MemoryRules.ToolName: MemoryCard(ref h, m); break;
+                case "tool" when m.ToolName == SuggestionRules.ToolName: Suggestion(ref h, m); break;
                 case "tool": Step(ref h, m.ToolName ?? "", m.ToolState ?? "ok"); break;
             }
         }
@@ -61,6 +62,17 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages) : IComponent
         new Form(action + "/no", new Button("memory.card.no", ButtonKind.Quiet)) { Layout = "" }.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>
+    /// The card of a suggestion (docs/SUGGEST-PLAN.md) where its step stands: the step of the tool <c>suggest</c> holds the card by its id (<c>source_message</c>); a step with no card (a refused proposal, a card of the bin or one declined) leaves nothing in the thread.
+    /// </summary>
+    private void Suggestion(ref Html h, ChatMessage m)
+    {
+        if (suggestions?.FirstOrDefault(s => s.SourceMessage == m.Id && s.State != SuggestionRules.Declined) is not { } card) return;
+        h.Open(Tag.Div); h.Class("msg"u8); h.Class("ai"u8); h.Class("card-msg"u8);
+        new SuggestionCard(card).Write(ref h);
         h.Close(Tag.Div);
     }
 

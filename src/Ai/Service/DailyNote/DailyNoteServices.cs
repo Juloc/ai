@@ -12,8 +12,8 @@ namespace Ai;
 public sealed record DailyNoteSettings(DailyNotePrefs Prefs);
 /// <summary>What the page sends: the switch, the two times as "HH:mm" and the model as "provider/model" ("" is the default model).</summary>
 public sealed record DailyNoteSave(bool On, string Morning, string Evening, string Model);
-/// <summary>The latest note of the person for today, or none (the card shows nothing then).</summary>
-public sealed record DailyNoteToday(DailyNoteRow? Note);
+/// <summary>The latest note of the person for today, or none (the card shows nothing then), and the suggestion cards under it.</summary>
+public sealed record DailyNoteToday(DailyNoteRow? Note, IReadOnlyList<SuggestionRow> Suggestions);
 /// <summary>The note and the title of the chat that goes on from it (a text of the page, so it is in the person's language).</summary>
 public sealed record DailyNoteContinue(Guid Id, string Title);
 
@@ -69,8 +69,11 @@ public sealed class ReadDailyNoteToday(Zones zones, TimeProvider time) : Service
         var stored = await c.Sql.QueryAsync("select zone from daily_note_prefs where user_id = $1", r => r.GetString(0), c.Ct, c.UserId);
         var zone = stored.Count == 1 && Zones.TryFind(stored[0], out var kept) ? kept : zones.For(c.Caller);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
-        var rows = await c.Sql.QueryAsync($"select {DailyNoteStore.NoteColumns} from daily_notes where user_id = $1 and day = $2 order by created_at desc, id desc limit 1", r => DailyNoteStore.ReadNote(r), c.Ct, c.UserId, today);
-        return new DailyNoteToday(rows.Count == 1 ? rows[0] : null);
+        var batch = c.Sql.Batch();
+        var rows = batch.Add($"select {DailyNoteStore.NoteColumns} from daily_notes where user_id = $1 and day = $2 order by created_at desc, id desc limit 1", r => DailyNoteStore.ReadNote(r), c.UserId, today);
+        var cards = batch.Add(SuggestionSql.ForTodaysNote, r => SuggestionStore.Read(r), c.UserId, today);          // the cards of THIS note and this person, in the same trip
+        await batch.RunAsync(c.Ct);
+        return new DailyNoteToday(rows.Items.Count == 1 ? rows.Items[0] : null, rows.Items.Count == 1 ? cards.Items : []);
     }
 }
 

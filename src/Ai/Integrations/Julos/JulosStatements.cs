@@ -5,11 +5,25 @@ using System.Text.Json;
 
 namespace Ai.Integrations;
 
-/// <summary>The client as JulOS knows it (<see cref="Chat"/>: the derived id of the chat of the call, none for the worker, which runs after the agent left): the id and the name the headers <c>X-Tool-Client</c> and <c>X-Tool-Client-Name</c> carry. It is kept with a waiting request so the worker can speak for it after the client was blocked or deleted here.</summary>
-public sealed record ToolClient(Guid Id, string Name, string? Chat = null)
+/// <summary>
+/// The caller of a JulOS door and how JulOS knows it. An agent (<see cref="Kind"/> <c>agent</c>) is a client JulOS knows: the id and the name go in the headers <c>X-Tool-Client</c> and <c>X-Tool-Client-Name</c>, <see cref="Chat"/> is the derived id of the chat of the
+/// call (none for the worker, which runs after the agent left). A card (<see cref="Kind"/> <c>card</c>, <see cref="Card"/>) is a press of the person on a suggestion card of this app: there is no client, so NO client headers are sent and the statement says kind card and
+/// never <c>outside</c>, <c>chat</c> or a step-up. One code path of <see cref="JulosStatements"/> serves both. It is kept with a waiting request so the worker can speak for it after the client was blocked or deleted here.
+/// </summary>
+public sealed record ToolClient(Guid Id, string Name, string? Chat = null, string Kind = ToolClient.AgentKind)
 {
+    public const string AgentKind = "agent", CardKind = "card";
+
     public static ToolClient Of(McpClient c) => new(c.Id, c.Name, c.Chat);
+
+    /// <summary>The caller of a suggestion card: no id, no name, no headers.</summary>
+    public static ToolClient ForCard { get; } = new(Guid.Empty, "card", null, CardKind);
+
+    public bool IsCard => Kind == CardKind;
 }
+
+/// <summary>The confirmation JulOS takes for a card: the id of the card (used once at JulOS) and the moment of the press (UTC; JulOS refuses one older than 60 seconds or more than 5 seconds ahead).</summary>
+public sealed record CardConfirmation(Guid Id, DateTimeOffset ConfirmedAt);
 
 /// <summary>The answer of a key door of JulOS: the value, or the stable code JulOS refused with (<c>not_permitted</c>, <c>approval_not_usable</c>, ...), or <see cref="JulosCodes.Unavailable"/> when it could not be asked at all.</summary>
 public readonly record struct JulosAnswer<T>(T? Value, string? Code, int Status)
@@ -22,6 +36,8 @@ public static class JulosCodes
     /// <summary>JulOS is not connected, not reachable, or answered something that is no JSON of its doors. Nothing was decided.</summary>
     public const string Unavailable = "julos_unavailable";
     public const string NotPermitted = "not_permitted";
+    /// <summary>The refusals of a card press at JulOS: the card id was used before (409), the press is too old or ahead (400), the danger is critical (400). Nothing runs for any of them.</summary>
+    public const string CardUsed = "card_used", CardStale = "card_stale", CriticalRefused = "critical_refused";
 }
 
 /// <summary>A statement JulOS signed for ONE call, and the mode JulOS chose (<c>read</c>, <c>approved</c>, <c>freed</c>, <c>chat</c>). The mode is only ever read here, never set and never used to decide anything.</summary>
@@ -62,8 +78,11 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
             request.Content = new StringContent(Encoding.UTF8.GetString(ms.ToArray()), Encoding.UTF8, "application/json");
         }
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", julos.Key);
-        request.Headers.TryAddWithoutValidation("X-Tool-Client", client.Id.ToString());
-        request.Headers.TryAddWithoutValidation("X-Tool-Client-Name", Uri.EscapeDataString(client.Name));
+        if (!client.IsCard)          // a card has no client: JulOS knows the press by its card id, never by a header
+        {
+            request.Headers.TryAddWithoutValidation("X-Tool-Client", client.Id.ToString());
+            request.Headers.TryAddWithoutValidation("X-Tool-Client-Name", Uri.EscapeDataString(client.Name));
+        }
         try
         {
             using var response = await h.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -97,10 +116,13 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
     {
         var answer = await SendAsync(client, HttpMethod.Post, "/statement", w =>
         {
-            w.WriteString("sub", sub.ToString()); w.WriteString("app", appOrigin); w.WriteString("kind", "agent"); w.WriteString("tool", tool);
+            w.WriteString("sub", sub.ToString()); w.WriteString("app", appOrigin); w.WriteString("kind", client.Kind); w.WriteString("tool", tool);
             w.WritePropertyName("arguments"); WriteArguments(w, arguments);
-            w.WriteBoolean("outside", true);
-            if (client.Chat is { } chat) w.WriteString("chat", chat);
+            if (!client.IsCard)
+            {
+                w.WriteBoolean("outside", true);
+                if (client.Chat is { } chat) w.WriteString("chat", chat);
+            }
             if (proposal is { } p) w.WriteString("proposal", p.ToString());
         }, false, ct);
         if (!answer.Ok) return new(null, answer.Code, answer.Status);
@@ -125,17 +147,27 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
         else arguments.WriteTo(w);
     }
 
-    /// <summary>Asks the person to approve a write: JulOS hashes and seals the arguments itself. <paramref name="danger"/> is <c>routine</c> or <c>dangerous</c> (never critical: JulOS refuses it). The preview and the title are what the app said, passed on as text.</summary>
-    public async Task<JulosAnswer<ProposalGrant>> ProposeAsync(ToolClient client, Guid sub, string appOrigin, string tool, string? title, string danger, JsonElement arguments, string? preview, CancellationToken ct)
+    /// <summary>
+    /// Asks the person to approve a write: JulOS hashes and seals the arguments itself. <paramref name="danger"/> is <c>routine</c> or <c>dangerous</c> (never critical: JulOS refuses it). The preview and the title are passed on as text.
+    /// For a card caller (<see cref="ToolClient.ForCard"/>) <paramref name="card"/> is the press: JulOS takes it as the person's yes and answers <c>approved</c> at once (or <c>waiting</c>: over its limit of 30 an hour, the person's switch off, or a dangerous tool).
+    /// </summary>
+    public async Task<JulosAnswer<ProposalGrant>> ProposeAsync(ToolClient client, Guid sub, string appOrigin, string tool, string? title, string danger, JsonElement arguments, string? preview, CancellationToken ct, CardConfirmation? card = null)
     {
+        if (client.IsCard != (card is not null)) throw new ArgumentException("A card caller proposes with a card confirmation, an agent without one.", nameof(card));
         var answer = await SendAsync(client, HttpMethod.Post, "/proposals", w =>
         {
-            w.WriteString("sub", sub.ToString()); w.WriteString("app", appOrigin); w.WriteString("kind", "agent"); w.WriteString("tool", tool);
-            if (client.Chat is { } chat) w.WriteString("chat", chat);
+            w.WriteString("sub", sub.ToString()); w.WriteString("app", appOrigin); w.WriteString("kind", client.Kind); w.WriteString("tool", tool);
+            if (!client.IsCard && client.Chat is { } chat) w.WriteString("chat", chat);
             if (title is not null) w.WriteString("title", title);
             w.WriteString("danger", danger);
             w.WritePropertyName("arguments"); WriteArguments(w, arguments);
             if (preview is not null) w.WriteString("preview", preview);
+            if (card is not null)
+            {
+                w.WriteStartObject("card"); w.WriteString("id", card.Id.ToString());
+                w.WriteString("confirmedAt", card.ConfirmedAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture));
+                w.WriteEndObject();
+            }
         }, false, ct);
         if (!answer.Ok) return new(null, answer.Code, answer.Status);
         using var doc = answer.Value!;

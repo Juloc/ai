@@ -14,7 +14,7 @@ namespace Ai;
 /// Nothing is run for a client that was blocked, expired or deleted here since, whose person changed, or while the door is switched off (<see cref="McpRunGate"/>); nothing is retried after an unclear failure. A request marked
 /// "cancel" (its client was blocked, deleted or re-keyed, or the door switched off) is ended at JulOS (<c>client_blocked</c>) so the person is never asked to allow what can not run. From the moment the worker takes a request to its end nothing stops it halfway. This worker holds no value longer than the one call it makes, and writes <c>approval_done</c> to the history.
 /// </summary>
-public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos, AppSource apps, McpRunGate gate, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalWorker> log) : BackgroundService
+public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos, ApprovedRun run, SuggestionApprovals cards, AppSource apps, McpRunGate gate, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalWorker> log) : BackgroundService
 {
     private const int PerTurn = 20;
 
@@ -42,6 +42,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             ct.ThrowIfCancellationRequested();
             await LookAsync(row, ct);
         }
+        if (!ct.IsCancellationRequested) await cards.RunOnceAsync(ct);          // the suggestion cards JulOS holds for a person's approval go the same steps (docs/SUGGEST-PLAN.md); not when the app is stopping: the begun run above was finished, a turn that has not begun is left for the next start
     }
 
     /// <summary>Ends the requests marked "cancel" at JulOS and forgets them (also called right after the services that shut a door: block, delete, re-key, switch off). JulOS not reached: the row stays for the next turn.</summary>
@@ -57,26 +58,15 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
     private async Task LookAsync(McpApproval row, CancellationToken ct)
     {
         var who = new ToolClient(row.ClientId, row.ClientName);
-        if (!row.ToldGone)
+        var look = await run.LookAsync(who, row.Id, row.ToldGone, () => store.ToldGoneAsync(row.Id, ct), ct);
+        switch (look.Look)
         {
-            var told = await julos.GoneAsync(who, row.Id, ct);
-            if (!told.Ok) { if (told.Status == 404) await store.RemoveAsync(row.Id, ct); return; }          // JulOS does not know it: forgotten; any other failure: next turn
-            await store.ToldGoneAsync(row.Id, ct);
-        }
-        var state = await julos.StateAsync(who, row.Id, 0, ct);
-        if (!state.Ok) { if (state.Status == 404) await store.RemoveAsync(row.Id, ct); return; }
-        switch (state.Value!.State)
-        {
-            case "waiting": return;
-            case "approved":
-                if (!state.Value.Gone) return;          // JulOS says a call asked again and waits for it: that call runs it, not the worker
-                await RunAsync(row, who, ct);
-                return;
-            default: await store.RemoveAsync(row.Id, ct); return;          // denied, expired, cancelled, used, failed: nothing more to do
+            case GoneLook.Run: await RunAsync(row, who, ct); return;
+            case GoneLook.Forget: await store.RemoveAsync(row.Id, ct); return;          // JulOS does not know it, or it ended (denied, expired, cancelled, used, failed): nothing more to do
         }
     }
 
-    /// <summary>The run of one approved "gone" request. The values live in this method only. From the take to the end the shutdown token is NOT passed on: a write that was begun is finished and told.</summary>
+    /// <summary>The run of one approved "gone" request. The values live in the shared step only. From the take to the end the shutdown token is NOT passed on: a write that was begun is finished and told.</summary>
     private async Task RunAsync(McpApproval row, ToolClient who, CancellationToken stop)
     {
         var none = CancellationToken.None;
@@ -87,29 +77,13 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             await store.RemoveAsync(row.Id, none);
             return;
         }
-        var values = await julos.ValuesAsync(who, row.Id, none);
-        if (!values.Ok || values.Value!.Tool != row.Tool)
-        {
-            // never forgotten silently: JulOS is told why nothing ran (the request is then not left approved for nobody)
-            await julos.EndAsync(who, row.Id, values.Ok ? "tool_mismatch" : values.Code == "values_not_available" ? "values_not_available" : "values_unavailable", none);
-            await store.RemoveAsync(row.Id, none);
-            return;
-        }
         var shown = (await apps.AppsAsync(who, none)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
-        SourceReply reply;
+        var end = await run.RunGoneAsync(who, row.Id, now.Sub, row.AppOrigin, row.Tool, none);
+        if (end.NotUsable || !end.Ran) { await store.RemoveAsync(row.Id, none); return; }          // not usable: someone else used it, not ours to end or to report; not run: JulOS was told why
         try
         {
-            using var args = JsonDocument.Parse(values.Value.ArgumentsJson);
-            reply = await apps.CallOnceAsync(who, now.Sub, row.AppOrigin, row.Tool, args.RootElement, row.Id, none);
-        }
-        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: a call of the worker failed ({Type})", e.GetType().Name); reply = SourceReply.NoAnswer; }
-        if (reply.Refused == "approval_not_usable") { await store.RemoveAsync(row.Id, none); return; }          // someone else used it: not ours to end or to report
-        var code = reply.Unclear ? "unclear" : !reply.Reached ? "source_unavailable" : reply.Error is not null ? "source_error" : reply.Result is { } x && x.ValueKind == JsonValueKind.Object && x.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
-        try
-        {
-            await julos.EndAsync(who, row.Id, code, none);          // never retried, whatever the answer was
             await store.RemoveAsync(row.Id, none);
-            await audit.AddAsync(row.ClientName, shown, reply.Unclear ? "approval_unclear" : "approval_done", none);
+            await audit.AddAsync(row.ClientName, shown, end.Unclear ? "approval_unclear" : "approval_done", none);
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogError("Approvals: the end of a request could not be written ({Type})", e.GetType().Name); }
     }

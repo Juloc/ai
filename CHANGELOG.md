@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Suggestion cards.** The AI can propose a concrete step as a card, in the chat and under the morning or evening note: "Aufgabe anlegen: Zug buchen" with the buttons "Anlegen" and "Nein". Nothing is created before you press "Anlegen"; the press is your yes, there is no second approval in JulOS. A dangerous step never becomes a card. If JulOS asks you itself (many cards in an hour, or your switch in JulOS is off) the card says "Wartet auf Freigabe in JulOS" and runs after you allowed it there. Cards are yours alone and are removed after 30 days. First for To-Do and Calendar entries.
+
 ## 0.6.0-dev.1 (2026-12-15, dev release)
 
 - **One-click install from the JulOS store: the AI app hands JulOS its key.** After the install link, the app makes a key with the right `apps.manage` and gives it to JulOS once (`POST /api/ai/v1/handover`), so JulOS can make app entries here without any step by you. It is done again after a new link, and stops for good for a link that did not come from the store. The key is never logged or kept.

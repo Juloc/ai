@@ -13,7 +13,9 @@ namespace Ai;
 public sealed record ChatCursor(DateTimeOffset At, Guid Id);
 public sealed record ChatListRequest(ChatCursor? After = null);
 public sealed record ChatListView(IReadOnlyList<ChatConversation> Chats, ChatCursor? Next);
-public sealed record ChatView(ChatConversation Chat, IReadOnlyList<ChatMessage> Messages, bool Truncated);
+public sealed record ChatView(ChatConversation Chat, IReadOnlyList<ChatMessage> Messages, bool Truncated, IReadOnlyList<SuggestionRow> Suggestions);
+/// <summary>The messages after one message of a chat and the suggestion cards of the chat (the thread writes the card where its step stands).</summary>
+public sealed record ChatAfterView(IReadOnlyList<ChatMessage> Messages, IReadOnlyList<SuggestionRow> Suggestions);
 public sealed record ChatAfter(Guid Id, Guid After);
 public sealed record ChatRename(Guid Id, string Title);
 
@@ -45,10 +47,11 @@ public sealed class ReadChat : Service<Guid, ChatView>
         var chat = batch.Add($"select {ChatStore.ConversationColumns} from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => ChatStore.ReadConversation(r), c.In, c.UserId);
         var messages = batch.Add($"select {ChatStore.MessageColumns} from (select {ChatStore.MessageColumns}, seq from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2 and deleted_at is null) order by seq desc limit {Shown + 1}) t order by seq",
             r => ChatStore.ReadMessage(r), c.In, c.UserId);
+        var cards = batch.Add(SuggestionSql.ForChat, r => SuggestionStore.Read(r), c.In, c.UserId);
         await batch.RunAsync(c.Ct);
         if (chat.Items.Count != 1) return Error.NotFound();
         var all = messages.Items;
-        return new ChatView(chat.Items[0], all.Count > Shown ? [.. all.Skip(1)] : all, all.Count > Shown);
+        return new ChatView(chat.Items[0], all.Count > Shown ? [.. all.Skip(1)] : all, all.Count > Shown, cards.Items);
     }
 }
 
@@ -69,19 +72,20 @@ public sealed class ReadChatTitle : Service<Guid, string>
 
 /// <summary>The messages that came after one message of a chat (the turn that message started): what the page swaps in when the answer is done.</summary>
 [NoTool("it shows the private chats of a person")]
-public sealed class ReadChatAfter : Service<ChatAfter, IReadOnlyList<ChatMessage>>
+public sealed class ReadChatAfter : Service<ChatAfter, ChatAfterView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");
 
-    protected override async ValueTask<Result<IReadOnlyList<ChatMessage>>> Run(Call<ChatAfter> c)
+    protected override async ValueTask<Result<ChatAfterView>> Run(Call<ChatAfter> c)
     {
         var batch = c.Sql.Batch();
         var chat = batch.Add("select id from chat_conversations where id = $1 and user_id = $2 and deleted_at is null", r => r.GetGuid(0), c.In.Id, c.UserId);
         var rows = batch.Add($"select {ChatStore.MessageColumns} from chat_messages where conversation_id = $1 and exists (select 1 from chat_conversations where id = $1 and user_id = $2 and deleted_at is null) and seq > (select seq from chat_messages where id = $3 and conversation_id = $1) order by seq limit {ChatRules.MaxTurnRows}",
             r => ChatStore.ReadMessage(r), c.In.Id, c.UserId, c.In.After);
+        var cards = batch.Add(SuggestionSql.ForChat, r => SuggestionStore.Read(r), c.In.Id, c.UserId);
         await batch.RunAsync(c.Ct);
         if (chat.Items.Count != 1) return Error.NotFound();
-        return rows.Items;
+        return new ChatAfterView(rows.Items, cards.Items);
     }
 }
 

@@ -45,7 +45,7 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
         {
             h.Open(Tag.P); h.Class("thread-empty"u8); h.T("chat.start"); h.Close(Tag.P);
         }
-        new ChatThread(view.Messages).Write(ref h);
+        new ChatThread(view.Messages, view.Suggestions).Write(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("live"u8); h.Set(Attr.Id, "live"); h.Set(Attr.Role, "log"); h.Flag(Attr.Hidden); h.Close(Tag.Div);
 
