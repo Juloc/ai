@@ -35,8 +35,9 @@ public sealed class ChatAgentStore(DataSources data)
     }
 }
 
-/// <summary>One tool the model may use: the name as the door shows it (<c>julos.hosts_list</c>, <c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).</summary>
-public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false);
+/// <summary>One tool the model may use: the name as the door shows it (<c>julos.hosts_list</c>, <c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).
+/// <see cref="Transient"/> is the tool's own <c>_meta.transient</c> (its answer is only for the moment, TOOL-01).</summary>
+public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false);
 
 /// <summary>The tools of one turn: the agent (null when the tools are off), the tools with their provider-safe names, and why there are none (<see cref="Off"/>: a code with a text).</summary>
 public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tools, ToolNameMap Names, string? Off)
@@ -51,8 +52,13 @@ public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tool
     }
 }
 
-/// <summary>What one tool call came to: <see cref="State"/> is ok, error, denied, ended, unclear, not_permitted, unavailable, unknown_tool or blocked; <see cref="Text"/> is the result as data (capped at 8 KB) or a short sentence.</summary>
-public sealed record ChatToolResult(string State, string Text);
+/// <summary>What one tool call came to: <see cref="State"/> is ok, error, denied, ended, unclear, not_permitted, unavailable, unknown_tool or blocked; <see cref="Text"/> is the result as data (capped at 8 KB) or a short sentence.
+/// <see cref="Transient"/>: the result (or its tool) carries <c>_meta.transient</c>; the model sees <see cref="Text"/> in this turn only, and the chat stores <see cref="Kept"/> (a short line, never the content).</summary>
+public sealed record ChatToolResult(string State, string Text, bool Transient = false)
+{
+    /// <summary>What is stored and handed to later turns.</summary>
+    public string Kept => Transient ? ChatRules.TransientLine(Text) : Text;
+}
 
 /// <summary>
 /// The tools of the chat: the same paths as the door of the agents (<see cref="McpRoutes"/>): JulOS and the apps of the family through <see cref="JulosSource"/> and <see cref="AppSource"/>, every call with a statement JulOS signs for this agent and its person,
@@ -100,7 +106,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             if (t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() is not { Length: > 0 } name) continue;
             var description = t.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "";
             tools.Add(new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}",
-                t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object && an.TryGetProperty("readOnlyHint", out var ro) && ro.ValueKind == JsonValueKind.True));
+                t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object && an.TryGetProperty("readOnlyHint", out var ro) && ro.ValueKind == JsonValueKind.True,
+                IsTransient(t)));
         }
         return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null);
     }
@@ -126,7 +133,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         try
         {
             if (McpRules.IsJulosTool(name)) reply = await julos.CallAsync(client, name[McpRules.JulosPrefix.Length..], args, ct);
-            else if (await apps.ResolveAsync(name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
+            else if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }
@@ -134,8 +141,13 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         // the approval flow wrote its own lines (where they happen, also for a worker that runs after the person left); every other result gets its line here, as at the door
         var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
         if (!flowWroteIt && !await AuditAsync(client, name, reply.ResultCode)) return new ChatToolResult("error", "The history could not be written; the tool result was held back.");
-        return Describe(reply);
+        var described = Describe(reply);
+        return described.State is "ok" or "error" && set.Tools.First(t => t.Name == name).Transient ? described with { Transient = true } : described;
     }
+
+    /// <summary>True when an object carries <c>"_meta": {"transient": true}</c> (a list entry or a result, TOOL-01).</summary>
+    internal static bool IsTransient(JsonElement e) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty("_meta", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("transient", out var t) && t.ValueKind == JsonValueKind.True;
 
     /// <summary>The state and the text of a source's answer, pure: text parts of the result joined, capped at 8 KB.</summary>
     public static ChatToolResult Describe(SourceReply reply)
@@ -162,6 +174,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
                         if (sb.Length > ChatRules.MaxToolResultBytes) break;          // more than the cap is never needed
                     }
         }
-        return new ChatToolResult(state ?? (isError ? "error" : "ok"), ChatRules.CapToolResult(sb.ToString()));
+        var final = state ?? (isError ? "error" : "ok");
+        return new ChatToolResult(final, ChatRules.CapToolResult(sb.ToString()), final is "ok" or "error" && reply.Result is { } r && IsTransient(r));
     }
 }

@@ -5,10 +5,13 @@ using Base.Accounts;
 
 namespace Ai.Integrations;
 
-/// <summary>An app that offers its tools through this door: its connection (the address, the key the base keeps) and the prefix its tools carry (<c>notes_</c>).</summary>
-public sealed record AppRef(ConnectionRow Row, string Prefix)
+/// <summary>
+/// An app that offers its tools through this door: its address, its name and the prefix its tools carry (<c>notes_</c>). <see cref="Row"/> is the AI app's own connection to it (the key the base keeps); it is null for an app that only JulOS's list named: such an app is
+/// called with the statement alone (<see cref="StatementOnly"/>), no Authorization header at all.
+/// </summary>
+public sealed record AppRef(ConnectionRow? Row, string Origin, string Name, string Prefix)
 {
-    public string Origin => Row.Origin;
+    public bool StatementOnly => Row is null;
 }
 
 /// <summary>What the tools of all apps came to: the tools (names already prefixed) and the apps that could not be listed, with the code (an app JulOS refused with <c>not_permitted</c> is HIDDEN: its tools are simply not there).</summary>
@@ -34,7 +37,7 @@ public interface IAppCaller
 /// <summary>
 /// The tools of the other apps of the family, through this door (docs/MCP.md): an app that offers connect with the right <c>tools</c> has its base tool door at <c>POST {app}/api/mcp/v1</c>. This app never lets the agent in as a person by itself: for every
 /// <c>initialize</c>, <c>tools/list</c> and <c>tools/call</c> it asks JulOS for a FRESH statement for exactly the params or arguments it is about to send (<see cref="JulosStatements"/>) and sends the app <c>Authorization: Bearer &lt;key of the connect&gt;</c> and
-/// <c>X-Hub-Statement</c>. JulOS decides the mode (read, approved, freed) and whether the person's client may use the app at all; the app decides what the mode allows. This class only carries, prefixes the names and hides.
+/// <c>X-Hub-Statement</c>; an app that only JulOS's list names (<c>GET /api/tools/v1/apps</c>, no own connection) gets the statement alone. JulOS decides the mode (read, approved, freed) and whether the person's client may use the app at all; the app decides what the mode allows. This class only carries, prefixes the names and hides.
 /// <list type="bullet">
 /// <item><b>Names:</b> <c>&lt;app&gt;_&lt;tool&gt;</c>, at most 64 characters (<see cref="McpRules.Prefixes"/>); a tool name that does not fit is left out.</item>
 /// <item><b>Hidden:</b> an app JulOS answers <c>not_permitted</c> for (the person's client has level none there) does not appear in <c>tools/list</c>, and a call to it is refused <c>not_permitted</c>.</item>
@@ -47,21 +50,57 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     public const string DoorPath = "/api/mcp/v1";
     private const int MaxPages = 10;
 
+    /// <summary>The origin of this app as a request reached it (noted by the door); the list of JulOS never names it (JulOS leaves this app out), a line that does is dropped all the same.</summary>
+    public string? OwnOrigin { get; set; }
+
+    /// <summary>The apps this app has its own connection to (key and statement), no trip. Everything that calls or lists an app asks <see cref="AppsAsync(ToolClient, CancellationToken)"/>.</summary>
     public async Task<IReadOnlyList<AppRef>> AppsAsync(CancellationToken ct)
     {
         var rows = await store.AppsAsync(ct);
         var prefixes = McpRules.Prefixes(rows.Select(r => r.Origin));
-        return [.. rows.Select(r => new AppRef(r, prefixes[r.Origin]))];
+        return [.. rows.Select(r => new AppRef(r, r.Origin, r.Name, prefixes[r.Origin]))];
+    }
+
+    /// <summary>
+    /// The targets for this client: the own connections (their key and a statement) and the apps JulOS's list names that have no own connection (a statement alone). The prefixes are made for the union. JulOS not reachable or the list refused: only the own connections.
+    /// The list is asked once per call of this method and never kept.
+    /// </summary>
+    public async Task<IReadOnlyList<AppRef>> AppsAsync(ToolClient client, CancellationToken ct)
+    {
+        var rows = await store.AppsAsync(ct);
+        var listed = await ListedAsync(client, rows, ct);
+        var prefixes = McpRules.Prefixes(rows.Select(r => r.Origin).Concat(listed.Select(l => l.Origin)));
+        return [.. rows.Select(r => new AppRef(r, r.Origin, r.Name, prefixes[r.Origin])), .. listed.Select(l => new AppRef(null, l.Origin, l.Name, prefixes[l.Origin]))];
+    }
+
+    private async Task<IReadOnlyList<(string Origin, string Name)>> ListedAsync(ToolClient client, IReadOnlyList<ConnectionRow> own, CancellationToken ct)
+    {
+        var answer = await julos.AppsAsync(client, ct);
+        if (!answer.Ok) { if (answer.Code != JulosCodes.Unavailable) log.LogWarning("Apps: the list of JulOS was refused ({Code})", answer.Code); return []; }
+        var hub = ConnectRules.OriginOf((await store.RowAsync(ct))?.Origin);
+        var have = own.Select(r => ConnectRules.OriginOf(r.Origin)).ToHashSet(StringComparer.Ordinal);
+        var kept = new List<(string Origin, string Name)>();
+        foreach (var l in answer.Value!)
+        {
+            var o = l.Origin;
+            var code = o is null || ConnectRules.OriginOf(o) != o || !o.StartsWith("https://", StringComparison.Ordinal) ? "bad_origin" : o == hub ? "is_julos" : o == OwnOrigin ? "is_self" : null;
+            if (code is not null) { log.LogWarning("Apps: an entry of the list of JulOS was dropped ({Code})", code); continue; }
+            if (have.Contains(o) || kept.Any(k => k.Origin == o)) continue;          // an own connection wins; one entry per address
+            kept.Add((o!, ConnectRules.NameProblem(l.Name) is null ? l.Name!.Trim() : o!));
+        }
+        return kept;
     }
 
     // ---- one request to an app ----
 
     private async Task<SourceReply> PostAsync(AppRef app, StatementGrant grant, string body, CancellationToken ct)
     {
-        if (await store.GetAsync(app.Row, ct) is not { } conn) return SourceReply.Unavailable;
+        // an app of JulOS's list has no key here: the statement alone is the proof (no Authorization header at all)
+        var conn = app.Row is null ? null : await store.GetAsync(app.Row, ct);
+        if (app.Row is not null && conn is null) return SourceReply.Unavailable;
         using var h = http.Create();
-        using var request = new HttpRequestMessage(HttpMethod.Post, conn.Base.TrimEnd('/') + DoorPath) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", conn.Key);
+        using var request = new HttpRequestMessage(HttpMethod.Post, (conn?.Base ?? app.Origin).TrimEnd('/') + DoorPath) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (conn is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", conn.Key);
         request.Headers.TryAddWithoutValidation("X-Hub-Statement", grant.Jwt);
         try
         {
@@ -122,12 +161,16 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     /// <summary>The tools of every app, names prefixed. Every page of every app has its own statement. An app that cannot be asked is named in <see cref="AppListing.Skipped"/> and has no tools in the list.</summary>
     public async Task<AppListing> ListAsync(McpClient client, CancellationToken ct)
     {
-        var apps = await AppsAsync(ct);
+        if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub)
+        {
+            var own = await AppsAsync(ct);          // no person: no statements, and no list of JulOS either
+            return new([], [.. own.Select(a => (a.Origin, JulosCodes.NotPermitted))]);
+        }
+        var apps = await AppsAsync(ToolClient.Of(client), ct);
         if (apps.Count == 0) return new([], []);
-        if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return new([], [.. apps.Select(a => (a.Origin, JulosCodes.NotPermitted))]);
         var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, ct)));
         return new([.. one.SelectMany(o => o.Tools)], [.. one.Where(o => o.Code is not null).Select(o => (o.App, o.Code!))],
-            [.. apps.Select((a, i) => new AppListed(a.Origin, a.Row.Name, one[i].Tools.Count, one[i].Code))]);
+            [.. apps.Select((a, i) => new AppListed(a.Origin, a.Name, one[i].Tools.Count, one[i].Code))]);
     }
 
     private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, CancellationToken ct)
@@ -165,16 +208,20 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     // ---- tools/call ----
 
     /// <summary>The app a prefixed name belongs to, with the tool's own name; null when no connected app has this prefix.</summary>
-    public async Task<(AppRef App, string Tool)?> ResolveAsync(string? name, CancellationToken ct)
+    public async Task<(AppRef App, string Tool)?> ResolveAsync(McpClient client, string? name, CancellationToken ct)
     {
         if (McpRules.SplitAppTool(name) is not { } split) return null;
-        return (await AppsAsync(ct)).FirstOrDefault(a => a.Prefix == split.Prefix) is { } app ? (app, split.Tool) : null;
+        return (await AppsAsync(ToolClient.Of(client), ct)).FirstOrDefault(a => a.Prefix == split.Prefix) is { } app ? (app, split.Tool) : null;
     }
 
     public async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct)
     {
-        var app = (await AppsAsync(ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
-        if (app is null) return SourceReply.Unavailable;
+        var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
+        return app is null ? SourceReply.Unavailable : await CallOnceAsync(client, sub, app, tool, arguments, proposal, ct);
+    }
+
+    private async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, AppRef app, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct)
+    {
         var grant = await julos.StatementAsync(client, sub, app.Origin, tool, arguments, proposal, ct);
         // JulOS gave no answer to the request for the approved statement: it may have used the approval up, so it is not known whether anything can have run. A clear refusal (a code) is clear.
         if (!grant.Ok) return grant.Code == JulosCodes.Unavailable ? (proposal is not null ? SourceReply.NoAnswer : SourceReply.Unavailable) : SourceReply.Refusal(grant.Code!);
@@ -192,7 +239,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     public async Task<SourceReply> CallAsync(McpClient client, AppRef app, string tool, string shownName, JsonElement arguments, IMcpProgress? progress, CancellationToken ct)
     {
         if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return SourceReply.Refusal(JulosCodes.NotPermitted);
-        var first = await CallOnceAsync(ToolClient.Of(client), sub, app.Origin, tool, arguments, null, ct);
+        var first = await CallOnceAsync(ToolClient.Of(client), sub, app, tool, arguments, null, ct);
         if (ApprovalFlow.RefusalOf(first) is not { } refusal) return first;
         return await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, progress, ct);
     }
@@ -201,7 +248,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     {
         try
         {
-            var app = (await AppsAsync(ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
+            var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
             if (app is null) return "routine";
             string? cursor = null;
             for (var page = 0; page < MaxPages; page++)

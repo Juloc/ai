@@ -18,6 +18,7 @@ namespace Ai.Tests;
 public sealed class McpTests
 {
     internal const string JulosKey = "jos_tool_fake-julos-key-0123456789abcdef";
+    internal const string HubKey = "jos_hub_fake-hub-key-0123456789abcdef";
 
     /// <summary>The tool door of JulOS in memory: records what it is sent, answers like JulOS's door would.</summary>
     internal sealed class FakeJulos : HttpMessageHandler
@@ -25,6 +26,10 @@ public sealed class McpTests
         public readonly List<(string Method, string Path, string? Auth, string? Client, string? ClientName, string Body)> Calls = [];
         public string CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"hosts\":[]}"}],"isError":false}}""";
         public bool Down;
+        /// <summary>The handover door (<c>POST /api/ai/v1/handover</c>, HubHandoverTests): the status it answers with (204 done, 403 not_store_install, 500 ...) while the Bearer is the hub key; any other Bearer is 401.</summary>
+        public int HandoverStatus = 204;
+        /// <summary>When set, the tool list is this answer instead of the two tools below (a tool marked transient, TOOL-01).</summary>
+        public string? ListJson;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
@@ -34,10 +39,13 @@ public sealed class McpTests
                 req.Headers.TryGetValues("X-Tool-Client-Name", out var n) ? n.Single() : null, body));
             HttpResponseMessage Json(string s) => new(HttpStatusCode.OK) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
             var path = req.RequestUri.AbsolutePath;
+            if (path == "/api/ai/v1/handover")
+                return req.Headers.Authorization?.ToString() != "Bearer " + HubKey ? new(HttpStatusCode.Unauthorized)
+                    : new((HttpStatusCode)HandoverStatus) { Content = HandoverStatus == 403 ? new StringContent("""{"error":{"code":"not_store_install"}}""", Encoding.UTF8, "application/json") : null };
             if (path != "/api/tools/v1" || req.Headers.Authorization?.ToString() != "Bearer " + JulosKey) return new(HttpStatusCode.Unauthorized);
             using var doc = JsonDocument.Parse(body);
             return doc.RootElement.GetProperty("method").GetString() == "tools/list"
-                ? Json("""{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}""")
+                ? Json(ListJson ?? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}""")
                 : Json(CallResult);
         }
     }
@@ -262,9 +270,9 @@ public sealed class McpTests
         // a tool that is not from a source: unknown, and its name is never in the history
         var unknown = await Rpc(env, key, """{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"evil;drop table","arguments":{}}}""");
         Assert.Equal("unknown_tool", await RpcCode(unknown));
-        var callsBefore = julos.Calls.Count;
+        var callsBefore = julos.Calls.Count(c => c.Path != "/api/tools/v1/apps");          // asking JulOS for its list of apps (to know the prefixes) is no tool call
         Assert.Equal("unknown_tool", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"hosts_list"}}""")));      // without the prefix
-        Assert.Equal(callsBefore, julos.Calls.Count);
+        Assert.Equal(callsBefore, julos.Calls.Count(c => c.Path != "/api/tools/v1/apps"));
 
         // the history: client, tool, result; never an argument or an answer
         var dump = await env.DumpAsync();

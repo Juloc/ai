@@ -125,6 +125,7 @@ public static class McpRoutes
         if (key is null) { limiter.Fail(address); await Error(ctx, 401, null, -32001, "missing_key", "Authorization: Bearer <key> is missing."); return; }
         var client = await clients.FindByKeyAsync(key, ct);
         if (client is null) { limiter.Fail(address); await Error(ctx, 401, null, -32001, "invalid_key", "The key is not valid."); return; }
+        sp.GetRequiredService<AppSource>().OwnOrigin = ConnectRules.OriginOf(ctx.Request.Scheme + "://" + ctx.Request.Host.Value);          // so a line of JulOS's list that names this app is dropped
 
         async Task<bool> Audit(string tool, string result)
         {
@@ -235,7 +236,7 @@ public static class McpRoutes
                     {
                         if (name == McpRules.ApprovalWaitTool) reply = await ApprovalWaitAsync(sp, ctx, client, p, args, ct);
                         else if (McpRules.IsJulosTool(name)) reply = await julos.CallAsync(client, name![McpRules.JulosPrefix.Length..], args, ct);
-                        else if (await apps.ResolveAsync(name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name!, args, McpStream.For(ctx, p), ct);
+                        else if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name!, args, McpStream.For(ctx, p), ct);
                         else
                         {
                             await Audit("unknown", "unknown_tool");       // never the name from the call

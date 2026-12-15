@@ -24,6 +24,8 @@ public static class AccountsModule
         services.AddSingleton(new SetupCode(fixedSetupCode));
         services.AddSingleton<EmergencyAccess>();           // closed until a file in the data folder opens it at the start (decision 384)
         services.AddSingleton<UserStore>();
+        services.AddSingleton<RowSecret>();                 // a secret of an app's own row, bound to its table and row (decision 582)
+        services.AddSingleton<HubPeople>();                 // person to hub sub, the public read of the link (decision 579)
         services.AddSingleton<SessionStore>();
         services.AddSingleton<SignInStepStore>();       // the pending second step of a sign-in (AUTH-06, decision 417)
         services.AddSingleton<RememberedDeviceStore>();     // the devices a person asked the sign-in to remember for 30 days (AUTH-18, decision 419)
@@ -49,6 +51,7 @@ public static class AccountsModule
         services.TryAddSingleton(ConnectOptions.Off);       // an app that offers connect (BaseAppOptions.Connect) registers its options before this call (CONTRACT-03)
         services.AddSingleton<ConnectStore>();
         services.AddSingleton<ConnectedApps>();
+        services.AddSingleton<HubGrantKeys>();       // the key an app hands to the hub it is linked to, from its own code (decision 752)
         services.AddSingleton<AppConnectionStore>();       // the asking half: the connects this app started and what they made (CONTRACT-03)
         services.AddSingleton<AppConnections>();
         services.AddSingleton<OutsideStore>();            // outside accounts: the clients, the flows, the connections and the queue of tokens to revoke (decision 367)
@@ -68,7 +71,7 @@ internal sealed class SessionPurgeWorker(SessionStore sessions, AccessTokenStore
             do
             {
                 try { await sessions.PurgeAsync(stoppingToken); await tokens.PurgeAsync(stoppingToken); await signInSteps.PurgeAsync(stoppingToken); await devices.PurgeAsync(stoppingToken); limiter.Sweep(); }
-                catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "Removing old sessions failed; it is tried again in an hour"); }
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested) { log.LogWarning(e, "Removing old sessions failed; it is tried again in an hour"); }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }

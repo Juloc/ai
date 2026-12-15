@@ -77,7 +77,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             await store.RemoveAsync(row.Id, none);
             return;
         }
-        var shown = (await apps.AppsAsync(none)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
+        var shown = (await apps.AppsAsync(who, none)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
         var end = await run.RunGoneAsync(who, row.Id, now.Sub, row.AppOrigin, row.Tool, none);
         if (end.NotUsable || !end.Ran) { await store.RemoveAsync(row.Id, none); return; }          // not usable: someone else used it, not ours to end or to report; not run: JulOS was told why
         try

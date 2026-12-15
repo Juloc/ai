@@ -17,7 +17,7 @@ public sealed class SuggestionIntake(AppSource apps, McpClientStore clients, Sug
     {
         if (open.Client is not { } agent) return (null, "unavailable");
         var (tool, title, arguments) = SuggestionRules.Parts(callJson);
-        var listed = await apps.AppsAsync(ct);
+        var listed = await apps.AppsAsync(ToolClient.Of(agent), ct);          // the same union the chat's tool set was made from: an app of JulOS's list (no own connection) can be suggested too
         // the model names a tool as it saw it (the provider-safe form in the chat); the set maps it back to the name behind the prefix
         var name = tool is null ? null : open.Names.Original(tool.Trim()) ?? tool.Trim();
         var (draft, refusal) = SuggestionRules.Check(name, title, arguments, open.Tools, n => McpRules.SplitAppTool(n) is { } s && listed.FirstOrDefault(a => a.Prefix == s.Prefix) is { } app ? (app, s.Tool) : null);

@@ -21,15 +21,18 @@ The door can tell which chat a call belongs to, so JulOS can let the owner appro
 
 ## Sources of tools
 
-All come from the base's connections of kind app (the base's "Connect to another app", `/settings/connect`). Their keys are sealed by the base and leave this app only to the address they belong to.
+All but the apps of JulOS's list come from the base's connections of kind app (the base's "Connect to another app", `/settings/connect`). Their keys are sealed by the base and leave this app only to the address they belong to.
 
 | Source | Which connection | Names | How it is called |
 |---|---|---|---|
 | **JulOS** | the connection of kind app whose address is the hub's (the sign-in centre this app is switched on with, or the connection of kind hub) and nothing else: a right a connection says it holds proves nothing, and without a hub there is no JulOS | `julos.<name>` | `POST {julos}/api/tools/v1` with `X-Tool-Client` and `X-Tool-Client-Name`; JulOS decides levels and shares, the answer passes through unchanged |
 | **Apps** | every other connection of kind app that holds `tools` | `<app>_<tool>` (at most 64 characters) | `POST {app}/api/mcp/v1` with `Bearer <the key of the connect>` and `X-Hub-Statement: <a statement JulOS signed for this call>` |
+| **Apps from JulOS's list** | no connection needed: the apps in the answer of `GET {julos}/api/tools/v1/apps` (the JulOS key, scope `tools`, the headers of the client; `{"apps":[{"app","name","origin"}]}`, every app JulOS has a live link with tools for, never this app) that this app has NO own connection for | `<app>_<tool>` (the prefixes are made for both kinds together) | `POST {app}/api/mcp/v1` with `X-Hub-Statement` **only, no Authorization header**; a fresh statement for every `initialize`, page of `tools/list` and `tools/call`, as above |
 | **This door** | itself | `ai.approval_wait` | see below |
 
 **Connecting JulOS (the order matters):** in *Connect to another app* do it twice, **first "The centre (JulOS)" with "Signing in with the centre", then "Another app" with the right `tools`**. Each connect gives the AI app a new key at JulOS and the older key stops working, and only the key of the second form is the one the tools use; the other way round JulOS refuses the key of the tools. Since JulOS keeps what a connect does not ask about, the second form does not take the sign-in away. Ask JulOS for the right `tools` (JulOS gives `statements` by itself to the key of the AI app it is linked to; this app uses the key, JulOS checks the right). When this app asks, the base sends `client_id` `ai` (the app's own id; the statement's `azp` is compared with it at the apps). **Connecting an app:** ask for `tools`; the app must list `ConnectScope.Tools` and be linked at JulOS (JulOS decides which people and clients may use it).
+
+**The list of JulOS:** asked once for every `tools/list` and every call that has to find its app (never kept); an origin of it is used only when it is a lower case `https` origin (no path, no user) that is neither JulOS nor this app, anything else is dropped and only its code (`bad_origin`, `is_julos`, `is_self`) is logged. The same origin in the list and in an own connection: the own connection wins (its key is sent). JulOS not reachable, a refusal or an answer that is no list: no list targets for that call, the own connections work as before. The hiding rule (`not_permitted`) and the record of the apps an agent saw hold for these apps too.
 
 ### Names
 
@@ -60,6 +63,16 @@ The table `mcp_approvals` holds only the request's id, the client, the app, the 
 ### `ai.approval_wait {id, minutes ≤ 10}`
 
 For a client that gives up on a long call: waits up to `minutes` (1 to 10, 5 when left out) for the request and says `{"id", "state", "gone"}` and nothing else. `id` is a request of this client (the progress notices name it; JulOS answers for the own client only, another is `unknown_request`); without an id it takes the newest open request of this client. It changes nothing and returns no values. The answer of a call that ran after the agent left is not kept: the person sees it at JulOS.
+
+## Handover to JulOS (one-click install)
+
+An app installed from the JulOS store is linked to JulOS by its install link at the first start; the hub grants `signin`, `tools`, `notify` and `aihost`. JulOS then needs a key AT this app with the right `apps.manage` (to make app entries on `/api/system/apps`). `HubHandoverWorker` (every minute) does it: when the hub connection holds `aihost` and no handover is recorded for the hub key of this link, it makes the key with `HubGrantKeys.MakeAsync(["apps.manage"])` (decision 749; a new key replaces the old one) and posts `POST {hub}/api/ai/v1/handover` with `Authorization: Bearer <the hub key>` and the body `{"key":"..."}`. The inner address of the hub is used when it has one; the call goes through the guarded client (`ToolHttp`) like every call to JulOS.
+
+- 204: recorded in `hub_handover` (hub origin, hash of the hub key, state `done`). A new install link or a reconnect makes a new hub key, so the handover is done again.
+- 403 (`not_store_install`: the link did not come from the store): recorded as `refused`, one log line with the code, never tried again for this hub key.
+- 401, 400, 5xx, not reached: tried again after 1 minute, then twice as long up to 1 hour.
+
+The key travels only in the request body: it is never logged and never stored here (the base keeps its hash). The app names `aihost` in `BaseAppOptions.HubScopes` (a tick on the manual connect page); what an install link grants is decided by JulOS.
 
 ## The card caller (suggestion cards)
 

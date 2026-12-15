@@ -22,7 +22,7 @@ public sealed class SuggestionStore(DataSources data, TimeProvider time)
     {
         var id = Ids.New();
         await data.Write.ExecAsync("insert into suggestions (id, user_id, source_kind, source_id, source_message, app, app_name, tool, title, arguments, preview, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12)", ct,
-            id, userId, sourceKind, sourceId, sourceMessage, draft.App.Origin, ChatRules.Fit(draft.App.Row.Name, 100), draft.Tool, draft.Title, draft.ArgumentsJson, draft.Preview, time.GetUtcNow());
+            id, userId, sourceKind, sourceId, sourceMessage, draft.App.Origin, ChatRules.Fit(draft.App.Name, 100), draft.Tool, draft.Title, draft.ArgumentsJson, draft.Preview, time.GetUtcNow());
         return id;
     }
 

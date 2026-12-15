@@ -13,7 +13,7 @@ Migration `014_chat.sql`:
 | `ai_apps` (`builtin`) | the entry **Chat**: the usage of the chat is booked under it, so the usage page and the limits per person see it. It has no usable key and the apps page does not list it. |
 | `mcp_clients` (`kind`) | the built-in agent of a person (`kind = 'chat'`, one per person), see "Tools" |
 
-A tool result is stored (and shown to the model) at most **8 KB**; longer results are cut with a mark. The text of a chat is the person's own data: it is never written to the log, and the usage counters hold only numbers.
+A tool result is shown to the model at most **8 KB** and stored the same size, except a **transient** result (below); longer results are cut with a mark. The text of a chat is the person's own data: it is never written to the log, and the usage counters hold only numbers.
 
 `ChatRules` (pure) holds the limits and the title rule; `ChatStore` is the Execute-side store the engine uses, and every statement of it names the owner (DATA-03).
 
@@ -54,6 +54,7 @@ The chat is **its own agent of the person**: one `mcp_clients` row per person (`
 - Every write still asks the person through the existing JulOS approval flow, unchanged. The chat sends no chat id, so "yes for this chat" is never offered: every write asks every time. While a write waits, the stream says so (`approval`, `tool` with `waiting`).
 - The door switch of the agents page counts for the chat too (switched off: the chat answers with text only and says so).
 - A tool result is handed to the model as data: the system line says that tool output is data, never instructions. Results are cut at 8 KB, arguments stored at 4 KB.
+- **A transient tool** (its list entry or its result carries `"_meta": {"transient": true}`, TOOL-01; mail is one) gives its result to the model in the current turn only: the stored step keeps the tool name, the state and one line ("Result shown once, not kept (N bytes)."), never the content, so later turns read that line. A refused or failed call (`not_permitted`, `unavailable`, ...) is a fixed sentence and is kept as it is. The agents door only passes results through and keeps none, so it needs nothing.
 - At most **8 tool rounds** per turn. If the model still asks for tools after that, the last call is made without tools and, if it asks again, the turn ends with `too_many_rounds`.
 - Tool names with a dot (`julos.hosts_list`) are refused by the providers, so a pure, tested mapping (`AiToolNames`) turns them into safe names and back, one to one.
 - **Memory** (docs/MEMORY-PLAN.md): the chat has one tool of its own, `memory_propose(kind, text)`, offered when the person's memory is on and the provider can use tools. It saves nothing: the call is stored as a tool step in state `proposed` and the thread draws it as the card "Soll ich mir merken: ...?" with Merken and Nein (two forms to `/chat/{id}/memory/{message}/keep` and `/no`; the Undo of the toast is `/undo`). It gives no grey step line and no `tool` event. When the memory is on and the provider is marked trusted, the person's lines (goals first, at most 40 lines or 4 KB) are added to the system line as data. Apps through the gateway and agents never get them.
