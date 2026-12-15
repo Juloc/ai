@@ -39,7 +39,6 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         foreach (var lost in await store.TakeStaleAsync(timing.TakingStale, ct))
             await julos.EndAsync(new ToolClient(lost.ClientId, lost.ClientName), lost.Id, "worker_lost", CancellationToken.None);       // the run was cut short in the middle: no retry
         foreach (var row in await store.ExpiringAsync(PerTurn, ct)) await EndExpiredAsync(row, new ToolClient(row.ClientId, row.ClientName), ct);          // the end JulOS did not take yet
-        await store.PurgeExpiredAsync(TimeSpan.FromDays(30), ct);
         foreach (var row in await store.GoneAsync(PerTurn, ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -60,18 +59,13 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
 
     /// <summary>
     /// Tells JulOS the end of an expired request. Taken (or JulOS does not know it): the row goes. Refused for good (4xx but not 404): the row stays as the settled mark "expired" so the id never runs here, ONE audit line, never tried again.
-    /// Not reached or a server error: the row is (or stays) "expiring" and the next turn tries again. The first time the request is seen as expired here (not an "expiring" one the call left) writes the audit line.
+    /// Not reached or a server error: the row is (or stays) "expiring" and the next turn tries again. It writes no audit line: ONE line per expired request is written where it is first seen as expired (the call, or <see cref="LookAsync"/>).
     /// </summary>
     private async Task EndExpiredAsync(McpApproval row, ToolClient who, CancellationToken ct)
     {
         var ended = await julos.EndAsync(who, row.Id, ApprovalFlow.ExpiredCode, ct);
-        async Task Line()
-        {
-            var shown = (await apps.AppsAsync(who, ct)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
-            await audit.AddAsync(row.ClientName, shown, "approval_expired", ct);
-        }
-        if (ended.Ok || ended.Status == 404) { await store.RemoveAsync(row.Id, ct); await Line(); }
-        else if (ended.Status is >= 400 and < 500) { if (await store.SettleExpiredAsync(row.Id, ct)) await Line(); }
+        if (ended.Ok || ended.Status == 404) await store.RemoveAsync(row.Id, ct);
+        else if (ended.Status is >= 400 and < 500) await store.SettleExpiredAsync(row.Id, ct);
         else await store.MarkExpiringAsync(row.Id, ct);
     }
 
@@ -81,6 +75,8 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         if (ApprovalFlow.IsExpired(row.CreatedAt, time.GetUtcNow(), timing.RequestLife))
         {
             // D-2: too old (the person never answered, or answered after the life): ended at JulOS like a cancelled one and forgotten; the values are never asked for, nothing runs. JulOS not reached: the row stays for the next turn.
+            var shown = (await apps.AppsAsync(who, ct)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
+            await audit.AddAsync(row.ClientName, shown, "approval_expired", ct);          // the one line of this request (a "gone" row is seen as expired here for the first time; the end below may be tried many times)
             await EndExpiredAsync(row, who, ct);
             return;
         }

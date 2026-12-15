@@ -492,6 +492,25 @@ public sealed class StatementTests
     }
 
     [Fact]
+    public async Task A_request_that_expires_inside_the_call_and_whose_end_is_refused_gets_exactly_one_audit_line_also_after_the_worker_turns()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.RequestLife = TimeSpan.FromMilliseconds(400))); var (env, world) = (s.S.Env, s.S.World);
+        world.EndStatus = 403;
+        var first = await J(await Rpc(s.S, CallJson("notes_add_item", """{"title":"x"}""")));
+        Assert.Contains("approval_expired", ResultText(first));
+        var worker = env.Svc<ApprovalWorker>();
+        for (var i = 0; i < 3; i++) await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("expired", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_expired'"));
+        // and the same when JulOS takes the end in the worker's turn (the 500 case of the call)
+        world.EndStatus = 500;
+        await Rpc(s.S, CallJson("notes_add_item", """{"title":"y"}"""));
+        world.EndStatus = 0;
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(2L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_expired'"));
+    }
+
+    [Fact]
     public async Task When_JulOS_refuses_the_end_of_an_expired_request_for_good_the_worker_marks_it_once_writes_one_line_and_stops()
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
@@ -506,6 +525,10 @@ public sealed class StatementTests
         Assert.Equal(1, world.Julos.Count(c => c.Path.EndsWith("/end")));                         // asked once, never again
         Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_expired'"));
         Assert.Equal(0, p.ValueTakes); Assert.Empty(world.Written);
+        // the mark is never purged: after 40 days a re-ask with the same id is still refused
+        await env.Exec("update mcp_approvals set updated_at = now() - interval '40 days' where id = $1", p.Id);
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_approvals where id = $1 and state = 'expired'", p.Id));
         // the mark keeps the id from running again here, also through a re-ask
         await env.Svc<McpApprovalStore>().AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
         Assert.Equal("expired", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals where id = $1", TestContext.Current.CancellationToken, p.Id));

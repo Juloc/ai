@@ -74,17 +74,13 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     public async Task MarkExpiringAsync(Guid id, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_approvals set state = 'expiring', updated_at = $2 where id = $1 and state in ('waiting', 'gone', 'cancel')", ct, id, time.GetUtcNow());
 
-    /// <summary>JulOS refused the end for good: the mark stays (so the id still cannot run) and the end is never tried again.</summary>
+    /// <summary>JulOS refused the end for good: the mark stays for ever (JulOS may still hold the request, and a re-ask with the same values would get the same id; the table is tiny) and the end is never tried again.</summary>
     public async Task<bool> SettleExpiredAsync(Guid id, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_approvals set state = 'expired', updated_at = $2 where id = $1 and state in ('waiting', 'gone', 'cancel', 'expiring')", ct, id, time.GetUtcNow()) == 1;
 
     /// <summary>The marks whose end is still to be told.</summary>
     public async Task<IReadOnlyList<McpApproval>> ExpiringAsync(int limit, CancellationToken ct) =>
         await data.Write.QueryAsync($"select {Columns} from mcp_approvals where state = 'expiring' order by created_at limit $1", Read, ct, limit);
-
-    /// <summary>Settled marks older than <paramref name="older"/> go (JulOS has long forgotten the request).</summary>
-    public async Task<int> PurgeExpiredAsync(TimeSpan older, CancellationToken ct) =>
-        await data.Write.ExecAsync("delete from mcp_approvals where state = 'expired' and updated_at < $1", ct, time.GetUtcNow() - older);
 
     /// <summary>Whether this id carries the mark (expiring or expired).</summary>
     public async Task<bool> IsExpiredAsync(Guid id, CancellationToken ct) =>
