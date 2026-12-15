@@ -206,6 +206,7 @@ public sealed partial class SuggestTests
         rs.Enter();
         rs.SetClient(new ClientInfo("192.0.2.7", "test", "192.0.2.7"));
         await rs.ResolveCallerAsync(token, TestContext.Current.CancellationToken);
+        Press.For(rs, service);
         return await rs.Run(service, input, TestContext.Current.CancellationToken);
     }
 
