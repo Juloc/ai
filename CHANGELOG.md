@@ -4,6 +4,11 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **You are told when Codex is not ready for apps.** One notice when its self-test turns red or too old, or the ChatGPT sign-in is lost, and none again until it was ready once more. Before, only the apps' own errors showed it.
+- **A call answered by an app's fallback model is no longer quiet.** The usage page marks the row "Ersatzmodell" and the admins get one notice per app and day (a fallback is often a paid API).
+- **One app with an old key can no longer lock the other apps out of the AI.** After 20 wrong keys an address is still blocked for wrong and missing keys, but a key that is right always passes (before, the block also refused right keys, so one app with an old key could stop Mail, Finance and To-Do behind the same proxy address).
+- **A request for your yes expires after 24 hours.** An agent's write, or a suggestion card JulOS holds for you, that nobody answered within a day is ended at JulOS and never runs (also when you allow it late); the waiting call hears "expired". Before, it waited for ever and ran the values of back then.
+- **A connected app gets a monthly token limit of 5 000 000** (the new-app form shows the same value first; apps connected earlier without a limit get it too). You raise or remove it on the apps page. The admins get one notice when an app reaches 80 % of its monthly limit and one at 100 %, once per app and month.
 - **Suggestion cards.** The AI can propose a concrete step as a card, in the chat and under the morning or evening note: "Aufgabe anlegen: Zug buchen" with the buttons "Anlegen" and "Nein". Nothing is created before you press "Anlegen"; the press is your yes, there is no second approval in JulOS. A dangerous step never becomes a card. If JulOS asks you itself (many cards in an hour, or your switch in JulOS is off) the card says "Wartet auf Freigabe in JulOS" and runs after you allowed it there. Cards are yours alone and are removed after 30 days. First for To-Do and Calendar entries.
 
 ## 0.6.0-dev.1 (2026-12-15, dev release)

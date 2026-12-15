@@ -4,7 +4,7 @@ using Base.Service;
 
 namespace Ai;
 
-public sealed record UsageRow(DateOnly Day, string App, string Provider, string Model, int Requests, int Ok, int Failed, int Aborted, long TokensIn, long TokensOut);
+public sealed record UsageRow(DateOnly Day, string App, string Provider, string Model, int Requests, int Ok, int Failed, int Aborted, long TokensIn, long TokensOut, int FallbackRequests = 0);
 /// <summary>The label is cut to its first 8 characters HERE: the rest of the person label never leaves the database.</summary>
 public sealed record PersonUsage(string Label, int Requests, long TokensToday, long TokensMonth, bool IsName = false);
 public sealed record UsageView(IReadOnlyList<UsageRow> Rows, IReadOnlyList<PersonUsage> Persons, long? PersonDayTokens, long? PersonMonthTokens);
@@ -22,9 +22,9 @@ public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var batch = c.Sql.Batch();
         var rows = batch.Add("""
-            select u.day, a.name, u.provider, u.model, u.requests, u.ok, u.failed, u.aborted, u.tokens_in, u.tokens_out from ai_usage u join ai_apps a on a.id = u.app_id
+            select u.day, a.name, u.provider, u.model, u.requests, u.ok, u.failed, u.aborted, u.tokens_in, u.tokens_out, u.fallback_requests from ai_usage u join ai_apps a on a.id = u.app_id
             where u.day > $1 order by u.day desc, a.name, u.provider, u.model limit 100
-            """, r => new UsageRow(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7), r.GetInt64(8), r.GetInt64(9)), today.AddDays(-days));
+            """, r => new UsageRow(r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7), r.GetInt64(8), r.GetInt64(9), r.GetInt32(10)), today.AddDays(-days));
         // the row filter takes the last N days and the whole month, so the month column does not shrink with N
         var persons = batch.Add("""
             select person, coalesce(sum(requests) filter (where day > $1), 0), coalesce(sum(tokens_in + tokens_out) filter (where day = $2), 0), coalesce(sum(tokens_in + tokens_out) filter (where day >= $3), 0)

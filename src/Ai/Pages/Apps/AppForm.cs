@@ -37,7 +37,7 @@ internal static class AppForm
         new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Required().Hint("apps.allowed_hint").Hints("off").Raw(),
         new FoldCard("apps.more",
             new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
-            new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a?.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
+            new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a is null ? ConnectAiKeys.DefaultMonthlyTokens.ToString(CultureInfo.InvariantCulture) : a.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
             new FormControl("rate", "apps.rate", form, ControlKind.Number, start: (a?.RatePerMinute ?? 30).ToString()).Range("1", AiRules.MaxRatePerMinute.ToString()),
             new FormSwitch("files", "apps.files", form, a?.AllowFiles ?? false, "apps.files_hint"),
             new CheckList("scopes", "apps.scopes", form, [.. ScopeRows.Select(r => r with { On = a?.Scopes.Contains(r.Value) ?? r.Value == "ai" })]),

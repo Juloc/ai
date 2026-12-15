@@ -15,16 +15,22 @@ public enum ConnectAiEntry { Missing, Usable, Stale, Blocked }
 
 /// <summary>
 /// The connect scope "ai" (decision of 2026-12-04, docs/GATEWAY.md "Connect: the scope ai"): an app that is granted it gets, in the answer of the exchange, <c>ai: {base, key}</c> with a gateway key for /api/ai/v1, the same contract
-/// JulOS uses as a hub. The key is an entry of <c>ai_apps</c> tied to the connected app (<c>connected_app_id</c>), with the default budgets of a new entry. The base's hook (<c>ConnectOptions.ExtraForAsync</c>) calls it once when a code is redeemed.
+/// JulOS uses as a hub. The key is an entry of <c>ai_apps</c> tied to the connected app (<c>connected_app_id</c>), with the defaults of a new entry (a monthly limit, <see cref="DefaultMonthlyTokens"/>). The base's hook (<c>ConnectOptions.ExtraForAsync</c>) calls it once when a code is redeemed.
 /// Ending it is the base's <c>OnChanged</c> hook (<see cref="EndAsync"/>), inside the transaction of the revoke, unlink or narrowing.
 /// </summary>
 public sealed class ConnectAiKeys(DataSources data, ILogger<ConnectAiKeys> log)
 {
     public const string Scope = "ai";
 
-    /// <summary>The defaults of an entry made by connect: the form's own (30 calls a minute, no token limit, no files, not sensitive) and only the providers a family may trust (never one that forwards to third parties).</summary>
+    /// <summary>The defaults of an entry made by connect: the form's own (30 calls a minute, no files, not sensitive) and a monthly token limit (<see cref="DefaultMonthlyTokens"/>) and only the providers a family may trust (never one that forwards to third parties).</summary>
     public static readonly string[] DefaultAllowed = [.. AiRules.ProviderIds.Where(AiRules.IsTrusted)];
     public const int DefaultRatePerMinute = 30;
+
+    /// <summary>
+    /// The monthly token limit of an entry made by connect, and what the new-app form shows first (D-1, the owner's choice of 15 Dec). A connected app is not the owner's own build: one in a loop must not burn paid tokens for days. 5 million tokens a month
+    /// is far above what a family app uses and far below a bill that hurts. The owner raises or removes it on the app page (raising needs the proof there); at 80 % and at 100 % the admins get one notice each (<see cref="LimitNotices"/>).
+    /// </summary>
+    public const long DefaultMonthlyTokens = 5_000_000;
 
     /// <summary>The decision, pure. A key only for an app that holds the right now, was not taken back and knows this app's address. An entry the owner blocked gets nothing (it stays blocked). "Kept" only when the base kept the key (it checked the proof) AND the entry is usable.</summary>
     public static ConnectAiAnswer Decide(ConnectedApp app, bool keyMade, ConnectAiEntry entry)
@@ -100,11 +106,11 @@ public sealed class ConnectAiKeys(DataSources data, ILogger<ConnectAiKeys> log)
             {
                 var hash = AiRules.HashKey(key);
                 var written = await data.Write.ExecAsync(
-                    "insert into ai_apps (id, name, key_hash, key_hint, issued_key_hash, allowed, rate_per_minute, scopes, connected_app_id) " +
-                    "select $1, $2, $3, $4, $3, $5, $6, array['ai']::text[], c.id from connected_apps c where c.id = $7 and c.revoked_at is null and 'ai' = any (c.scopes) for share of c " +
+                    "insert into ai_apps (id, name, key_hash, key_hint, issued_key_hash, allowed, rate_per_minute, scopes, connected_app_id, monthly_tokens) " +
+                    "select $1, $2, $3, $4, $3, $5, $6, array['ai']::text[], c.id, $8 from connected_apps c where c.id = $7 and c.revoked_at is null and 'ai' = any (c.scopes) for share of c " +
                     "on conflict (connected_app_id) where connected_app_id is not null do update set key_hash = excluded.key_hash, key_hint = excluded.key_hint, issued_key_hash = excluded.key_hash, active = true, ended_by_connect = false " +
                     "where ai_apps.active or ai_apps.ended_by_connect",
-                    ct, Ids.New(), EntryName(app, attempt), hash, AiRules.KeyHint(key), DefaultAllowed, DefaultRatePerMinute, app.Id);
+                    ct, Ids.New(), EntryName(app, attempt), hash, AiRules.KeyHint(key), DefaultAllowed, DefaultRatePerMinute, app.Id, DefaultMonthlyTokens);
                 return written == 1 ? key : null;
             }
             catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation && attempt < NameTries - 1) { }       // the name is another entry's: again with another piece

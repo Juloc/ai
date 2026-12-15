@@ -3,7 +3,7 @@ using Base.Data;
 namespace Ai;
 
 /// <summary>One request an agent waits for, as this app remembers it (table <c>mcp_approvals</c>): never a value. <see cref="Id"/> is the id JulOS gave the request.</summary>
-public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid UserId, string AppOrigin, string Tool, string State, bool ToldGone, DateTimeOffset HeartbeatAt);
+public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid UserId, string AppOrigin, string Tool, string State, bool ToldGone, DateTimeOffset HeartbeatAt, DateTimeOffset CreatedAt);
 
 /// <summary>
 /// The requests this app carries (docs/MCP.md): <c>waiting</c> while the agent's call is open (it writes a heartbeat at every turn of its wait), <c>gone</c> once the call ended without an answer (told to JulOS with <c>gone</c>), <c>taking</c> while the worker
@@ -11,13 +11,13 @@ public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid
 /// </summary>
 public sealed class McpApprovalStore(DataSources data, TimeProvider time)
 {
-    public const string Columns = "id, client_id, client_name, user_id, app_origin, tool, state, told_gone, heartbeat_at";
+    public const string Columns = "id, client_id, client_name, user_id, app_origin, tool, state, told_gone, heartbeat_at, created_at";
 
-    private static McpApproval Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetFieldValue<DateTimeOffset>(8));
+    private static McpApproval Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetFieldValue<DateTimeOffset>(8), r.GetFieldValue<DateTimeOffset>(9));
 
     /// <summary>
     /// A new row, or, for a request JulOS already knows (the same values asked again: JulOS gives the same id and clears its <c>gone</c>), the row of this app mirrors JulOS: a "gone" row is set back to waiting (told_gone false) because a call waits for it
-    /// again, a waiting row only beats its heart. A row that is "taking" or "cancel" is NEVER touched (one runner has it, or it is being ended).
+    /// again, a waiting row only beats its heart. A row that is "taking", "cancel", "expiring" or "expired" is NEVER touched (one runner has it, or it is being ended).
     /// </summary>
     public async Task AddAsync(Guid id, McpClient client, Guid userId, string appOrigin, string tool, CancellationToken ct) =>
         await data.Write.ExecAsync("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool, heartbeat_at, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7, $7) " +
@@ -67,6 +67,24 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     /// <summary>Requests the worker took and never finished (it stopped in the middle): no retry, they go. Returns them, so JulOS can be told the end.</summary>
     public async Task<IReadOnlyList<McpApproval>> TakeStaleAsync(TimeSpan older, CancellationToken ct) =>
         await data.Write.QueryAsync($"delete from mcp_approvals where state = 'taking' and updated_at < $1 returning {Columns}", Read, ct, time.GetUtcNow() - older);
+
+    // ---- the mark of an expired request (D-2): an id that expired here never runs here again ----
+
+    /// <summary>JulOS did not take the end of an expired request: the row stays as the mark "expiring" (the worker tells the end again; AddAsync never sets it back to waiting, so a re-asked request with the same id runs nothing). Not for a row being run.</summary>
+    public async Task MarkExpiringAsync(Guid id, CancellationToken ct) =>
+        await data.Write.ExecAsync("update mcp_approvals set state = 'expiring', updated_at = $2 where id = $1 and state in ('waiting', 'gone', 'cancel')", ct, id, time.GetUtcNow());
+
+    /// <summary>JulOS refused the end for good: the mark stays for ever (JulOS may still hold the request, and a re-ask with the same values would get the same id; the table is tiny) and the end is never tried again.</summary>
+    public async Task<bool> SettleExpiredAsync(Guid id, CancellationToken ct) =>
+        await data.Write.ExecAsync("update mcp_approvals set state = 'expired', updated_at = $2 where id = $1 and state in ('waiting', 'gone', 'cancel', 'expiring')", ct, id, time.GetUtcNow()) == 1;
+
+    /// <summary>The marks whose end is still to be told.</summary>
+    public async Task<IReadOnlyList<McpApproval>> ExpiringAsync(int limit, CancellationToken ct) =>
+        await data.Write.QueryAsync($"select {Columns} from mcp_approvals where state = 'expiring' order by created_at limit $1", Read, ct, limit);
+
+    /// <summary>Whether this id carries the mark (expiring or expired).</summary>
+    public async Task<bool> IsExpiredAsync(Guid id, CancellationToken ct) =>
+        await data.Write.ScalarAsync<long>("select count(*) from mcp_approvals where id = $1 and state in ('expiring', 'expired')", ct, id) > 0;
 
     public async Task RemoveAsync(Guid id, CancellationToken ct) => await data.Write.ExecAsync("delete from mcp_approvals where id = $1", ct, id);
 }

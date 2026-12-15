@@ -7,6 +7,7 @@ namespace Ai;
 /// The requests that outlived their call (docs/MCP.md, JulOS docs/TOOL-STATEMENTS.md part 6, step 7). An agent whose call ended before the person answered left a request "gone"; an Allow later still runs exactly those values:
 /// <c>values</c> from JulOS (ONCE; JulOS wipes them in the same step), the statement for the approved request with the same arguments, the call of the app, <c>end</c>. Every turn (every 15 seconds):
 /// <list type="number">
+/// <item>a request older than <see cref="ApprovalFlow.RequestLife"/> (24 hours, D-2) is ended at JulOS as expired and forgotten, never run, also when it was allowed late;</item>
 /// <item>a waiting request whose call is silent (no heartbeat: the app restarted) becomes gone; a request taken and never finished is dropped and ended (never retried);</item>
 /// <item>every gone request not yet told to JulOS is told (<c>gone</c>);</item>
 /// <item>every gone request is looked at: approved, and the worker takes it with ONE conditional update (so it runs exactly once, also with two workers), runs it and ends it; denied or ended, it is forgotten; still waiting, it stays.</item>
@@ -37,6 +38,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         await store.GoneWhenSilentAsync(timing.Silent, ct);
         foreach (var lost in await store.TakeStaleAsync(timing.TakingStale, ct))
             await julos.EndAsync(new ToolClient(lost.ClientId, lost.ClientName), lost.Id, "worker_lost", CancellationToken.None);       // the run was cut short in the middle: no retry
+        foreach (var row in await store.ExpiringAsync(PerTurn, ct)) await EndExpiredAsync(row, new ToolClient(row.ClientId, row.ClientName), ct);          // the end JulOS did not take yet
         foreach (var row in await store.GoneAsync(PerTurn, ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -55,9 +57,29 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         }
     }
 
+    /// <summary>
+    /// Tells JulOS the end of an expired request. Taken (or JulOS does not know it): the row goes. Refused for good (4xx but not 404): the row stays as the settled mark "expired" so the id never runs here, ONE audit line, never tried again.
+    /// Not reached or a server error: the row is (or stays) "expiring" and the next turn tries again. It writes no audit line: ONE line per expired request is written where it is first seen as expired (the call, or <see cref="LookAsync"/>).
+    /// </summary>
+    private async Task EndExpiredAsync(McpApproval row, ToolClient who, CancellationToken ct)
+    {
+        var ended = await julos.EndAsync(who, row.Id, ApprovalFlow.ExpiredCode, ct);
+        if (ended.Ok || ended.Status == 404) await store.RemoveAsync(row.Id, ct);
+        else if (ended.Status is >= 400 and < 500) await store.SettleExpiredAsync(row.Id, ct);
+        else await store.MarkExpiringAsync(row.Id, ct);
+    }
+
     private async Task LookAsync(McpApproval row, CancellationToken ct)
     {
         var who = new ToolClient(row.ClientId, row.ClientName);
+        if (ApprovalFlow.IsExpired(row.CreatedAt, time.GetUtcNow(), timing.RequestLife))
+        {
+            // D-2: too old (the person never answered, or answered after the life): ended at JulOS like a cancelled one and forgotten; the values are never asked for, nothing runs. JulOS not reached: the row stays for the next turn.
+            var shown = (await apps.AppsAsync(who, ct)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
+            await audit.AddAsync(row.ClientName, shown, "approval_expired", ct);          // the one line of this request (a "gone" row is seen as expired here for the first time; the end below may be tried many times)
+            await EndExpiredAsync(row, who, ct);
+            return;
+        }
         var look = await run.LookAsync(who, row.Id, row.ToldGone, () => store.ToldGoneAsync(row.Id, ct), ct);
         switch (look.Look)
         {

@@ -86,7 +86,7 @@ public sealed class ApprovedRun(JulosStatements julos, AppSource apps, ILogger<A
     }
 
     /// <summary>Tells JulOS that nothing was run for an approved request and why (a short code), so the request is not left approved for nobody. Best effort: never throws for a failure to reach JulOS.</summary>
-    public async Task EndWithoutRunAsync(ToolClient who, Guid id, string code, CancellationToken none) => await julos.EndAsync(who, id, code, none);
+    public async Task<JulosAnswer<bool>> EndWithoutRunAsync(ToolClient who, Guid id, string code, CancellationToken none) => await julos.EndAsync(who, id, code, none);
 
     /// <summary>The call with the statement for the approved request and the end at JulOS. The bookkeeping after the call never turns a write that was done into a failure: it is logged and the result stays what the app answered.</summary>
     public async Task<ApprovedEnd> CallAndEndAsync(ToolClient who, Guid id, Guid sub, string appOrigin, string tool, JsonElement arguments, CancellationToken none)

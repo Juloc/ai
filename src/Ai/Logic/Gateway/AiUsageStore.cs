@@ -16,14 +16,14 @@ public sealed class AiUsageStore(DataSources data, TimeProvider time)
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
 
-    /// <summary>Verbucht eine Anfrage. result: ok, failed oder aborted.</summary>
-    public async Task RecordAsync(Guid app, string provider, string model, string result, long tokensIn, long tokensOut, long millis, string? person = null, CancellationToken ct = default)
+    /// <summary>Verbucht eine Anfrage. result: ok, failed oder aborted. fallback: das Ersatzmodell der App hat geantwortet (D-5, die Zeile der Nutzung wird markiert).</summary>
+    public async Task RecordAsync(Guid app, string provider, string model, string result, long tokensIn, long tokensOut, long millis, string? person = null, CancellationToken ct = default, bool fallback = false)
     {
-        await using var cmd = data.Write.Cmd(@"insert into ai_usage (day, app_id, provider, model, requests, ok, failed, aborted, tokens_in, tokens_out, millis)
-            values ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10)
+        await using var cmd = data.Write.Cmd(@"insert into ai_usage (day, app_id, provider, model, requests, ok, failed, aborted, tokens_in, tokens_out, millis, fallback_requests)
+            values ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11)
             on conflict (day, app_id, provider, model) do update set requests = ai_usage.requests + 1, ok = ai_usage.ok + excluded.ok, failed = ai_usage.failed + excluded.failed,
-              aborted = ai_usage.aborted + excluded.aborted, tokens_in = ai_usage.tokens_in + excluded.tokens_in, tokens_out = ai_usage.tokens_out + excluded.tokens_out, millis = ai_usage.millis + excluded.millis",
-            Today, app, provider, model.Length > 100 ? model[..100] : model, result == "ok" ? 1 : 0, result == "failed" ? 1 : 0, result == "aborted" ? 1 : 0, Math.Max(0, tokensIn), Math.Max(0, tokensOut), Math.Max(0, millis));
+              aborted = ai_usage.aborted + excluded.aborted, fallback_requests = ai_usage.fallback_requests + excluded.fallback_requests, tokens_in = ai_usage.tokens_in + excluded.tokens_in, tokens_out = ai_usage.tokens_out + excluded.tokens_out, millis = ai_usage.millis + excluded.millis",
+            Today, app, provider, model.Length > 100 ? model[..100] : model, result == "ok" ? 1 : 0, result == "failed" ? 1 : 0, result == "aborted" ? 1 : 0, Math.Max(0, tokensIn), Math.Max(0, tokensOut), Math.Max(0, millis), fallback ? 1 : 0);
         await cmd.ExecuteNonQueryAsync(ct);
         if (person is not null)
         {

@@ -16,6 +16,8 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save, WidenPerson
         new("usage.col.model", static (ref Html h, UsageRow r) => h.Text(r.Provider + "/" + r.Model)) { From = ColumnFrom.M },
         new("usage.col.requests", static (ref Html h, UsageRow r) => h.Num(r.Requests, 0)),
         new("usage.col.tokens", static (ref Html h, UsageRow r) => h.Num(r.TokensIn + r.TokensOut, 0)),
+        // D-5: the mark stands in a column of its own, so it keeps its gap to the text (KIT-06), as the marks of the models page do
+        new("usage.col.mark", static (ref Html h, UsageRow r) => { if (r.FallbackRequests > 0) Badge.Write(ref h, "usage.fallback", "warn"); }),
     ];
 
     private static readonly Column<PersonUsage>[] PersonColumns =

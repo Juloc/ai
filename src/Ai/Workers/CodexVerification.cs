@@ -6,7 +6,7 @@ namespace Ai;
 /// The self-test of the Codex container in operation (docs/CODEX-SIDECAR.md): runs when the bridge is switched on, when the container answers again after a pause, once a day and on the button; the result is kept in the table ai_codex_check.
 /// Only with the container (otherwise there is nothing to check: this app has no other variant). Ported from JulOS (CodexVerification), the settings of the instance replaced by the tables of this app.
 /// </summary>
-public sealed class CodexVerification(CodexBridge bridge, AiSettingsStore settings, ProviderStore providers, CodexCheckStore checks, IConfiguration configuration, TimeProvider time, ILogger<CodexVerification> log) : BackgroundService
+public sealed class CodexVerification(CodexBridge bridge, AiSettingsStore settings, ProviderStore providers, CodexCheckStore checks, CodexReadiness readiness, IConfiguration configuration, TimeProvider time, ILogger<CodexVerification> log) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromHours(24), RedAgain = TimeSpan.FromMinutes(10);
     private readonly SemaphoreSlim _running = new(1, 1);
@@ -40,12 +40,13 @@ public sealed class CodexVerification(CodexBridge bridge, AiSettingsStore settin
             try
             {
                 var woken = await _wake.WaitAsync(TimeSpan.FromMinutes(1), stop);
-                if (!(await settings.ReadAsync(stop)).Enabled || !(await providers.ListAsync(stop)).TryGetValue("codex", out var f) || !f.Enabled) continue;
+                if (!(await settings.ReadAsync(stop)).Enabled || !(await providers.ListAsync(stop)).TryGetValue("codex", out var f) || !f.Enabled) { await readiness.CheckAsync(stop); continue; }          // off: the open phase ends
                 var last = await checks.ReadAsync(stop);
                 var age = last is null ? TimeSpan.MaxValue : time.GetUtcNow() - last.At;
                 // Without asking the container it would never be seen as "back": for a minute only a look at the version
                 if (!woken) await bridge.Runner.RefreshAsync(stop);
                 if (woken || last is null || last.Pinned != CodexRelease.PinnedVersion || age >= (last.Ok ? Every : RedAgain)) await RunNowAsync(stop);
+                await readiness.CheckAsync(stop);          // D-6: one notice to the admins when Codex turns not ready for apps (self-test red or too old, sign-in lost)
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception e) { log.LogWarning(e, "Self-test of the Codex container: run failed"); }
