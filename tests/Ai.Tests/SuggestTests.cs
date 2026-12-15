@@ -560,7 +560,7 @@ public sealed partial class SuggestTests
         Assert.DoesNotContain(events, e => e is ChatToolStep t && t.Name == SuggestionRules.ToolName);          // no grey step: the page shows the card
 
         var cards = await env.Kit.Data.QueryAsync("select title || '|' || tool || '|' || state || '|' || user_id::text || '|' || source_kind || '|' || arguments::text from suggestions", r => r.GetString(0), TestContext.Current.CancellationToken);
-        Assert.Equal([$$"""Zug buchen|add_item|proposed|{{s.S.A}}|chat|{"title": "Zug buchen"}"""], cards);          // cleaned title, the person's own, in the state proposed
+        Assert.Equal([$$"""Zug buchen morgen|add_item|proposed|{{s.S.A}}|chat|{"title": "Zug buchen"}"""], cards);          // the cleaned title of the model's proposal (the card's label), the arguments as the model gave them, the person's own, in the state proposed
         Assert.Empty(world.Written);          // nothing ran
         Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/proposals"));
         var steps = await env.Kit.Data.QueryAsync("select tool_state from chat_messages where role = 'tool' order by seq", r => r.GetString(0), TestContext.Current.CancellationToken);
