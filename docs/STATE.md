@@ -10,6 +10,10 @@ The owner's order of 14 Dec: the AI app installs with one click from the JulOS s
 - **After Install:** the owner signs in through JulOS and pastes the provider key once on `/providers`.
 - Not tried against the real server; only fakes and GitHub tests. Open low point in base: unlinking the hub does not revoke the own-key row.
 
+## Base 2.0.1-dev.38 (2026-12-16, 01:00)
+
+Dev release `v0.6.0-dev.3` (GitHub run 49671959198 green, images built): re-link from the same hub (base decision 777), no step-up page (a critical step asks "Wirklich?" in place). Stopgap: `tests/Ai.Tests/Press.cs` presses a critical step by reflection, because base has no public test seam (asked of the base chief); drop it when base has one. CI starts its PostgreSQL by hand with 400 connections and more inotify watchers. Not tried against the live JulOS.
+
 ## Still open from 13 Dec
 
 - **Suggestion cards merged into dev (15 Dec, `36d3650`, GitHub run 49486571518 green, PR #4 merged).** The red tests had five causes: the fake JulOS had no `GET apps`, written arguments were compared as text (jsonb key order), the test expected the uncleaned title, `memory_propose` counted as an app write tool, and a stopping worker began the cards' turn. Open: a card for an app from JulOS's own list asks `GET apps` without client headers; whether the real JulOS answers is not known. End-to-end test waits for JulOS's card side. The build workflow can now be started by hand (`gh workflow run build.yml --ref <branch>`).
