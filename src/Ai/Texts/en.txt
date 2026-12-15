@@ -313,7 +313,6 @@ err.ai_disabled = The AI is switched off. Switch it on under Settings.
 err.turn_running = An answer for this chat is still being made.
 settings.group.ai = AI
 settings.sub.providers = Keys, on and off per provider
-settings.sub.people = Who may work here
 overview.usage = Usage, last 7 days
 overview.usage_all = All usage
 settings.ai_hint = One switch for the whole AI. While it is off no app and no chat gets an answer.

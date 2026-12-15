@@ -5,7 +5,7 @@ using Base.Ui;
 namespace Ai.Apps;
 
 /// <summary>Makes an app. The key is shown ONCE, on the answer of the post (the page is rendered as the post left it; nothing is kept for a later visit). A step with a step-up (AUTH-15).</summary>
-[Page("/apps/new", "ai.write", MaxBody = 8192, KeepOnStepUp = ["name", "allowed", "daily", "monthly", "rate", "fallback"])]
+[Page("/apps/new", "ai.write", MaxBody = 8192)]
 public sealed class AppNewPage(CreateApp create) : Page
 {
     private CreatedApp? _created;

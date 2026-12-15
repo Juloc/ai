@@ -47,12 +47,33 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public string MigrationTable { get; init; } = Migrator.DefaultTable;
 
     /// <summary>
+    /// A step of the app that runs right before the base applies pending migrations, for example a backup. It gets the ids of the scripts that are pending (the base's own and the app's, in the order they run).
+    /// Called once per start, under the advisory lock of the migrator (so no second copy of the app migrates meanwhile), and only when at least one script is pending: a start with an up-to-date database does not call it.
+    /// An exception (of any kind, wrapped in an <see cref="InvalidOperationException"/>) stops the start at once and nothing is applied; the start's retry for an unreachable database never calls the step twice. On a first install the step runs on an empty database (every script is pending). Not called by a restore (the restore runs in its own transaction).
+    /// Null (the default): no step.
+    /// </summary>
+    public Func<IReadOnlyList<string>, CancellationToken, Task>? BeforeMigrations { get; init; }
+
+    /// <summary>
     /// An own schema for everything the base and the app's migrations create: the history table, the accounts, the settings and the app's own scripts. Null (the default) leaves things as they were: the schema of the connection (<c>public</c>).
     /// Only an app whose database already holds tables of its own sets this, so the base's tables stay out of their way. A plain lower-case identifier (not <c>public</c>, not <c>pg_*</c>), checked at the start.
     /// It becomes the Search Path of every connection the base opens, and the base creates it before the migrations when it is missing; a connection string that names another Search Path stops the start.
     /// The app's own SQL then sees only that schema: a table of the app in <c>public</c> must be named <c>public.name</c> there.
     /// </summary>
     public string? Schema { get; init; }
+
+    /// <summary>
+    /// How long a person imported with an old password hash (<c>PeopleImport</c>, decision 757) can still move over by signing in with it: from the import, 30 days by default (between a moment and ten years). After that the old hash is refused as any wrong password is,
+    /// and the person becomes an invited one: an administrator sends an invitation. Only an app that imports people sets this.
+    /// </summary>
+    public TimeSpan? ImportValidFor { get; init; }
+
+    /// <summary>
+    /// A right name and password alone sign a person in, with no second factor (AUTH-06, the owner's decision of 15 Dec, decision 769). Default false: the second factor is always required. For an app that must work without a hub or another central sign-in and whose owner chose a password alone.
+    /// With it on, a person who has no authenticator is signed in by the right password at once (AUTH-05 limits, AUTH-08 alike answers and the history stay); a person who set an authenticator up is still asked for its code; an invitation and the first sign-in of an imported person do not force an
+    /// authenticator; a person can add one later and remove it again in the account. Every other way in (the first setup, the emergency access, a registration) still sets an authenticator up. Remembered devices (AUTH-18) are unchanged. An app that sets this accepts that a stolen password opens an account that has no authenticator.
+    /// </summary>
+    public bool PasswordOnly { get; init; }
 
     /// <summary>
     /// Own doors: path prefixes under /api that the app protects itself, for a device or another app with a key instead of a person with a session (SEC-07).
@@ -109,11 +130,26 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// </summary>
     public Func<Microsoft.AspNetCore.Http.HttpRequest, string?>? SignInHost { get; init; }
 
+    /// <summary>
+    /// For an app that is itself a hub (decision 759): the local paths whose pages a popup passes that an app in a cross-site frame of this hub's desktop opened, for example its authorize path (<c>"/oidc/authorize"</c>). The sign-in page whose <c>next</c> and the page that goes on to a target
+    /// (<c>GoOn</c>) begin with one of them send <c>Cross-Origin-Opener-Policy: unsafe-none</c>, so the popup keeps its opener; every other page keeps <c>same-origin</c>. Plain local paths without query; a wrong one stops the start. Default empty.
+    /// </summary>
+    public IReadOnlyList<string> OpenerPaths { get; init; } = [];
+
     /// <summary>What the app is, in a sentence people read (English required, German expected). The app's name when not given.</summary>
     public Localized? Description { get; init; }
 
     /// <summary>The icon of the app: a name from the icon file of the base (<c>Base.Ui/Kit/icons.svg</c>).</summary>
     public string Icon { get; init; } = "grid";
+
+    /// <summary>
+    /// Opt-in to the designed JulOS icons: the id of the app's set (for example <c>"finance"</c>; ids: julos, ai, to-do, school, mail, calendar, caddy, docker, pages, jularr, remote, nas, receipts,
+    /// salary, purchases, products, photos, cookbook, health, life, meter, home, renovate, piano, kata, finance, files, paper, icon-studio). Default null: the icon is drawn from <see cref="Icon"/> as before.
+    /// With an id the base serves that set at <c>/icon.svg</c>, <c>/icon-maskable.svg</c>, <c>/icon-192.png</c>, <c>/icon-512.png</c>, <c>/icon-maskable-512.png</c> and <c>/apple-touch-icon.png</c>, plus the small favicons
+    /// <c>/favicon.svg</c>, <c>/favicon-32.png</c> and <c>/favicon.ico</c>, and the pages link them. Only the app's own set is embedded: the app's <c>Directory.Build.props</c> must name the same id,
+    /// <c>&lt;BaseAppIcon&gt;finance&lt;/BaseAppIcon&gt;</c>; an id that is not embedded stops the start. A file of the same name in the app's <c>wwwroot</c> still wins.
+    /// </summary>
+    public string? AppIcon { get; init; }
 
     /// <summary>
     /// The places of the app's menu (SHELL-01): path, text key, icon, permission. A place the signed-in person may not open is not shown; the place with <c>Foot</c> is the
@@ -158,7 +194,7 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public bool TagAdminAreas { get; init; }
 
     /// <summary>
-    /// Which of the base's own pages the app shows (1.0): by default all of them. A page the app does not show is not there (404) and not in its menu. The pages of the door and the confirm page that a step with a step-up leads to are always there.
+    /// Which of the base's own pages the app shows (1.0): by default all of them. A page the app does not show is not there (404) and not in its menu. The pages of the door are always there.
     /// </summary>
     public BasePageSet BaseApp { get; init; } = BasePageSet.All;
 
@@ -175,10 +211,11 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public bool Dock { get; init; }
 
     /// <summary>
-    /// The app may be shown inside a window of the connected hub (contract: <c>about.embed.hub</c>). Only while a hub is connected and switched on does the base then
-    /// allow that one origin as frame ancestor (SEC-01, SEC-02); otherwise nobody may frame the app. Declared in code, so the answer belongs to a version.
+    /// The app may be shown inside a window of the connected hub (contract: <c>about.embed.hub</c>). On by default: every app opens in the hub's window without a code change. Only while a hub is connected and switched on does the base
+    /// allow that one origin as frame ancestor (SEC-01, SEC-02); with no hub linked, or with the hub switched off, nobody may frame the app, and the pages that are never framed (sign-in, connect) stay <c>DENY</c> either way. An app that must never be shown in a frame sets
+    /// <c>false</c>. Declared in code, so the answer belongs to a version.
     /// </summary>
-    public bool Embeddable { get; init; }
+    public bool Embeddable { get; init; } = true;
 
     /// <summary>
     /// The app runs vendored WebAssembly in the browser (an Argon2 library, say, also inside a Web Worker its own server serves): every answer of the app then has <c>script-src 'self' 'wasm-unsafe-eval'</c> (SEC-02, decision 450). Nothing else changes: never

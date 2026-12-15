@@ -7,7 +7,7 @@ namespace Ai.Apps;
 /// <summary>
 /// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
-[Page("/apps/{id:guid}", "ai.read", MaxBody = 8192, KeepOnStepUp = ["name", "allowed", "daily", "monthly", "rate", "fallback"])]
+[Page("/apps/{id:guid}", "ai.read", MaxBody = 8192)]
 public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
 {
     /// <summary>The purpose of the steps of <see cref="WidenApp"/>, <see cref="UnblockApp"/>, <see cref="RotateAppKey"/> and <see cref="DeleteApp"/>; the form buttons name it (decision 466).</summary>

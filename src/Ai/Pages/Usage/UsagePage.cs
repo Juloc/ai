@@ -3,7 +3,7 @@ using Base.Ui;
 namespace Ai.Usage;
 
 /// <summary>What was used: per day, app, provider and model, and per person across all apps (only the first 8 characters of a label are ever shown), with the limits per person. Counters only, never a text.</summary>
-[Page("/usage", "ai.read", MaxBody = 4096, KeepOnStepUp = ["day", "month"])]
+[Page("/usage", "ai.read", MaxBody = 4096)]
 public sealed class UsagePage(ReadUsage read, SavePersonLimits save, WidenPersonLimits widen) : Page
 {
     private UsageView _view = new([], [], null, null);
