@@ -126,8 +126,8 @@ public static class SuggestionRules
         return any ? new ChatTool(ToolName, sb.ToString(), SchemaJson) : null;
     }
 
-    /// <summary>The tools of a set that a card may name: the write tools of the apps (never a read tool, never one of JulOS itself, never the tools of this app's own).</summary>
-    public static IEnumerable<ChatTool> WriteTools(IEnumerable<ChatTool> tools) => tools.Where(t => !t.ReadOnly && !McpRules.IsJulosTool(t.Name) && McpRules.SplitAppTool(t.Name) is not null);
+    /// <summary>The tools of a set that a card may name: the write tools of the apps (never a read tool, never one of JulOS itself, never the tools of this app's own: <c>memory_propose</c> and <c>suggest</c> are written like an app's tool and are no app's).</summary>
+    public static IEnumerable<ChatTool> WriteTools(IEnumerable<ChatTool> tools) => tools.Where(t => !t.ReadOnly && t.Name != MemoryRules.ToolName && t.Name != ToolName && !McpRules.IsJulosTool(t.Name) && McpRules.SplitAppTool(t.Name) is not null);
 
     /// <summary>The fields of a call of the tool: the tool, the title and the arguments as JSON text (an object, or text that is an object). Null for each that is missing or has the wrong kind.</summary>
     public static (string? Tool, string? Title, string? Arguments) Parts(string? callJson)
