@@ -30,7 +30,7 @@ public sealed class LimitNotices(AdminNotices notices, TimeProvider time, ILogge
             if (_seen.ContainsKey(key)) return;
             var result = await notices.SendOnceAsync(key, "ai.limit" + level.ToString(CultureInfo.InvariantCulture), "notice.limit" + level.ToString(CultureInfo.InvariantCulture), "/apps", level == 100 ? "danger" : "warn",
                 new Dictionary<string, string> { ["app"] = app.Name }, CancellationToken.None);
-            if (result != NoticeResult.Failed) _seen[key] = true;
+            if (result is NoticeResult.Sent or NoticeResult.Already) _seen[key] = true;
             if (_seen.Count > 2000) _seen.Clear();
         }
         catch (Exception e) when (e is not OperationCanceledException)

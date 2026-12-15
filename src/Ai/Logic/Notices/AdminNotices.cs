@@ -6,8 +6,8 @@ using Base.Web.Notifications;
 
 namespace Ai;
 
-/// <summary>What <see cref="AdminNotices.SendOnceAsync"/> did: sent now, claimed before (nothing sent), or failed (the claim was given back).</summary>
-public enum NoticeResult { Sent, Already, Failed }
+/// <summary>What <see cref="AdminNotices.SendOnceAsync"/> did: sent now (at least one admin got it), claimed before (nothing sent), failed (nobody got it, the claim was given back) or no admin to tell (nothing claimed).</summary>
+public enum NoticeResult { Sent, Already, Failed, NoAdmins }
 
 /// <summary>
 /// A notice to the admins of the instance, told ONCE per key (decisions D-1, D-5, D-6 of 15 Dec). The one door for it: the key is claimed in the table <c>admin_notices</c> first (one conditional insert), so a restart, a second worker or two
@@ -37,26 +37,37 @@ public sealed class AdminNotices(DataSources data, Notifier notifier, TextCatalo
     /// </summary>
     public async Task<NoticeResult> SendOnceAsync(string key, string kind, string textKey, string link, string level, IReadOnlyDictionary<string, string>? values, CancellationToken ct)
     {
-        var claimed = await data.Write.ExecAsync("insert into admin_notices (key, sent_at) values ($1, $2) on conflict (key) do nothing", ct, key, time.GetUtcNow()) == 1;
-        if (!claimed) return NoticeResult.Already;
+        var admins = await AdminsAsync(ct);
+        if (admins.Count == 0) return NoticeResult.NoAdmins;          // nobody to tell: nothing is claimed, the next look tries again
+        if (await data.Write.ExecAsync("insert into admin_notices (key, sent_at) values ($1, $2) on conflict (key) do nothing", ct, key, time.GetUtcNow()) != 1) return NoticeResult.Already;
+        var sent = 0;
         try
         {
-            foreach (var (id, language) in await AdminsAsync(ct))
+            foreach (var (id, language) in admins)
             {
-                var set = texts.For(language);
-                var title = Fill(Encoding.UTF8.GetString(set.Get(textKey + ".title")), values);
-                var body = Fill(Encoding.UTF8.GetString(set.Get(textKey + ".body")), values);
-                await notifier.SendAsync(id, new NotificationDraft(kind, title, body, link, level, key.Length <= NotificationRules.MaxKey ? key : null), ct);
+                try
+                {
+                    var set = texts.For(language);
+                    var title = Fill(Encoding.UTF8.GetString(set.Get(textKey + ".title")), values);
+                    var body = Fill(Encoding.UTF8.GetString(set.Get(textKey + ".body")), values);
+                    await notifier.SendAsync(id, new NotificationDraft(kind, title, body, link, level, key.Length <= NotificationRules.MaxKey ? key : null), ct);
+                    sent++;
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Admin notice {Kind} could not be sent to one admin ({Type}).", kind, e.GetType().Name); }          // the others still get it
             }
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            await data.Write.ExecAsync("delete from admin_notices where key = $1", CancellationToken.None, key);
-            log.LogWarning("Admin notice {Kind} could not be sent ({Type}); it will be tried again.", kind, e.GetType().Name);
+            if (sent == 0) await data.Write.ExecAsync("delete from admin_notices where key = $1", CancellationToken.None, key);          // a shutdown in the middle must not burn the key
+            throw;
+        }
+        if (sent == 0)
+        {
+            await data.Write.ExecAsync("delete from admin_notices where key = $1", CancellationToken.None, key);          // nobody got it: the next try may send it
             return NoticeResult.Failed;
         }
         await PruneAsync(ct);
-        return NoticeResult.Sent;
+        return NoticeResult.Sent;          // once any admin got it the notice counts as sent: a try again would tell that admin twice
     }
 
     /// <summary>Gives a key back: the state it told about is over, so the next time it begins it is told again.</summary>

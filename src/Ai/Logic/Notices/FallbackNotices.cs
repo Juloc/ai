@@ -23,7 +23,7 @@ public sealed class FallbackNotices(AdminNotices notices, TimeProvider time, ILo
             if (_seen.ContainsKey(key)) return;
             var result = await notices.SendOnceAsync(key, "ai.fallback", "notice.fallback", "/usage", "warn",
                 new Dictionary<string, string> { ["app"] = app.Name, ["model"] = model }, CancellationToken.None);
-            if (result != NoticeResult.Failed) _seen[key] = true;
+            if (result is NoticeResult.Sent or NoticeResult.Already) _seen[key] = true;
             if (_seen.Count > 2000) _seen.Clear();
         }
         catch (Exception e) when (e is not OperationCanceledException)

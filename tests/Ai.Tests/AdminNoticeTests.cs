@@ -115,6 +115,33 @@ public sealed class AdminNoticeTests
         Assert.DoesNotContain(rows, r => r.Model == "echo" && r.FallbackRequests > 0);
     }
 
+    [Fact]
+    public async Task A_notice_with_no_admin_claims_nothing_and_one_admin_that_cannot_be_told_does_not_stop_or_repeat_it_for_the_others()
+    {
+        await using var env = await Start();
+        var ct = TestContext.Current.CancellationToken;
+        var notices = env.Svc<AdminNotices>();
+        var values = new Dictionary<string, string> { ["app"] = "Notes" };
+        await env.Exec("update users set state = 'blocked'");                                       // nobody can be told
+        Assert.Equal(NoticeResult.NoAdmins, await notices.SendOnceAsync("limit80:none", "ai.limit80", "notice.limit80", "/apps", "warn", values, ct));
+        Assert.False(await notices.HeldAsync("limit80:none", ct));                                  // nothing claimed: a later admin still gets it
+        await env.Exec("update users set state = 'active'");
+        await env.Kit.AddPersonAsync("admin2", Roles.Admin);
+
+        // a shutdown in the middle (cancelled token) gives the claim back
+        using var cancelled = new CancellationTokenSource(); await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => notices.SendOnceAsync("state:x", "ai.limit80", "notice.limit80", "/apps", "warn", values, cancelled.Token));
+        Assert.False(await notices.HeldAsync("state:x", ct));
+
+        // one admin whose notice cannot be stored (a draft the base refuses is made by a too long app name for the title): the others still get it, once
+        var long120 = new Dictionary<string, string> { ["app"] = new string('x', 200) };
+        Assert.Equal(NoticeResult.Failed, await notices.SendOnceAsync("limit80:long", "ai.limit80", "notice.limit80", "/apps", "warn", long120, ct));          // nobody could be told: given back
+        Assert.False(await notices.HeldAsync("limit80:long", ct));
+        Assert.Equal(NoticeResult.Sent, await notices.SendOnceAsync("limit80:ok", "ai.limit80", "notice.limit80", "/apps", "warn", values, ct));
+        Assert.Equal(NoticeResult.Already, await notices.SendOnceAsync("limit80:ok", "ai.limit80", "notice.limit80", "/apps", "warn", values, ct));
+        Assert.Equal(2L, await Count(env, "kind = 'ai.limit80'"));
+    }
+
     // ---- D-6: Codex not ready ----
 
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
