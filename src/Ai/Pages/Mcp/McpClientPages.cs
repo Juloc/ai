@@ -6,7 +6,7 @@ using Base.Ui;
 namespace Ai.Mcp;
 
 /// <summary>Makes a client. The key is shown ONCE, on the answer of the post (nothing is kept for a later visit). A step with a step-up (AUTH-15).</summary>
-[Page("/mcp/new", "ai.write", MaxBody = 4096, KeepOnStepUp = ["name", "expires"])]
+[Page("/mcp/new", "ai.write", MaxBody = 4096)]
 public sealed class McpNewPage(CreateMcpClient create) : Page
 {
     private CreatedMcpClient? _created;
@@ -218,7 +218,7 @@ public sealed class McpClientDeletePage(ReadMcpClient read, DeleteMcpClient dele
 /// Sets the owner of an agent that has none (an agent made before owners, docs/MCP.md): administrators only, once, and only to a person who is active and linked to the hub. A step with a step-up (AUTH-15): the base asks for the proof and brings the person back here
 /// with the choice kept.
 /// </summary>
-[Page("/mcp/{id:guid}/owner", "ai.admin", MaxBody = 4096, KeepOnStepUp = ["user"])]
+[Page("/mcp/{id:guid}/owner", "ai.admin", MaxBody = 4096)]
 public sealed class McpOwnerPage(ReadMcpOwnerChoice read, SetMcpClientPerson set) : Page
 {
     private McpOwnerChoice _view = null!;
