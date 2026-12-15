@@ -12,6 +12,8 @@ insert into ai_apps (id, name, key_hash, key_hint, allowed, daily_tokens, monthl
   ('00000000-0000-7000-8000-0000000000b2', 'Recipes with a long name that has to wrap on a phone', '\x00000000000000000000000000000000000000000000000000000000000000b2', 'b2b2', array['fake/echo'], null, null, 60, true, array['ai', 'notify']);
 insert into ai_usage (day, app_id, provider, model, requests, ok, tokens_in, tokens_out, millis)
 select current_date - n, '00000000-0000-7000-8000-0000000000b1', 'fake', 'echo', 5 + n, 5 + n, 100 * (n + 1), 200 * (n + 1), 900 from generate_series(0, 6) n;
+-- D-5: today's row of Notes was partly answered by the fallback model, so the usage page shows its mark.
+update ai_usage set fallback_requests = 2 where day = current_date and app_id = '00000000-0000-7000-8000-0000000000b1';
 insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out)
 values (current_date, 'madeUpPersonLabel0123456789', '00000000-0000-7000-8000-0000000000b1', 'fake', 'echo', 3, 30, 60);
 

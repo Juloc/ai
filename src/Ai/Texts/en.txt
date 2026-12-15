@@ -134,6 +134,7 @@ usage.col.requests = Calls
 usage.col.tokens = Tokens
 usage.col.person = Person
 usage.col.today = Today
+usage.col.mark = Note
 usage.col.month = Month
 err.name_taken = An app with this name exists.
 err.provider_off = This provider is not switched on.
