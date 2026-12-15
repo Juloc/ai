@@ -114,4 +114,71 @@ public sealed class AdminNoticeTests
         Assert.Contains(rows, r => r.App == "Notes" && r.Model == "echo-big" && r.FallbackRequests == 3);
         Assert.DoesNotContain(rows, r => r.Model == "echo" && r.FallbackRequests > 0);
     }
+
+    // ---- D-6: Codex not ready ----
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+    private static Ai.Integrations.CodexSelfTestResult Green(TimeSpan age) => new(Now - age, true, [], "0.1.0");
+
+    [Fact]
+    public void Codex_is_not_ready_for_a_red_or_old_self_test_or_a_lost_sign_in_and_unknown_is_not_a_loss()
+    {
+        var ready = new Ai.Integrations.AiProviderState("ready");
+        var green = Green(TimeSpan.FromHours(3)) with { Pinned = Ai.Integrations.CodexRelease.PinnedVersion };
+        Assert.Equal(true, CodexReadiness.Standing(green, ready, Now).Ready);
+        Assert.Equal("selftest_red", CodexReadiness.Standing(green with { Ok = false, Failed = ["no_docker_socket"] }, ready, Now).Reason);
+        Assert.Equal("selftest_old", CodexReadiness.Standing(green with { At = Now - TimeSpan.FromHours(37) }, ready, Now).Reason);
+        Assert.Equal("selftest_old", CodexReadiness.Standing(green with { Pinned = "9.9.9" }, ready, Now).Reason);
+        Assert.Equal("not_signed_in", CodexReadiness.Standing(green, new Ai.Integrations.AiProviderState("not_signed_in"), Now).Reason);
+        Assert.Null(CodexReadiness.Standing(null, ready, Now).Ready);                                                          // no self-test yet: the verification is about to make one
+        Assert.Null(CodexReadiness.Standing(green, new Ai.Integrations.AiProviderState("error", "sidecar_unreachable"), Now).Ready);      // a moment, not a loss
+        Assert.Null(CodexReadiness.Standing(green, new Ai.Integrations.AiProviderState("login_waiting"), Now).Ready);
+    }
+
+    [Fact]
+    public async Task Codex_turning_not_ready_tells_the_admins_once_per_phase_and_again_only_after_it_was_ready_once_more()
+    {
+        await using var env = await Start();
+        await env.Kit.AddPersonAsync("admin2", Roles.Admin);
+        var ct = TestContext.Current.CancellationToken;
+        var readiness = env.Svc<CodexReadiness>();
+        var checks = env.Svc<CodexCheckStore>();
+        var now = DateTimeOffset.UtcNow;
+        var signIn = "ready";
+        readiness.SignInOverride = _ => Task.FromResult(new Ai.Integrations.AiProviderState(signIn));
+        Task Save(bool ok, TimeSpan age) => checks.SaveAsync(new Ai.Integrations.CodexSelfTestResult(now - age, ok, ok ? [] : ["no_docker_socket"], "0.1.0"), ct);
+
+        // Codex is off: nothing to tell, whatever the test says
+        await Save(false, TimeSpan.Zero);
+        Assert.Null((await readiness.CheckAsync(ct)).Ready);
+        Assert.Equal(0L, await Count(env, "kind = 'ai.codex_not_ready'"));
+
+        await env.Exec("insert into ai_providers (id, enabled) values ('codex', true) on conflict (id) do update set enabled = true");
+        Assert.Equal(false, (await readiness.CheckAsync(ct)).Ready);                          // red: the phase begins, one notice per admin
+        Assert.Equal(2L, await Count(env, "kind = 'ai.codex_not_ready'"));
+        await readiness.CheckAsync(ct); await readiness.CheckAsync(ct);                        // every minute of the loop: nothing more
+        await Save(false, TimeSpan.Zero);
+        await readiness.CheckAsync(ct);
+        Assert.Equal(2L, await Count(env, "kind = 'ai.codex_not_ready'"));
+        Assert.True(await env.Svc<AdminNotices>().HeldAsync(CodexReadiness.StateKey, ct));     // kept in the database: a restart does not repeat it
+
+        // ready once more: the phase ends; then the sign-in is lost: a second phase, a second notice
+        await checks.SaveAsync(new Ai.Integrations.CodexSelfTestResult(now, true, [], "0.1.0", Ai.Integrations.CodexRelease.PinnedVersion), ct);
+        Assert.Equal(true, (await readiness.CheckAsync(ct)).Ready);
+        Assert.False(await env.Svc<AdminNotices>().HeldAsync(CodexReadiness.StateKey, ct));
+        signIn = "not_signed_in";
+        Assert.Equal("not_signed_in", (await readiness.CheckAsync(ct)).Reason);
+        // the bell holds one notice per admin for this state: the new phase replaces the old one (same kind and key), so it is told again as a fresh, unread one with its own reason
+        Assert.Equal(2L, await Count(env, "kind = 'ai.codex_not_ready' and read_at is null and body like '%ChatGPT%'"));
+        await readiness.CheckAsync(ct);
+        Assert.Equal(2L, await Count(env, "kind = 'ai.codex_not_ready'"));
+        Assert.True(await env.Svc<AdminNotices>().HeldAsync(CodexReadiness.StateKey, ct));
+
+        // a green test that grew too old is a phase too (after ready once more)
+        signIn = "ready";
+        Assert.Equal(true, (await readiness.CheckAsync(ct)).Ready);
+        await checks.SaveAsync(new Ai.Integrations.CodexSelfTestResult(now - TimeSpan.FromHours(40), true, [], "0.1.0", Ai.Integrations.CodexRelease.PinnedVersion), ct);
+        Assert.Equal("selftest_old", (await readiness.CheckAsync(ct)).Reason);
+        Assert.Equal(2L, await Count(env, "kind = 'ai.codex_not_ready' and read_at is null and body like '%36%'"));
+    }
 }

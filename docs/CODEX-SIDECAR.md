@@ -80,6 +80,10 @@ Deterministic, no model, no tokens. the app starts it when the bridge is turned 
    - `codex_pinned`: the SHA-256 of the codex binary equals the value baked into the image at build time
 4. the app records the result (time, ok, which checks failed) in the instance settings and shows it on the card. `ok` true → the bridge counts as verified for this version; `ok` false → the bridge stays off for apps (`provider_unverified`) and the card names the failed check.
 
+### When Codex is not ready for apps: a notice (decision D-6 of 15 Dec)
+
+Codex serves apps only while its self-test is green, for the pinned version and not older than 36 hours (`CodexSelfTestResult.MaxAge`), and while the ChatGPT account is signed in. Before, a red test, a stale one or a lost sign-in showed only as errors of the apps themselves (503). Now `CodexReadiness` looks once a minute (in the loop of `CodexVerification`, only while the AI and the Codex provider are on) and the admins of the instance get **ONE notice through the bell** when it turns **not ready**: red self-test, green but too old (or for another version), or the sign-in lost (`notice.codex_selftest_red`, `notice.codex_selftest_old`, `notice.codex_not_signed_in`, link to the Providers page). **No second notice until it was ready once more:** the open phase is the row `state:codex_not_ready` in the table `admin_notices` (so a restart does not repeat it); it is given back when the standing is ready again, or when Codex or the AI is switched off. Not counted as a loss (no notice): no self-test yet, an unreachable container and a running sign-in, because those are moments. The fallback model does not cover Codex being not ready (unchanged).
+
 The manual check button stays for the local mode only.
 
 ## Image `ghcr.io/juloc/julos-codex:X.Y.Z` (`deploy/codex/Dockerfile`)
