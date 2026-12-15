@@ -12,7 +12,7 @@ The owner's order of 14 Dec: the AI app installs with one click from the JulOS s
 
 ## Base 2.0.1-dev.38 (2026-12-16, 01:00)
 
-Dev release `v0.6.0-dev.3` (GitHub run 49671959198 green, images built): re-link from the same hub (base decision 777), no step-up page (a critical step asks "Wirklich?" in place). Stopgap: `tests/Ai.Tests/Press.cs` presses a critical step by reflection, because base has no public test seam (asked of the base chief); drop it when base has one. CI starts its PostgreSQL by hand with 400 connections and more inotify watchers. Not tried against the live JulOS.
+Dev release `v0.6.0-dev.3` (GitHub run 49671959198 green, images built): re-link from the same hub (base decision 777), no step-up page (a critical step asks "Wirklich?" in place). Stopgap: `tests/Ai.Tests/Press.cs` presses a critical step by reflection, because base has no public test seam (asked of the base chief); drop it when base has one. **Next (agreed with the base chief, build in base on a branch from origin/dev):** (1) a public test-kit press for one call (`ConfirmByButton` stays internal, InternalsVisibleTo for the kit), with a test that it serves one call and that no app code can press; (2) a kit whose start throws disposes its host and pool first; CHANGELOG 2.0.1-dev.39, a decision, a GUIDE line, check-gh green. CI starts its PostgreSQL by hand with 400 connections and more inotify watchers. Not tried against the live JulOS.
 
 ## Still open from 13 Dec
 
