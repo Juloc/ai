@@ -163,8 +163,11 @@ public sealed partial class SuggestTests
         var written = Assert.Single(world.Written);
         var space = written.IndexOf(' ', StringComparison.Ordinal);
         Assert.Equal(tool, written[..space]);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(arguments), JsonNode.Parse(written[(space + 1)..])), $"the arguments differ: {written[(space + 1)..]} (expected {arguments})");
+        AssertSameJson(arguments, written[(space + 1)..]);
     }
+
+    private static void AssertSameJson(string expected, string actual) =>
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual)), $"the JSON differs: {actual} (expected {expected})");
 
     private sealed record Setup(Env Env, World World, Guid A, string ATok, Guid B, string BTok, Guid Chat);
 
@@ -214,6 +217,14 @@ public sealed partial class SuggestTests
         return id;
     }
 
+    /// <summary>The tool step of the chat that holds a card (the chat's thread writes a card where its step stands, never without one), as the engine makes it.</summary>
+    private static async Task HoldInStep(Setup s, Guid card)
+    {
+        var step = Guid.NewGuid();
+        await s.Env.Exec("insert into chat_messages (id, conversation_id, role, text, tool_name, tool_state) values ($1, $2, 'tool', 'Nothing was done yet.', $3, 'proposed')", step, s.Chat, SuggestionRules.ToolName);
+        await s.Env.Exec("update suggestions set source_message = $1 where id = $2", step, card);
+    }
+
     private static async Task<string> StateOf(Env env, Guid id) => (await env.Kit.Data.ScalarAsync<string>("select state from suggestions where id = $1", TestContext.Current.CancellationToken, id))!;
     private static async Task<string?> CodeOf(Env env, Guid id) => await env.Kit.Data.ScalarAsync<string?>("select result_code from suggestions where id = $1", TestContext.Current.CancellationToken, id);
 
@@ -239,6 +250,7 @@ public sealed partial class SuggestTests
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
         var card = await Seed(s.S);
+        await HoldInStep(s.S, card);
 
         // services: the card of another is a card that is not there, for a person with the same permission and for the administrator
         Assert.Equal(ErrorKind.NotFound, (await RunAs(env, s.S.BTok, env.Svc<RunSuggestion>(), card)).Error!.Kind);
@@ -311,7 +323,7 @@ public sealed partial class SuggestTests
         Assert.Equal(Notes, p.GetProperty("app").GetString());
         Assert.Equal("add_item", p.GetProperty("tool").GetString());
         Assert.Equal("routine", p.GetProperty("danger").GetString());
-        Assert.Equal(Add, p.GetProperty("arguments").GetRawText());
+        AssertSameJson(Add, p.GetProperty("arguments").GetRawText());
         Assert.Equal(card.ToString(), p.GetProperty("card").GetProperty("id").GetString());
         var at = DateTimeOffset.Parse(p.GetProperty("card").GetProperty("confirmedAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(at, first.AddSeconds(-2), DateTimeOffset.UtcNow.AddSeconds(2));
@@ -322,13 +334,13 @@ public sealed partial class SuggestTests
         Assert.Null(statement.Client);
         var st = Body(statement);
         Assert.Equal("card", st.GetProperty("kind").GetString());
-        Assert.Equal(Add, st.GetProperty("arguments").GetRawText());
+        AssertSameJson(Add, st.GetProperty("arguments").GetRawText());
         Assert.False(st.TryGetProperty("outside", out _)); Assert.False(st.TryGetProperty("chat", out _)); Assert.False(st.TryGetProperty("stp", out _));
         Assert.Equal(world.Proposals.Single().Key.ToString(), st.GetProperty("proposal").GetString());
         var prop = world.Proposals.Single().Value;
         Assert.Equal((1, "ok"), (prop.Ends, prop.EndCode));
         Assert.All(world.CardCalls, c => Assert.Null(c.Client));          // the proposal, the statement and the end of a card: no X-Tool-Client at all
-        Assert.Equal(3, world.CardCalls.Count);
+        Assert.Equal(4, world.CardCalls.Count);          // the list of apps JulOS offers (dev's statement-only apps), the proposal, the statement, the end
 
         // a second press (also at the same time) changes nothing
         var again = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card)));
