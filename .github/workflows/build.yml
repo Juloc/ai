@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # PostgreSQL for the database tests (each test makes its own schema). A throwaway account for this run only. Started by hand, not as a
-      # service, so it can take more connections than the default 100: since base 2.0.1-dev.38 the tests hold more at once.
+      # service, so it can take more connections than the default 100 (many test hosts run at once).
       - name: PostgreSQL
         run: |
           sudo sysctl -w fs.inotify.max_user_instances=1024
