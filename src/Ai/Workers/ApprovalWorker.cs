@@ -42,7 +42,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             ct.ThrowIfCancellationRequested();
             await LookAsync(row, ct);
         }
-        await cards.RunOnceAsync(ct);          // the suggestion cards JulOS holds for a person's approval go the same steps (docs/SUGGEST-PLAN.md)
+        if (!ct.IsCancellationRequested) await cards.RunOnceAsync(ct);          // the suggestion cards JulOS holds for a person's approval go the same steps (docs/SUGGEST-PLAN.md); not when the app is stopping: the begun run above was finished, a turn that has not begun is left for the next start
     }
 
     /// <summary>Ends the requests marked "cancel" at JulOS and forgets them (also called right after the services that shut a door: block, delete, re-key, switch off). JulOS not reached: the row stays for the next turn.</summary>
