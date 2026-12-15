@@ -7,7 +7,7 @@ namespace Ai;
 /// its call, through the shared <see cref="ApprovedRun"/>: tell JulOS the request is gone, ask its state, and for an approved one take the card (ONE conditional update, so it runs once), get the values (ONCE), the statement, the call, the end. Denied at JulOS: the card is
 /// declined; ended any other way: failed. A card taken and never finished is given up (never retried). The caller to JulOS is the card: no client headers, no step-up (a really dangerous tool is refused by its app and the card fails).
 /// </summary>
-public sealed class SuggestionApprovals(SuggestionStore store, ApprovedRun run, McpClientStore clients, ILogger<SuggestionApprovals> log)
+public sealed class SuggestionApprovals(SuggestionStore store, ApprovedRun run, McpClientStore clients, ApprovalTiming timing, TimeProvider time, ILogger<SuggestionApprovals> log)
 {
     private const int PerTurn = 20;
 
@@ -25,6 +25,13 @@ public sealed class SuggestionApprovals(SuggestionStore store, ApprovedRun run, 
     private async Task LookAsync(SuggestionRow card, CancellationToken ct)
     {
         var who = ToolClient.ForCard; var request = card.Proposal!.Value;
+        if (ApprovalFlow.IsExpired(card.UpdatedAt, time.GetUtcNow(), timing.RequestLife))
+        {
+            // D-2: the request was made when the card went to waiting (updated_at); after 24 hours it is ended at JulOS and the card fails as expired, nothing runs, also for a yes that came late
+            await run.EndWithoutRunAsync(who, request, ApprovalFlow.ExpiredCode, ct);
+            await store.MoveAsync(card.UserId, card.Id, SuggestionRules.Waiting, SuggestionRules.Failed, ApprovalFlow.ExpiredCode, null, ct);
+            return;
+        }
         var look = await run.LookAsync(who, request, card.ToldGone, () => store.ToldGoneAsync(card.UserId, card.Id, ct), ct);
         switch (look.Look)
         {

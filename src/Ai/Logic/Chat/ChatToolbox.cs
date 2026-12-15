@@ -158,7 +158,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             case { Refused: not null }: return new ChatToolResult("error", "JulOS did not release the call.");
             case { Reached: false }: return new ChatToolResult("unavailable", "The source could not be reached.");
         }
-        var state = reply.Code switch { "approval_denied" => "denied", "approval_ended" or "approval_gone" => "ended", "approval_unclear" => "unclear", _ => null };
+        var state = reply.Code switch { "approval_denied" => "denied", "approval_ended" or "approval_gone" or "approval_expired" => "ended", "approval_unclear" => "unclear", _ => null };
         if (reply.Error is { } err) return new ChatToolResult("error", ChatRules.CapToolResult(err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "The source answered with an error."));
         var sb = new StringBuilder();
         var isError = false;

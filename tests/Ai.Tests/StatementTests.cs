@@ -407,6 +407,59 @@ public sealed class StatementTests
         AssertNoModeChosen(world);
     }
 
+    // ---------------------------------------------------------------- D-2: a request expires
+
+    [Fact]
+    public void A_request_is_expired_from_its_life_on_and_the_life_is_24_hours()
+    {
+        Assert.Equal(TimeSpan.FromHours(24), ApprovalFlow.RequestLife);
+        var made = new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero);
+        Assert.False(ApprovalFlow.IsExpired(made, made.AddHours(23).AddMinutes(59), ApprovalFlow.RequestLife));
+        Assert.True(ApprovalFlow.IsExpired(made, made.AddHours(24), ApprovalFlow.RequestLife));
+    }
+
+    [Fact]
+    public async Task A_waiting_call_ends_as_expired_when_nobody_answers_in_time_and_the_request_is_ended_at_JulOS_and_nothing_runs()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.RequestLife = TimeSpan.FromMilliseconds(400))); var (env, world) = (s.S.Env, s.S.World);
+        var call = Rpc(s.S, CallJson("notes_add_item", $$"""{"title":"{{Secret}}"}"""));
+        var p = await world.NextProposalAsync(0, env);
+        var answer = await J(await call);                                                           // nobody answers: the call ends by itself
+        Assert.True(answer.GetProperty("result").GetProperty("isError").GetBoolean());
+        Assert.Contains("approval_expired", ResultText(answer));
+        Assert.Equal(("expired", 1), (p.EndCode, p.Ends));                                          // ended at JulOS like a cancelled one
+        world.Decide(p.Id, "approved");                                                             // a late Allow changes nothing
+        Assert.Empty(world.Written);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+        var history = await env.Kit.Data.QueryAsync("select tool || ':' || result from mcp_calls order by id", r => r.GetString(0), TestContext.Current.CancellationToken);
+        Assert.Contains("notes_add_item:approval_expired", history);
+        Assert.DoesNotContain(Secret, await env.DumpAsync());
+    }
+
+    [Fact]
+    public async Task The_worker_ends_a_request_older_than_24_hours_as_expired_even_when_it_was_allowed_late_and_runs_a_younger_one()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var store = env.Svc<McpApprovalStore>();
+        async Task<Proposal> Gone(string age)
+        {
+            var p = new Proposal { Tool = "add_item", Args = "{}", Danger = "routine", State = "approved", Gone = true };
+            world.Proposals[p.Id] = p;
+            await store.AddAsync(p.Id, s.S.Client, s.S.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+            await env.Exec("update mcp_approvals set state = 'gone', told_gone = true, created_at = now() - $2::interval where id = $1", p.Id, age);
+            return p;
+        }
+        var old = await Gone("25 hours"); var young = await Gone("23 hours");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(("expired", 1, 0), (old.EndCode, old.Ends, old.ValueTakes));                  // ended, its values never asked for
+        Assert.Equal(("ok", 1), (young.EndCode, young.ValueTakes));                                // the younger one still runs, once
+        Assert.Equal(["add_item {}"], world.Written.ToArray());
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+        var history = await env.Kit.Data.QueryAsync("select result from mcp_calls order by id", r => r.GetString(0), TestContext.Current.CancellationToken);
+        Assert.Contains("approval_expired", history);
+    }
+
     [Fact]
     public async Task A_request_whose_call_died_with_the_app_becomes_gone_and_a_denied_one_is_forgotten()
     {

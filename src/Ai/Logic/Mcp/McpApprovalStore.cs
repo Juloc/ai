@@ -3,7 +3,7 @@ using Base.Data;
 namespace Ai;
 
 /// <summary>One request an agent waits for, as this app remembers it (table <c>mcp_approvals</c>): never a value. <see cref="Id"/> is the id JulOS gave the request.</summary>
-public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid UserId, string AppOrigin, string Tool, string State, bool ToldGone, DateTimeOffset HeartbeatAt);
+public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid UserId, string AppOrigin, string Tool, string State, bool ToldGone, DateTimeOffset HeartbeatAt, DateTimeOffset CreatedAt);
 
 /// <summary>
 /// The requests this app carries (docs/MCP.md): <c>waiting</c> while the agent's call is open (it writes a heartbeat at every turn of its wait), <c>gone</c> once the call ended without an answer (told to JulOS with <c>gone</c>), <c>taking</c> while the worker
@@ -11,9 +11,9 @@ public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid
 /// </summary>
 public sealed class McpApprovalStore(DataSources data, TimeProvider time)
 {
-    public const string Columns = "id, client_id, client_name, user_id, app_origin, tool, state, told_gone, heartbeat_at";
+    public const string Columns = "id, client_id, client_name, user_id, app_origin, tool, state, told_gone, heartbeat_at, created_at";
 
-    private static McpApproval Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetFieldValue<DateTimeOffset>(8));
+    private static McpApproval Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetBoolean(7), r.GetFieldValue<DateTimeOffset>(8), r.GetFieldValue<DateTimeOffset>(9));
 
     /// <summary>
     /// A new row, or, for a request JulOS already knows (the same values asked again: JulOS gives the same id and clears its <c>gone</c>), the row of this app mirrors JulOS: a "gone" row is set back to waiting (told_gone false) because a call waits for it

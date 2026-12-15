@@ -243,6 +243,7 @@ mcp.result.approval_done = done after yes
 mcp.result.approval_waiting = waiting for yes
 mcp.result.approval_denied = denied
 mcp.result.approval_ended = ended
+mcp.result.approval_expired = expired after 24 hours
 mcp.result.not_permitted = not permitted
 mcp.result.unknown_tool = unknown tool
 mcp.result.client_blocked = blocked

@@ -22,6 +22,9 @@ public sealed class ApprovalTiming
     public TimeSpan GiveUpAfter { get; set; } = TimeSpan.FromMinutes(5);
     public TimeSpan WorkerEvery { get; set; } = TimeSpan.FromSeconds(15);
     public TimeSpan TakingStale { get; set; } = TimeSpan.FromMinutes(20);
+
+    /// <summary>How long a request for the person's yes may wait, counted from the moment it was made (<see cref="ApprovalFlow.RequestLife"/>; the tests make it short).</summary>
+    public TimeSpan RequestLife { get; set; } = ApprovalFlow.RequestLife;
 }
 
 /// <summary>
@@ -33,18 +36,30 @@ public sealed record ApprovalRefusal(string Code, string? Preview);
 /// The approval of a write by a person (JulOS docs/TOOL-STATEMENTS.md, part 6; docs/MCP.md). The base's tool door refused a write with <c>approval_needed</c> (or <c>step_up_needed</c>); now this app
 /// <list type="number">
 /// <item>asks JulOS to propose the request to the person (<see cref="JulosStatements.ProposeAsync"/>: JulOS hashes and seals the values; this app keeps none) and writes <c>approval_waiting</c>;</item>
-/// <item>WAITS INSIDE THE CALL until the person answers (a long poll of at most 25 seconds at a time; there is no time limit of its own: a waiting request never expires), telling the agent with a progress notice at least every 60 seconds;</item>
+/// <item>WAITS INSIDE THE CALL until the person answers (a long poll of at most 25 seconds at a time; the request expires <see cref="RequestLife"/> after it was made, decision D-2 of 15 Dec: it is then ended at JulOS and nothing runs), telling the agent with a progress notice at least every 60 seconds;</item>
 /// <item>on <b>Allow</b> asks for the statement for the approved request with the SAME arguments, calls the app (once; never again after an unclear failure) and tells JulOS the end (<c>end</c>) with a short code, never an answer;</item>
 /// <item>on <b>Deny</b> (or any other end) answers the agent that nothing was done;</item>
 /// <item>when the agent's call ends first (stopped, closed, timed out) says <c>gone</c> to JulOS: <see cref="ApprovalWorker"/> then runs the request when the person allows it later.</item>
 /// </list>
 /// A dangerous tool that was proposed as routine is refused by the app with <c>step_up_needed</c> after the approval; the request is then proposed again as dangerous (once), so the person approves it with the second factor. The agent never sees the values of
-/// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>.
+/// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>, <c>approval_expired</c>.
 /// </summary>
 public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
 {
     public const string NeedsApproval = "approval_needed", NeedsStepUp = "step_up_needed";
     private const int MaxPreview = 4000;
+
+    /// <summary>
+    /// How long a request for the person's yes may wait (D-2, the owner's choice of 15 Dec): 24 hours after it was made. A yes given later would run the values of back then on a mail or a booking that may no longer fit. An expired request is ended at JulOS
+    /// (code <see cref="ExpiredCode"/>, the way a cancelled one is) and nothing runs; the waiting call, the worker and a suggestion card waiting at JulOS all use this one value.
+    /// </summary>
+    public static readonly TimeSpan RequestLife = TimeSpan.FromHours(24);
+
+    /// <summary>The code JulOS is told when a request expired, and the history line and result code of the agent.</summary>
+    public const string ExpiredCode = "expired";
+
+    /// <summary>Whether a request made at <paramref name="madeAt"/> is past its life at <paramref name="now"/>. Pure.</summary>
+    public static bool IsExpired(DateTimeOffset madeAt, DateTimeOffset now, TimeSpan life) => now - madeAt >= life;
 
     /// <summary>Whether the app's answer is the refusal that asks for a person (a tool result with <c>isError</c>, whose text is JSON with <c>error</c> <c>approval_needed</c> or <c>step_up_needed</c>), and its preview. Pure.</summary>
     public static ApprovalRefusal? RefusalOf(SourceReply reply)
@@ -103,11 +118,12 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (!proposed.Ok) return proposed.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(proposed.Code!);
             var id = proposed.Value!.Id;
             await store.AddAsync(id, client, user, target.Origin, tool, CancellationToken.None);
+            var madeAt = (await store.GetAsync(id, CancellationToken.None))?.CreatedAt ?? time.GetUtcNow();          // the row keeps the first time, also for a request that is asked again
             await Line(client.Name, shownName, "approval_waiting");
             if (progress is not null) await progress.WaitingAsync(id, ct);
 
             ProposalState? state;
-            try { state = await WaitAsync(who, id, progress, ct); }
+            try { state = await WaitAsync(who, id, madeAt, progress, ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 // the agent stopped waiting: the request is "gone" and a later Allow still runs it (the worker). Nothing else is done here, and the agent is not there to hear it.
@@ -116,6 +132,14 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 throw;
             }
             if (state is null) { await GoneAsync(who, id); await Line(client.Name, shownName, "approval_gone"); return SourceReply.Unavailable; }          // JulOS was away too long: the request stays, the worker looks after it
+            if (state.State == ExpiredCode)
+            {
+                // too old: ended at JulOS like a cancelled one (best effort, JulOS may know it as ended already), nothing is run
+                try { await julos.EndAsync(who, id, ExpiredCode, CancellationToken.None); } catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: the end of an expired request could not be told ({Type})", e.GetType().Name); }
+                await store.RemoveAsync(id, CancellationToken.None);
+                await Line(client.Name, shownName, "approval_expired");
+                return Said("approval_expired", "The request expired: nobody answered within 24 hours. Nothing was done; ask again if it is still needed.", "approval_expired");
+            }
             if (state.State != "approved")
             {
                 await store.RemoveAsync(id, CancellationToken.None);
@@ -167,7 +191,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     /// Waits until the person answered: long polls of JulOS, a progress notice and the heartbeat at every turn. Null when JulOS could not be reached for <see cref="ApprovalTiming.GiveUpAfter"/> in a row (the request stays; the worker finds it again).
     /// The state is the answer of JulOS: <c>approved</c> or one that ended it. Cancelled: the call of the agent ended.
     /// </summary>
-    private async Task<ProposalState?> WaitAsync(ToolClient who, Guid id, IMcpProgress? progress, CancellationToken ct)
+    private async Task<ProposalState?> WaitAsync(ToolClient who, Guid id, DateTimeOffset madeAt, IMcpProgress? progress, CancellationToken ct)
     {
         var lastReport = time.GetUtcNow();
         DateTimeOffset? failingSince = null;
@@ -176,11 +200,14 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         {
             ct.ThrowIfCancellationRequested();
             var started = time.GetUtcNow();
+            if (IsExpired(madeAt, started, timing.RequestLife)) return new ProposalState(ExpiredCode, false, null);          // 24 hours without an answer
             var answer = await julos.StateAsync(who, id, timing.PollSeconds, ct);
             await store.BeatAsync(id, CancellationToken.None);
             if (answer.Ok)
             {
                 failingSince = null;
+                // a yes that comes after the life is no yes: the check is made again at the moment the answer is read, so a late Allow never runs
+                if (answer.Value!.State == "approved" && IsExpired(madeAt, time.GetUtcNow(), timing.RequestLife)) return new ProposalState(ExpiredCode, false, null);
                 if (answer.Value!.State != "waiting") return answer.Value;
             }
             else

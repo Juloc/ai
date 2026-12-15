@@ -73,7 +73,7 @@ public static class McpTags
             "ok" or "approval_done" => ("ok", Ic.Check, true),
             "approval_waiting" => ("waiting", null, true),
             "not_permitted" or "unknown_tool" => ("hidden", null, true),
-            "approval_ended" => ("hidden", Ic.X, true),
+            "approval_ended" or "approval_expired" => ("hidden", Ic.X, true),
             "client_blocked" or "client_expired" or "approval_denied" => ("blocked", null, true),
             "source_unavailable" or "source_error" or "is_error" or "approval_unclear" or "rate_limited" => ("warn", null, true),
             _ => ("hidden", Ic.Info, false),

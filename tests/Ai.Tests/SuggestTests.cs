@@ -467,6 +467,24 @@ public sealed partial class SuggestTests
     }
 
     [Fact]
+    public async Task A_card_that_waited_at_JulOS_for_more_than_24_hours_fails_as_expired_and_runs_nothing_also_when_it_was_allowed_late()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.CardWaiting = true;
+        var card = await Seed(s.S);
+        await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card);
+        var prop = world.Proposals.Single().Value;
+        prop.State = "approved";          // the person allowed it, but only the next day
+        await env.Exec("update suggestions set updated_at = now() - interval '25 hours' where id = $1", card);
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(world.Written);
+        Assert.Equal("failed", await StateOf(env, card));
+        Assert.Equal("expired", await CodeOf(env, card));
+        Assert.Equal((1, "expired"), (prop.Ends, prop.EndCode));
+        Assert.False(prop.ValuesTaken);          // the values were never asked for
+    }
+
+    [Fact]
     public async Task A_card_JulOS_holds_runs_nothing_when_JulOS_hands_back_other_values_than_the_card_stored()
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);

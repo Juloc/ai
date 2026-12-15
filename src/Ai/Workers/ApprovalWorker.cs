@@ -7,6 +7,7 @@ namespace Ai;
 /// The requests that outlived their call (docs/MCP.md, JulOS docs/TOOL-STATEMENTS.md part 6, step 7). An agent whose call ended before the person answered left a request "gone"; an Allow later still runs exactly those values:
 /// <c>values</c> from JulOS (ONCE; JulOS wipes them in the same step), the statement for the approved request with the same arguments, the call of the app, <c>end</c>. Every turn (every 15 seconds):
 /// <list type="number">
+/// <item>a request older than <see cref="ApprovalFlow.RequestLife"/> (24 hours, D-2) is ended at JulOS as expired and forgotten, never run, also when it was allowed late;</item>
 /// <item>a waiting request whose call is silent (no heartbeat: the app restarted) becomes gone; a request taken and never finished is dropped and ended (never retried);</item>
 /// <item>every gone request not yet told to JulOS is told (<c>gone</c>);</item>
 /// <item>every gone request is looked at: approved, and the worker takes it with ONE conditional update (so it runs exactly once, also with two workers), runs it and ends it; denied or ended, it is forgotten; still waiting, it stays.</item>
@@ -58,6 +59,18 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
     private async Task LookAsync(McpApproval row, CancellationToken ct)
     {
         var who = new ToolClient(row.ClientId, row.ClientName);
+        if (ApprovalFlow.IsExpired(row.CreatedAt, time.GetUtcNow(), timing.RequestLife))
+        {
+            // D-2: too old (the person never answered, or answered after the life): ended at JulOS like a cancelled one and forgotten; the values are never asked for, nothing runs. JulOS not reached: the row stays for the next turn.
+            var ended = await julos.EndAsync(who, row.Id, ApprovalFlow.ExpiredCode, ct);
+            if (ended.Ok || ended.Status == 404)
+            {
+                await store.RemoveAsync(row.Id, ct);
+                var shown = (await apps.AppsAsync(who, ct)).FirstOrDefault(a => string.Equals(a.Origin, row.AppOrigin, StringComparison.OrdinalIgnoreCase))?.Prefix + row.Tool;
+                await audit.AddAsync(row.ClientName, shown, "approval_expired", ct);
+            }
+            return;
+        }
         var look = await run.LookAsync(who, row.Id, row.ToldGone, () => store.ToldGoneAsync(row.Id, ct), ct);
         switch (look.Look)
         {
