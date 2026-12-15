@@ -50,6 +50,7 @@ public sealed partial class SuggestTests
         public readonly ConcurrentBag<string> Written = [];
         private readonly ConcurrentDictionary<string, bool> _seen = new(), _cards = new();
         public string? RefuseCard;          // the code JulOS refuses a card proposal with
+        public int EndStatus;               // not 0: JulOS answers the end with this status and does not take it
         public bool CardWaiting;            // over 30 an hour, the person's switch off: JulOS answers "waiting"
         private int _n;
 
@@ -115,7 +116,7 @@ public sealed partial class SuggestTests
             switch (parts[1])
             {
                 case "gone": one.Gone = true; return new HttpResponseMessage(HttpStatusCode.NoContent);
-                case "end": one.Ends++; one.EndCode = Text("code"); return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case "end": if (EndStatus != 0) return Fail(EndStatus, "refused"); one.Ends++; one.EndCode = Text("code"); return new HttpResponseMessage(HttpStatusCode.NoContent);
                 case "values":
                     if (one.State != "approved" || !one.Gone || one.ValuesTaken) return Fail(409, "values_not_available");
                     one.ValuesTaken = true;
@@ -482,6 +483,27 @@ public sealed partial class SuggestTests
         Assert.Equal("expired", await CodeOf(env, card));
         Assert.Equal((1, "expired"), (prop.Ends, prop.EndCode));
         Assert.False(prop.ValuesTaken);          // the values were never asked for
+    }
+
+    [Fact]
+    public async Task An_expired_card_stays_waiting_while_JulOS_does_not_take_the_end_and_never_runs_then_fails_once_it_does()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.CardWaiting = true;
+        var card = await Seed(s.S);
+        await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card);
+        var prop = world.Proposals.Single().Value;
+        prop.State = "approved";
+        await env.Exec("update suggestions set updated_at = now() - interval '25 hours' where id = $1", card);
+        world.EndStatus = 500;
+        var worker = env.Svc<ApprovalWorker>();
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("waiting", await StateOf(env, card));          // the end is not taken: tried again next turn
+        Assert.Empty(world.Written);
+        world.EndStatus = 0;
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("failed", await StateOf(env, card)); Assert.Equal("expired", await CodeOf(env, card));
+        Assert.Empty(world.Written);
     }
 
     [Fact]

@@ -118,7 +118,9 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (!proposed.Ok) return proposed.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(proposed.Code!);
             var id = proposed.Value!.Id;
             await store.AddAsync(id, client, user, target.Origin, tool, CancellationToken.None);
-            var madeAt = (await store.GetAsync(id, CancellationToken.None))?.CreatedAt ?? time.GetUtcNow();          // the row keeps the first time, also for a request that is asked again
+            var row = await store.GetAsync(id, CancellationToken.None);
+            var madeAt = row?.CreatedAt ?? time.GetUtcNow();          // the row keeps the first time, also for a request that is asked again
+            if (row is { State: "expiring" or "expired" }) madeAt = DateTimeOffset.MinValue;          // an id that expired here never runs here again, whatever JulOS says: it ends as expired at once
             await Line(client.Name, shownName, "approval_waiting");
             if (progress is not null) await progress.WaitingAsync(id, ct);
 
@@ -134,9 +136,11 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (state is null) { await GoneAsync(who, id); await Line(client.Name, shownName, "approval_gone"); return SourceReply.Unavailable; }          // JulOS was away too long: the request stays, the worker looks after it
             if (state.State == ExpiredCode)
             {
-                // too old: ended at JulOS like a cancelled one (best effort, JulOS may know it as ended already), nothing is run
-                try { await julos.EndAsync(who, id, ExpiredCode, CancellationToken.None); } catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: the end of an expired request could not be told ({Type})", e.GetType().Name); }
-                await store.RemoveAsync(id, CancellationToken.None);
+                // too old: ended at JulOS like a cancelled one, nothing is run. When JulOS did not take the end the row stays as a mark (the worker tells it again), so a re-ask with the same id runs nothing here
+                var ended = false;
+                try { var answer = await julos.EndAsync(who, id, ExpiredCode, CancellationToken.None); ended = answer.Ok || answer.Status == 404; }
+                catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: the end of an expired request could not be told ({Type})", e.GetType().Name); }
+                if (ended) await store.RemoveAsync(id, CancellationToken.None); else await store.MarkExpiringAsync(id, CancellationToken.None);
                 await Line(client.Name, shownName, "approval_expired");
                 return Said("approval_expired", "The request expired: nobody answered within 24 hours. Nothing was done; ask again if it is still needed.", "approval_expired");
             }
