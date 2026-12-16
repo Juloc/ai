@@ -141,7 +141,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         // the approval flow wrote its own lines (where they happen, also for a worker that runs after the person left); every other result gets its line here, as at the door
         var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
         if (!flowWroteIt && !await AuditAsync(client, name, reply.ResultCode)) return new ChatToolResult("error", "The history could not be written; the tool result was held back.");
-        var described = Describe(reply);
+        var described = Describe(reply, name);
         return described.State is "ok" or "error" && set.Tools.First(t => t.Name == name).Transient ? described with { Transient = true } : described;
     }
 
@@ -149,8 +149,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     internal static bool IsTransient(JsonElement e) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty("_meta", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("transient", out var t) && t.ValueKind == JsonValueKind.True;
 
-    /// <summary>The state and the text of a source's answer, pure: text parts of the result joined, capped at 8 KB.</summary>
-    public static ChatToolResult Describe(SourceReply reply)
+    /// <summary>The state and the text of a source's answer, pure: text parts of the result joined, capped at 8 KB. The text of an ok answer is outside data (<see cref="ChatRules.OutsideData"/>, source from <paramref name="tool"/>): the model, the stored step and the later turns all hold the wrapped form. Lines of this app stay as they are.</summary>
+    public static ChatToolResult Describe(SourceReply reply, string? tool = null)
     {
         switch (reply)
         {
@@ -159,7 +159,10 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             case { Reached: false }: return new ChatToolResult("unavailable", "The source could not be reached.");
         }
         var state = reply.Code switch { "approval_denied" => "denied", "approval_ended" or "approval_gone" or "approval_expired" => "ended", "approval_unclear" => "unclear", _ => null };
-        if (reply.Error is { } err) return new ChatToolResult("error", ChatRules.CapToolResult(err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "The source answered with an error."));
+        if (reply.Error is { } err)
+            return new ChatToolResult("error", err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
+                ? ChatRules.OutsideData(ChatRules.Source(tool), ChatRules.CapToolResult(ChatRules.Neutralise(m.GetString()), ChatRules.OutsideOverhead(ChatRules.Source(tool))))   // the source's own words: outside data
+                : "The source answered with an error.");
         var sb = new StringBuilder();
         var isError = false;
         if (reply.Result is { ValueKind: JsonValueKind.Object } result)
@@ -175,6 +178,9 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
                     }
         }
         var final = state ?? (isError ? "error" : "ok");
-        return new ChatToolResult(final, ChatRules.CapToolResult(sb.ToString()), final is "ok" or "error" && reply.Result is { } r && IsTransient(r));
+        var source = ChatRules.Source(tool);
+        // an app's own error text (isError) is outside data too: it may carry what the app read
+        var text = final == "ok" || state is null && isError ? ChatRules.OutsideData(source, ChatRules.CapToolResult(ChatRules.Neutralise(sb.ToString()), ChatRules.OutsideOverhead(source))) : ChatRules.CapToolResult(sb.ToString());
+        return new ChatToolResult(final, text, final is "ok" or "error" && reply.Result is { } r && IsTransient(r));
     }
 }
