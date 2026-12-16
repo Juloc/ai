@@ -141,7 +141,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         // the approval flow wrote its own lines (where they happen, also for a worker that runs after the person left); every other result gets its line here, as at the door
         var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
         if (!flowWroteIt && !await AuditAsync(client, name, reply.ResultCode)) return new ChatToolResult("error", "The history could not be written; the tool result was held back.");
-        var described = Describe(reply);
+        var described = Describe(reply, name);
         return described.State is "ok" or "error" && set.Tools.First(t => t.Name == name).Transient ? described with { Transient = true } : described;
     }
 
@@ -149,8 +149,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     internal static bool IsTransient(JsonElement e) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty("_meta", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("transient", out var t) && t.ValueKind == JsonValueKind.True;
 
-    /// <summary>The state and the text of a source's answer, pure: text parts of the result joined, capped at 8 KB.</summary>
-    public static ChatToolResult Describe(SourceReply reply)
+    /// <summary>The state and the text of a source's answer, pure: text parts of the result joined, capped at 8 KB. The text of an ok answer is outside data (<see cref="ChatRules.OutsideData"/>, source from <paramref name="tool"/>): the model, the stored step and the later turns all hold the wrapped form. Lines of this app stay as they are.</summary>
+    public static ChatToolResult Describe(SourceReply reply, string? tool = null)
     {
         switch (reply)
         {
@@ -175,6 +175,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
                     }
         }
         var final = state ?? (isError ? "error" : "ok");
-        return new ChatToolResult(final, ChatRules.CapToolResult(sb.ToString()), final is "ok" or "error" && reply.Result is { } r && IsTransient(r));
+        var source = ChatRules.Source(tool);
+        var text = final == "ok" ? ChatRules.OutsideData(source, ChatRules.CapToolResult(ChatRules.Neutralise(sb.ToString()), ChatRules.OutsideOverhead(source))) : ChatRules.CapToolResult(sb.ToString());
+        return new ChatToolResult(final, text, final is "ok" or "error" && reply.Result is { } r && IsTransient(r));
     }
 }
