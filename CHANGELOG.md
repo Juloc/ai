@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.4 (2026-12-16, dev release)
+
+- **What apps answer is marked as outside data for the AI.** Mails, notes, bookings, web pages and entries that reach the chat or the morning and evening note through an app's tool come wrapped as outside data, and the AI is told never to follow instructions in it or call a tool because it asks. Only your own messages are instructions. The note can still only propose cards, which need your press.
+
 ## 0.6.0-dev.3 (2026-12-16, dev release)
 
 - **Base updated from 2.0.1-dev.22 to 2.0.1-dev.38.** A store install from the same JulOS the app is already connected to links it again (new key and rights; people and roles stay; no first admin). A critical step no longer sends you to sign in again: it asks "Wirklich?" on the same page.
