@@ -254,6 +254,7 @@ public sealed class ChatTests
         Assert.Contains("<outside-data source=\"julos.mail_read\">\n" + Secret + "\n</outside-data>", sent[1]);
         Assert.Contains("<outside-data source=\"julos.mail_read\">", sent[2]);          // what is stored is the wrapped form, so later turns see it too
         Assert.Contains("<outside-data", stored);
+        Assert.Contains(ChatRules.OutsideDataRule, ChatEngine.SystemPrompt(true, new DateOnly(2026, 12, 14)));
     }
 
     [Fact]
