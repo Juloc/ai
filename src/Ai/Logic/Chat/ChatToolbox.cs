@@ -159,7 +159,10 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             case { Reached: false }: return new ChatToolResult("unavailable", "The source could not be reached.");
         }
         var state = reply.Code switch { "approval_denied" => "denied", "approval_ended" or "approval_gone" or "approval_expired" => "ended", "approval_unclear" => "unclear", _ => null };
-        if (reply.Error is { } err) return new ChatToolResult("error", ChatRules.CapToolResult(err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "The source answered with an error."));
+        if (reply.Error is { } err)
+            return new ChatToolResult("error", err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
+                ? ChatRules.OutsideData(ChatRules.Source(tool), ChatRules.CapToolResult(ChatRules.Neutralise(m.GetString()), ChatRules.OutsideOverhead(ChatRules.Source(tool))))   // the source's own words: outside data
+                : "The source answered with an error.");
         var sb = new StringBuilder();
         var isError = false;
         if (reply.Result is { ValueKind: JsonValueKind.Object } result)
@@ -176,7 +179,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         }
         var final = state ?? (isError ? "error" : "ok");
         var source = ChatRules.Source(tool);
-        var text = final == "ok" ? ChatRules.OutsideData(source, ChatRules.CapToolResult(ChatRules.Neutralise(sb.ToString()), ChatRules.OutsideOverhead(source))) : ChatRules.CapToolResult(sb.ToString());
+        // an app's own error text (isError) is outside data too: it may carry what the app read
+        var text = final == "ok" || state is null && isError ? ChatRules.OutsideData(source, ChatRules.CapToolResult(ChatRules.Neutralise(sb.ToString()), ChatRules.OutsideOverhead(source))) : ChatRules.CapToolResult(sb.ToString());
         return new ChatToolResult(final, text, final is "ok" or "error" && reply.Result is { } r && IsTransient(r));
     }
 }
