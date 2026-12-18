@@ -138,10 +138,10 @@ public sealed class McpClientAppStore(DataSources data, TimeProvider time)
 
     /// <summary>
     /// Whether the agent still needs the person to allow it at JulOS (pure): its last tool list showed a hidden row (JulOS's own, which it refused, or an app it said <c>not_permitted</c> for) and no app of it is allowed. A list that came with no apps at all, or
-    /// whose apps are only unreachable, is not this case (allowing at JulOS would change nothing); an agent that has not listed yet has no rows and shows no notice.
+    /// whose apps are only unreachable, is not this case (allowing at JulOS would change nothing); an agent that has not listed yet has no rows and shows no notice. An agent without an owner (a person) is not this case either: JulOS refuses it whatever is allowed, and the page asks for its owner first.
     /// </summary>
-    public static bool NeedsAllowAtJulos(IReadOnlyList<McpClientApp> apps) =>
-        apps.Any(a => a.State == Hidden) && !apps.Any(a => a.Key != JulosKey && a.State == Allowed);
+    public static bool NeedsAllowAtJulos(IReadOnlyList<McpClientApp> apps, bool hasOwner) =>
+        hasOwner && apps.Any(a => a.State == Hidden) && !apps.Any(a => a.Key != JulosKey && a.State == Allowed);
 
     /// <summary>The address of JulOS's page where the person allows the agents in all apps (null when JulOS is not connected or its address is no https or local address).</summary>
     public static string? AllowAddress(string? julosOrigin) =>

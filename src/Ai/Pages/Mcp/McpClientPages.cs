@@ -162,7 +162,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         {
             main.Add(new Notice("warn", new T("mcp.owner_missing"), _admin && _canWrite ? new El(Tag.P, new LinkButton("/mcp/" + k.Id + "/owner", "mcp.owner_set", ButtonKind.Primary) { IconName = Ic.User }).Class("form-actions") : new Text("")));
         }
-        if (McpClientAppStore.AllowAddress(_view.JulosOrigin) is { } allow && McpClientAppStore.NeedsAllowAtJulos(_view.Apps))
+        if (McpClientAppStore.AllowAddress(_view.JulosOrigin) is { } allow && McpClientAppStore.NeedsAllowAtJulos(_view.Apps, _view.Owner is not null))
             main.Add(new Notice("warn", new T("mcp.allow_needed"), new El(Tag.P, new LinkButton(allow, "mcp.allow_link", ButtonKind.Primary) { IconName = Ic.Check }).Class("form-actions")));
         main.Add(new Card("mcp.apps", new Muted(_view.Owner is null ? "mcp.apps_hint_none" : "mcp.apps_hint"), new Table<McpClientApp>(_view.Apps, AppColumns, "mcp.apps_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.apps" }));
         main.Add(new Card("mcp.waiting", new Muted("mcp.waiting_hint"),

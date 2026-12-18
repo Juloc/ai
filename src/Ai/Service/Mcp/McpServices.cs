@@ -46,8 +46,9 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
         var waiting = batch.Add($"select client_id, count(*) from mcp_approvals where state in ('waiting', 'gone', 'taking') and client_id in {PageIds} group by client_id", r => (Id: r.GetGuid(0), N: (int)r.GetInt64(1)), after, show);
         var source = batch.Add(AppConnectionStore.ListSql, AppConnectionStore.Read);
         var calls = batch.Add("select at, client_name, tool, result from mcp_calls order by id desc limit 30", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)));
-        // the newest JulOS record of any agent's last tool list, and how many apps that agent reached in the same list (no live call)
-        var julos = batch.Add("select j.state, j.seen_at, (select count(*) from mcp_client_apps a where a.client_id = j.client_id and a.app_key <> 'julos' and a.state = 'allowed') from mcp_client_apps j where j.app_key = 'julos' order by j.seen_at desc limit 1",
+        // the newest JulOS record of any agent's last tool list, and how many apps that agent reached in the same list (no live call); only agents that count: with an owner (JulOS refuses one without a person), active and not expired
+        var julos = batch.Add("select j.state, j.seen_at, (select count(*) from mcp_client_apps a where a.client_id = j.client_id and a.app_key <> 'julos' and a.state = 'allowed') from mcp_client_apps j join mcp_clients k on k.id = j.client_id " +
+            "where j.app_key = 'julos' and k.user_id is not null and k.active and (k.expires_at is null or k.expires_at > now()) order by j.seen_at desc limit 1",
             r => new McpJulosList(r.GetString(0), r.GetFieldValue<DateTimeOffset>(1), (int)r.GetInt64(2)));
         await batch.RunAsync(c.Ct);
         var now = clock.GetUtcNow();
@@ -114,6 +115,7 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock, McpSou
 
     protected override async ValueTask<Result<CreatedMcpClient>> Run(Call<NewMcpClient> c)
     {
+        var julosOrigin = (await sources.RowAsync(c.Ct))?.Origin;          // read BEFORE the insert: a failed read can never leave a client whose key was never shown
         var key = McpRules.NewKey();
         var id = Ids.New();
         try
@@ -122,7 +124,7 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock, McpSou
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "A client with this name exists."); }
         await audit.AddAsync(c.Caller.Name, "mcp.client.create", c.Client.Address, c.In.Name.Trim(), c.Ct);
-        return new CreatedMcpClient(id, key, (await sources.RowAsync(c.Ct))?.Origin);
+        return new CreatedMcpClient(id, key, julosOrigin);
     }
 }
 

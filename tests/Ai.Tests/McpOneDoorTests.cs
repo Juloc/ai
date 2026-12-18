@@ -182,6 +182,16 @@ public sealed partial class McpOneDoorTests
         await Record(env, a, "julos", "JulOS", "allowed", 0, "2 hours"); await Record(env, a, "https://notes.example", "Notes", "allowed", 3, "2 hours"); await Record(env, a, "https://docs.example", "Docs", "hidden", 0, "2 hours");
         var ok = await Html(env, "/mcp");
         Assert.Contains("1 Apps erreicht", ok);          // the allowed apps of that agent's list
+        // the newer lists of an agent without an owner and of a blocked agent are not what JulOS says: they do not count
+        var ownerless = await Agent(env, "Ownerless"); var blocked = await Agent(env, "Blocked");
+        await env.Exec("update mcp_clients set user_id = null where id = $1", ownerless); await env.Exec("update mcp_clients set active = false where id = $1", blocked);
+        await Record(env, ownerless, "julos", "JulOS", "hidden", 0, "5 minutes"); await Record(env, blocked, "julos", "JulOS", "hidden", 0, "4 minutes");
+        Assert.Contains("1 Apps erreicht", await Html(env, "/mcp"));
+        await env.Exec("update mcp_client_apps set state = 'hidden' where client_id = $1 and app_key = 'julos'", a);
+        await env.Exec("update mcp_clients set active = false where id = $1", a);
+        Assert.Contains("Noch hat kein Agent seine Werkzeuge aufgelistet", await Html(env, "/mcp"));          // no agent that counts: the "no list yet" line
+        await env.Exec("update mcp_clients set active = true where id = $1", a);
+        await env.Exec("update mcp_client_apps set state = 'allowed' where client_id = $1 and app_key = 'julos'", a);
         // a newer list of another agent says JulOS refused: that is the state shown
         await Record(env, b, "julos", "JulOS", "hidden", 0, "1 hour");
         var refused = await Html(env, "/mcp");
@@ -195,14 +205,16 @@ public sealed partial class McpOneDoorTests
     public void An_agent_needs_the_allowing_at_JulOS_when_it_has_a_hidden_row_and_no_allowed_app()
     {
         static McpClientApp App(string key, string state, int tools = 0) => new(key, key, state, tools, DateTimeOffset.UnixEpoch);
-        Assert.False(McpClientAppStore.NeedsAllowAtJulos([]));                                                                  // has not listed yet
-        Assert.True(McpClientAppStore.NeedsAllowAtJulos([App("julos", "hidden")]));                                              // JulOS refused the list
-        Assert.True(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "hidden")]));    // only hidden apps
-        Assert.True(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "hidden"), App("https://docs.example", "unreachable")]));
-        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "allowed", 3), App("https://docs.example", "hidden")]));   // one is allowed
-        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed")]));                                            // the list came with no apps: nothing to allow
-        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "unreachable"), App("https://notes.example", "unreachable")]));   // no answer is not a refusal
-        Assert.Equal("https://julos.example/approvals/clients", McpClientAppStore.AllowAddress("https://julos.example"));
+        Assert.False(McpClientAppStore.NeedsAllowAtJulos([], true));                                                                  // has not listed yet
+        Assert.True(McpClientAppStore.NeedsAllowAtJulos([App("julos", "hidden")], true));                                              // JulOS refused the list
+        Assert.True(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "hidden")], true));    // only hidden apps
+        Assert.True(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "hidden"), App("https://docs.example", "unreachable")], true));
+        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "allowed", 3), App("https://docs.example", "hidden")], true));   // one is allowed
+        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed")], true));                                            // the list came with no apps: nothing to allow
+        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "unreachable"), App("https://notes.example", "unreachable")], true));   // no answer is not a refusal
+        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "hidden")], false));                                      // no owner: JulOS refuses it whatever the person allows
+        Assert.False(McpClientAppStore.NeedsAllowAtJulos([App("julos", "allowed"), App("https://notes.example", "hidden")], false));
+Assert.Equal("https://julos.example/approvals/clients", McpClientAppStore.AllowAddress("https://julos.example"));
         Assert.Equal("http://localhost:5000/approvals/clients", McpClientAppStore.AllowAddress("http://localhost:5000"));
         Assert.Null(McpClientAppStore.AllowAddress(null));
         Assert.Null(McpClientAppStore.AllowAddress("http://julos.example"));
@@ -221,6 +233,9 @@ public sealed partial class McpOneDoorTests
         var page = await Html(env, "/mcp/" + id);
         Assert.Contains("JulOS gibt diesem Agenten noch keine App frei. Erlaube es einmal bei JulOS.", page);
         Assert.Contains($"href=\"{Julos}/approvals/clients\"", page); Assert.Contains("Bei JulOS erlauben", page);
+        await env.Exec("update mcp_clients set user_id = null where id = $1", id);
+        Assert.DoesNotContain("noch keine App frei", await Html(env, "/mcp/" + id));          // no owner: the page asks for the owner first
+        await env.Exec("update mcp_clients set user_id = (select id from users limit 1) where id = $1", id);
         await env.Exec("update mcp_client_apps set state = 'allowed' where client_id = $1", id);
         await Record(env, id, "https://notes.example", "Notes", "allowed", 2, "1 hour");
         Assert.DoesNotContain("noch keine App frei", await Html(env, "/mcp/" + id));
