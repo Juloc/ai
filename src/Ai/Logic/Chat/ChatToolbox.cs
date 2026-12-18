@@ -35,7 +35,7 @@ public sealed class ChatAgentStore(DataSources data)
     }
 }
 
-/// <summary>One tool the model may use: the name as the door shows it (<c>julos.hosts_list</c>, <c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).
+/// <summary>One tool the model may use: the name as the door shows it (<c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).
 /// <see cref="Transient"/> is the tool's own <c>_meta.transient</c> (its answer is only for the moment, TOOL-01).</summary>
 public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false);
 
@@ -61,10 +61,10 @@ public sealed record ChatToolResult(string State, string Text, bool Transient = 
 }
 
 /// <summary>
-/// The tools of the chat: the same paths as the door of the agents (<see cref="McpRoutes"/>): JulOS and the apps of the family through <see cref="JulosSource"/> and <see cref="AppSource"/>, every call with a statement JulOS signs for this agent and its person,
+/// The tools of the chat: the same paths as the door of the agents (<see cref="McpRoutes"/>): the apps of the family through <see cref="AppSource"/>, every call with a statement JulOS signs for this agent and its person,
 /// every write through <see cref="ApprovalFlow"/> (the person's yes, unchanged), and the same history line (client, tool, result code; never an argument or an answer). The door's switch counts too: with the door off no agent has tools.
 /// </summary>
-public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings, McpClientAppStore seen, McpAuditStore audit, JulosSource julos, AppSource apps, TimeProvider time, ILogger<ChatToolbox> log)
+public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings, McpClientAppStore seen, McpAuditStore audit, AppSource apps, TimeProvider time, ILogger<ChatToolbox> log)
 {
     public const int MaxTools = 128;
 
@@ -89,18 +89,15 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         if (!client.Active) { await AuditAsync(client, "-", "client_blocked"); return ChatToolSet.None("tools_blocked", client); }
         if (client.IsExpired(time.GetUtcNow())) return ChatToolSet.None("tools_blocked", client);
 
-        var (own, code) = await julos.ListAsync(client, ct);
-        var julosCode = code;
         AppListing listing;
         try { listing = await apps.ListAsync(client, ct); }
-        catch (Exception e) when (e is not OperationCanceledException) { listing = new AppListing([], []); }
-        if (listing.Tools.Count > 0 && code != "ok") code = "ok";
-        await AuditAsync(client, "tools/list", code);
-        try { await seen.RecordAsync(client.Id, McpClientAppStore.Of(julosCode, own.Count, listing.Listed, time.GetUtcNow()), CancellationToken.None); }
+        catch (Exception e) when (e is not OperationCanceledException) { listing = new AppListing([], [], null, AppSource.SourceUnavailable); }
+        await AuditAsync(client, "tools/list", listing.Tools.Count > 0 ? "ok" : listing.JulosCode ?? "ok");
+        try { await seen.RecordAsync(client.Id, McpClientAppStore.Of(listing.JulosCode, listing.Listed, time.GetUtcNow()), CancellationToken.None); }
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Chat: the apps of a tool list could not be recorded ({Type})", e.GetType().Name); }
 
         var tools = new List<ChatTool>();
-        foreach (var t in own.Concat(listing.Tools))
+        foreach (var t in listing.Tools)
         {
             if (tools.Count >= MaxTools) break;
             if (t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() is not { Length: > 0 } name) continue;
@@ -132,8 +129,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         SourceReply reply;
         try
         {
-            if (McpRules.IsJulosTool(name)) reply = await julos.CallAsync(client, name[McpRules.JulosPrefix.Length..], args, ct);
-            else if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
+            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }

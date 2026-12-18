@@ -128,10 +128,25 @@ public sealed class McpClientAppStore(DataSources data, TimeProvider time)
             "on conflict (client_id, app_key) do update set app_name = excluded.app_name, state = excluded.state, tools = excluded.tools, seen_at = excluded.seen_at",
             ct, clientId, apps.Select(a => a.Key).ToArray(), apps.Select(a => a.Name).ToArray(), apps.Select(a => a.State).ToArray(), apps.Select(a => a.Tools).ToArray(), time.GetUtcNow());
 
-    /// <summary>The apps of one tool list, as rows to record: JulOS first (its code is the one of its own list), then the apps asked. For an agent without a person only JulOS is named (the apps were not asked).</summary>
-    public static IReadOnlyList<McpClientApp> Of(string julosCode, int julosTools, IReadOnlyList<Ai.Integrations.AppListed> listed, DateTimeOffset now) =>
-        [new(JulosKey, "JulOS", StateOf(julosCode == "ok" ? null : julosCode), julosCode == "ok" ? julosTools : 0, now),
+    /// <summary>
+    /// The apps of one tool list, as rows to record: JulOS first, then the apps asked. JulOS has no tools of its own: its row is the outcome of JulOS's list of apps for this tool list (<paramref name="listCode"/> null: the list came, allowed with 0 tools;
+    /// <c>not_permitted</c>: JulOS refused, hidden; anything else: no answer, unreachable). For an agent without a person only JulOS is named (the apps were not asked).
+    /// </summary>
+    public static IReadOnlyList<McpClientApp> Of(string? listCode, IReadOnlyList<Ai.Integrations.AppListed> listed, DateTimeOffset now) =>
+        [new(JulosKey, "JulOS", StateOf(listCode), 0, now),
          .. listed.Select(a => new McpClientApp(a.Origin, a.Name.Length is > 0 and <= 80 ? a.Name : a.Origin, StateOf(a.Code), a.Code is null ? a.Tools : 0, now))];
+
+    /// <summary>
+    /// Whether the agent still needs the person to allow it at JulOS (pure): its last tool list showed a hidden row (JulOS's own, which it refused, or an app it said <c>not_permitted</c> for) and no app of it is allowed. A list that came with no apps at all, or
+    /// whose apps are only unreachable, is not this case (allowing at JulOS would change nothing); an agent that has not listed yet has no rows and shows no notice.
+    /// </summary>
+    public static bool NeedsAllowAtJulos(IReadOnlyList<McpClientApp> apps) =>
+        apps.Any(a => a.State == Hidden) && !apps.Any(a => a.Key != JulosKey && a.State == Allowed);
+
+    /// <summary>The address of JulOS's page where the person allows the agents in all apps (null when JulOS is not connected or its address is no https or local address).</summary>
+    public static string? AllowAddress(string? julosOrigin) =>
+        julosOrigin is not null && Uri.TryCreate(julosOrigin, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp && u.IsLoopback) && u.PathAndQuery == "/"
+            ? julosOrigin.TrimEnd('/') + "/approvals/clients" : null;
 
     private static string StateOf(string? code) => code is null ? Allowed : code == "not_permitted" ? Hidden : Unreachable;
 }

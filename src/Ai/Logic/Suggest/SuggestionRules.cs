@@ -55,14 +55,14 @@ public static class SuggestionRules
 
     /// <summary>
     /// A proposal of the model checked against the tools the person may use now (<paramref name="open"/>: the whole set the person's agent has, never the note's read-only set). The tool must be in the list under exactly this name, must not be read-only (a read is never
-    /// a card) and must belong to an app (<paramref name="resolve"/> finds the app of a prefixed name; the tools of JulOS itself are never cards). The arguments must be a JSON object of at most <see cref="MaxArgumentBytes"/> bytes; they are kept as compact JSON.
+    /// a card) and must belong to an app (<paramref name="resolve"/> finds the app of a prefixed name). The arguments must be a JSON object of at most <see cref="MaxArgumentBytes"/> bytes; they are kept as compact JSON.
     /// The title is cleaned and must not be empty; the preview is made from the arguments. Dangerous tools are not decided here (the app says it, <see cref="AppSource.DangerOfAsync"/>).
     /// </summary>
     public static (SuggestionDraft? Draft, SuggestionRefusal? Refusal) Check(string? tool, string? title, string? argumentsJson, IEnumerable<ChatTool> open, Func<string, (AppRef App, string Tool)?> resolve)
     {
         if (string.IsNullOrWhiteSpace(tool) || open.FirstOrDefault(t => t.Name == tool.Trim()) is not { } known) return (null, new("unknown_tool"));
         if (known.ReadOnly) return (null, new("read_only"));
-        if (McpRules.IsJulosTool(known.Name) || resolve(known.Name) is not { } target) return (null, new("not_an_app_tool"));
+        if (resolve(known.Name) is not { } target) return (null, new("not_an_app_tool"));
         if (Arguments(argumentsJson) is not { } compact) return (null, new("bad_arguments"));
         var preview = FullPreview(compact);
         if (preview.Length > MaxPreview) return (null, new("too_long"));          // the card shows ALL the press does: never a cut preview that hides the end of the arguments
@@ -127,7 +127,7 @@ public static class SuggestionRules
     }
 
     /// <summary>The tools of a set that a card may name: the write tools of the apps (never a read tool, never one of JulOS itself, never the tools of this app's own: <c>memory_propose</c> and <c>suggest</c> are written like an app's tool and are no app's).</summary>
-    public static IEnumerable<ChatTool> WriteTools(IEnumerable<ChatTool> tools) => tools.Where(t => !t.ReadOnly && t.Name != MemoryRules.ToolName && t.Name != ToolName && !McpRules.IsJulosTool(t.Name) && McpRules.SplitAppTool(t.Name) is not null);
+    public static IEnumerable<ChatTool> WriteTools(IEnumerable<ChatTool> tools) => tools.Where(t => !t.ReadOnly && t.Name != MemoryRules.ToolName && t.Name != ToolName && McpRules.SplitAppTool(t.Name) is not null);
 
     /// <summary>The fields of a call of the tool: the tool, the title and the arguments as JSON text (an object, or text that is an object). Null for each that is missing or has the wrong kind.</summary>
     public static (string? Tool, string? Title, string? Arguments) Parts(string? callJson)

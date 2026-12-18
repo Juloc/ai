@@ -11,7 +11,7 @@ public static partial class McpRules
     public const int RatePerMinute = 120, MaxBody = 64 * 1024, MaxCalls = 5000, MaxNameLength = 60;
     /// <summary>The right of the connect that lets this app call the tools of JulOS.</summary>
     public const string JulosScope = "tools";
-    /// <summary>The prefix a tool of JulOS gets, so names of different sources never collide (julos.host_status).</summary>
+    /// <summary>The prefix the tools of JulOS had (julos.host_status): JulOS has no tools of its own any more; only the history shows it for lines written before (<see cref="Ai.Mcp.McpPage.Tool"/>).</summary>
     public const string JulosPrefix = "julos.";
     /// <summary>The tool of this door itself, for an agent that cannot hold a call open until the person answers (docs/MCP.md).</summary>
     public const string ApprovalWaitTool = "ai.approval_wait";
@@ -28,12 +28,6 @@ public static partial class McpRules
     /// <summary>The id of the chat that goes to JulOS: base64url(SHA-256("ai-chat:v1:" + session id)) cut to 32 characters. Never the session id itself.</summary>
     public static string ChatId(string sessionId) =>
         Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes("ai-chat:v1:" + sessionId))).TrimEnd('=').Replace('+', '-').Replace('/', '_')[..32];
-
-    [GeneratedRegex(@"^julos\.[A-Za-z0-9_]{1,60}$", RegexOptions.None, matchTimeoutMilliseconds: 200)]
-    private static partial Regex JulosTool();
-
-    /// <summary>Is this a tool of the source JulOS (the prefix and a plain name)? Anything else is "unknown" and its name is never written to the history.</summary>
-    public static bool IsJulosTool(string? name) => name is not null && JulosTool().IsMatch(name);
 
     public static string? ValidateName(string? name) =>
         string.IsNullOrWhiteSpace(name) ? "A name is missing." : name.Trim().Length > MaxNameLength ? $"The name has at most {MaxNameLength} characters." : name.Any(char.IsControl) ? "The name has control characters." : null;

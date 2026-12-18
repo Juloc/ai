@@ -1214,6 +1214,9 @@ public sealed class StatementTests
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
         const string list = """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""";
+        await Rpc(s.S, list);          // JulOS has no list of apps here (it fails): its row says so
+        Assert.Equal(("julos", "unreachable"), ((await SeenApps(env))[0].Key, (await SeenApps(env))[0].State));
+        world.AppsList = AppsOf();          // an empty list of apps came: allowed (JulOS has no tools of its own)
         await Rpc(s.S, list);
         var seen = await SeenApps(env);
         Assert.Equal(2, seen.Count);
@@ -1226,6 +1229,7 @@ public sealed class StatementTests
         await env.Exec("update users set hub_sub = null");                                              // no person who is linked: the apps are not asked and not named
         await Rpc(s.S, list);
         Assert.Equal(["julos"], (await SeenApps(env)).Select(a => a.Key));
+        Assert.Equal("hidden", (await SeenApps(env))[0].State);                                         // JulOS gives an agent without a linked person nothing
         await env.Exec("drop table mcp_client_apps");                                                  // recording must never break the list
         var answer = await Rpc(s.S, list);
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);

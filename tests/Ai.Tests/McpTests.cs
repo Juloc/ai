@@ -20,16 +20,27 @@ public sealed class McpTests
     internal const string JulosKey = "jos_tool_fake-julos-key-0123456789abcdef";
     internal const string HubKey = "jos_hub_fake-hub-key-0123456789abcdef";
 
-    /// <summary>The tool door of JulOS in memory: records what it is sent, answers like JulOS's door would.</summary>
+    /// <summary>
+    /// JulOS in memory: records what it is sent. It answers its statement door and its list of apps (<see cref="AppsJson"/>, <see cref="AppsStatus"/>) and, for the app it names (<see cref="NotesOrigin"/>, called with the statement alone), the base tool door
+    /// with <see cref="ListJson"/> and <see cref="CallResult"/>. The old JSON-RPC door <c>POST /api/tools/v1</c> (the tools of JulOS itself) is still served, so a test can show that nobody asks it any more.
+    /// </summary>
     internal sealed class FakeJulos : HttpMessageHandler
     {
+        public const string NotesOrigin = "https://notes.example";
+        /// <summary>The list of apps JulOS answers with: none, or the app Notes (<see cref="WithNotes"/>).</summary>
+        public string AppsJson = """{"apps":[]}""";
+        /// <summary>The status of the list of apps: 200, or a refusal (401 and 403 are "no", anything else is no answer).</summary>
+        public int AppsStatus = 200;
         public readonly List<(string Method, string Path, string? Auth, string? Client, string? ClientName, string Body)> Calls = [];
         public string CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"hosts\":[]}"}],"isError":false}}""";
         public bool Down;
         /// <summary>The handover door (<c>POST /api/ai/v1/handover</c>, HubHandoverTests): the status it answers with (204 done, 403 not_store_install, 500 ...) while the Bearer is the hub key; any other Bearer is 401.</summary>
         public int HandoverStatus = 204;
-        /// <summary>When set, the tool list is this answer instead of the two tools below (a tool marked transient, TOOL-01).</summary>
+        /// <summary>When set, the tool list of the app Notes is this answer instead of the two tools below (a tool marked transient, TOOL-01).</summary>
         public string? ListJson;
+
+        /// <summary>JulOS's list names the app Notes, which has no connection here: its tools come with the statement alone.</summary>
+        public FakeJulos WithNotes() { AppsJson = """{"apps":[{"app":"notes","name":"Notes","origin":"https://notes.example"}]}"""; return this; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
@@ -39,14 +50,26 @@ public sealed class McpTests
                 req.Headers.TryGetValues("X-Tool-Client-Name", out var n) ? n.Single() : null, body));
             HttpResponseMessage Json(string s) => new(HttpStatusCode.OK) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
             var path = req.RequestUri.AbsolutePath;
+            if (req.RequestUri.Host == "notes.example")          // the app Notes (the base's tool door, statement alone)
+            {
+                if (path != "/api/mcp/v1" || req.Headers.Authorization is not null || !req.Headers.Contains("X-Hub-Statement")) return new(HttpStatusCode.Unauthorized);
+                using var rpc = JsonDocument.Parse(body);
+                return rpc.RootElement.GetProperty("method").GetString() switch
+                {
+                    "initialize" => Json("""{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"notes","version":"1"}}}"""),
+                    "tools/list" => Json(ListJson ?? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}"""),
+                    _ => Json(CallResult),
+                };
+            }
             if (path == "/api/ai/v1/handover")
                 return req.Headers.Authorization?.ToString() != "Bearer " + HubKey ? new(HttpStatusCode.Unauthorized)
                     : new((HttpStatusCode)HandoverStatus) { Content = HandoverStatus == 403 ? new StringContent("""{"error":{"code":"not_store_install"}}""", Encoding.UTF8, "application/json") : null };
-            if (path != "/api/tools/v1" || req.Headers.Authorization?.ToString() != "Bearer " + JulosKey) return new(HttpStatusCode.Unauthorized);
-            using var doc = JsonDocument.Parse(body);
-            return doc.RootElement.GetProperty("method").GetString() == "tools/list"
-                ? Json(ListJson ?? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}""")
-                : Json(CallResult);
+            if (!path.StartsWith("/api/tools/v1", StringComparison.Ordinal) || req.Headers.Authorization?.ToString() != "Bearer " + JulosKey) return new(HttpStatusCode.Unauthorized);
+            if (path == "/api/tools/v1/apps")
+                return AppsStatus == 200 ? Json(AppsJson) : new((HttpStatusCode)AppsStatus) { Content = new StringContent(AppsStatus is 401 or 403 ? """{"error":{"code":"not_permitted"}}""" : """{"error":{"code":"boom"}}""", Encoding.UTF8, "application/json") };
+            if (path == "/api/tools/v1/statement") return Json("""{"statement":"fake-statement","mode":"read","expiresAt":"2030-01-01T00:00:00Z"}""");
+            if (path != "/api/tools/v1") return new(HttpStatusCode.NotFound);
+            return Json("""{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"old_julos_tool","inputSchema":{"type":"object"}}]}}""");          // the door of JulOS 1.0 has gone; a fake that still served it must not be asked
         }
     }
 
@@ -83,6 +106,7 @@ public sealed class McpTests
         if (enable) await env.Ok(env.Svc<EnableMcp>(), default);
         var made = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient(name, null));
         Assert.True(made.Ok, made.Error?.Code);
+        await env.Exec("update users set hub_sub = $1", "6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e");          // the person of the client is linked to the hub (statements are for that person)
         if (linked) await Link(env);
         return (env, julos, made.Value.Id, made.Value.Key);
     }
@@ -233,67 +257,103 @@ public sealed class McpTests
         Assert.False((await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("claude code", null))).Ok);       // names are unique
         Assert.False((await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Old", DateTimeOffset.UtcNow.AddDays(-1)))).Ok);   // an end date in the past
 
-        foreach (var s in new[] { env.Svc<CreateMcpClient>().Info, env.Svc<UnblockMcpClient>().Info, env.Svc<RekeyMcpClient>().Info, env.Svc<EnableMcp>().Info }) Assert.NotNull(s.StepUp);
-        foreach (var s in new[] { env.Svc<BlockMcpClient>().Info, env.Svc<DeleteMcpClient>().Info, env.Svc<DisableMcp>().Info }) Assert.Null(s.StepUp);
+        foreach (var s in new[] { env.Svc<UnblockMcpClient>().Info, env.Svc<RekeyMcpClient>().Info, env.Svc<EnableMcp>().Info }) Assert.NotNull(s.StepUp);
+        foreach (var s in new[] { env.Svc<CreateMcpClient>().Info, env.Svc<BlockMcpClient>().Info, env.Svc<DeleteMcpClient>().Info, env.Svc<DisableMcp>().Info }) Assert.Null(s.StepUp);          // making a key needs no proof (owner decision of 15 Dec)
         await env.Ok(env.Svc<DeleteMcpClient>(), id);
         Assert.Equal("invalid_key", await RpcCode(await Rpc(env, fresh, List)));
         Assert.Contains("mcp.client.create", await env.DumpAsync());
     }
 
     [Fact]
-    public async Task The_tools_of_JulOS_are_listed_with_the_prefix_and_called_by_the_prefix_and_the_answer_is_passed_through_unchanged()
+    public async Task The_tools_are_the_apps_of_JulOS_s_list_with_their_prefix_JulOS_has_none_of_its_own_and_a_julos_name_is_unknown()
     {
         var (env, julos, id, key) = await SetupAsync(name: "Claude Code ü"); await using var _e = env;
+        julos.WithNotes();
         var list = await J(await Rpc(env, key, List));
         var names = list.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
-        Assert.Equal(["julos.hosts_list", "julos.host_status", McpRules.ApprovalWaitTool], names);          // the tool of this door itself is always there
-        Assert.Equal("List the hosts.", list.GetProperty("result").GetProperty("tools")[0].GetProperty("description").GetString());   // everything but the name is as JulOS sent it
-        var call = julos.Calls.Single();
-        Assert.Equal("/api/tools/v1", call.Path); Assert.Equal("Bearer " + JulosKey, call.Auth);
-        Assert.Equal(id.ToString(), call.Client); Assert.Equal(Uri.EscapeDataString("Claude Code ü"), call.ClientName);
-        Assert.NotEqual("Bearer " + key, call.Auth);                                              // the key of the client never goes to JulOS
+        Assert.Equal(["notes_hosts_list", "notes_host_status", McpRules.ApprovalWaitTool], names);          // the apps of JulOS's list, and the tool of this door itself
+        Assert.DoesNotContain(names, n => n!.StartsWith("julos."));
+        Assert.Equal("List the hosts.", list.GetProperty("result").GetProperty("tools")[0].GetProperty("description").GetString());   // everything but the name is as the app sent it
+        Assert.DoesNotContain(julos.Calls, c => c.Path == "/api/tools/v1");                       // the JSON-RPC door of JulOS is never asked
+        var asked = julos.Calls.First(c => c.Path == "/api/tools/v1/apps");
+        Assert.Equal("Bearer " + JulosKey, asked.Auth); Assert.Equal(id.ToString(), asked.Client); Assert.Equal(Uri.EscapeDataString("Claude Code ü"), asked.ClientName);
+        Assert.NotEqual("Bearer " + key, asked.Auth);                                              // the key of the client never goes to JulOS
 
-        // a call: the name without the prefix, the arguments as they are, the answer unchanged
+        // a call of an app: the arguments as they are, the answer unchanged
         julos.CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ANSWER-MARKER {\"x\":1}"}],"isError":false,"extra":{"a":[1,2]}}}""";
-        var answer = await Rpc(env, key, """{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"julos.host_status","arguments":{"host":"ARG-MARKER"}}}""");
-        var a = await J(answer);
+        var a = await J(await Rpc(env, key, """{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"notes_host_status","arguments":{"host":"ARG-MARKER"}}}"""));
         Assert.Equal(9, a.GetProperty("id").GetInt32());
         Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse("""{"content":[{"type":"text","text":"ANSWER-MARKER {\"x\":1}"}],"isError":false,"extra":{"a":[1,2]}}"""), System.Text.Json.Nodes.JsonNode.Parse(a.GetProperty("result").GetRawText())));
         using (var sent = JsonDocument.Parse(julos.Calls[^1].Body)) { Assert.Equal("host_status", sent.RootElement.GetProperty("params").GetProperty("name").GetString()); Assert.Equal("ARG-MARKER", sent.RootElement.GetProperty("params").GetProperty("arguments").GetProperty("host").GetString()); }
-
-        // an error of JulOS (a level or a share said no) is passed through as it came
         julos.CallResult = """{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"level","data":{"code":"level_too_low"}}}""";
-        var refused = await J(await Rpc(env, key, """{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"julos.terminal_send","arguments":{}}}"""));
+        var refused = await J(await Rpc(env, key, """{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"notes_host_status","arguments":{}}}"""));
         Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse("""{"code":-32001,"message":"level","data":{"code":"level_too_low"}}"""), System.Text.Json.Nodes.JsonNode.Parse(refused.GetProperty("error").GetRawText())));
         julos.CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}],"isError":true}}""";
-        Assert.True((await J(await Rpc(env, key, """{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"julos.hosts_list"}}"""))).GetProperty("result").GetProperty("isError").GetBoolean());
+        Assert.True((await J(await Rpc(env, key, """{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"notes_hosts_list"}}"""))).GetProperty("result").GetProperty("isError").GetBoolean());
 
-        // a tool that is not from a source: unknown, and its name is never in the history
-        var unknown = await Rpc(env, key, """{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"evil;drop table","arguments":{}}}""");
-        Assert.Equal("unknown_tool", await RpcCode(unknown));
-        var callsBefore = julos.Calls.Count(c => c.Path != "/api/tools/v1/apps");          // asking JulOS for its list of apps (to know the prefixes) is no tool call
-        Assert.Equal("unknown_tool", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"hosts_list"}}""")));      // without the prefix
-        Assert.Equal(callsBefore, julos.Calls.Count(c => c.Path != "/api/tools/v1/apps"));
+        // a name of the old JulOS source, one that is no tool and one without its prefix: unknown, never asked anywhere, and the name is never in the history
+        var before = julos.Calls.Count;
+        foreach (var bad in new[] { "julos.hosts_list", "julos.host_status", "evil;drop table", "hosts_list" })
+            Assert.Equal("unknown_tool", await RpcCode(await Rpc(env, key, "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"" + bad + "\",\"arguments\":{}}}")));
+        Assert.DoesNotContain(julos.Calls.Skip(before), c => c.Path is "/api/tools/v1" or "/api/tools/v1/statement" || c.Path.EndsWith("/api/mcp/v1"));          // a list of apps may be asked (for the prefixes), nothing is called
 
         // the history: client, tool, result; never an argument or an answer
         var dump = await env.DumpAsync();
-        Assert.DoesNotContain("ARG-MARKER", dump); Assert.DoesNotContain("ANSWER-MARKER", dump); Assert.DoesNotContain("drop table", dump);
-        Assert.Contains("julos.host_status", dump); Assert.Contains("source_error", dump); Assert.Contains("is_error", dump); Assert.Contains("unknown_tool", dump);
+        Assert.DoesNotContain("ARG-MARKER", dump); Assert.DoesNotContain("ANSWER-MARKER", dump); Assert.DoesNotContain("drop table", dump); Assert.DoesNotContain("julos.hosts_list", dump);
+        Assert.Contains("notes_host_status", dump); Assert.Contains("source_error", dump); Assert.Contains("is_error", dump); Assert.Contains("unknown_tool", dump);
         Assert.Contains("mcp_calls:", dump);
         Assert.DoesNotContain(JulosKey, dump); Assert.DoesNotContain(JulosKey, string.Join('\n', env.Log)); Assert.DoesNotContain(key, string.Join('\n', env.Log));
     }
 
     [Fact]
-    public async Task When_JulOS_is_not_linked_or_not_reachable_the_list_is_empty_and_a_call_says_so()
+    public async Task When_JulOS_is_not_linked_or_not_reachable_the_list_is_empty_and_the_record_says_which()
     {
-        var (env, julos, _, key) = await SetupAsync(linked: false); await using var _e = env;
+        var (env, julos, id, key) = await SetupAsync(linked: false); await using var _e = env;
         Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
-        Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
+        Assert.Equal("unknown_tool", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
+        Assert.Empty(julos.Calls);
         await Link(env);
         julos.Down = true;
         Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
-        Assert.Equal("source_unavailable", await RpcCode(await Rpc(env, key, """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"julos.hosts_list"}}""")));
+        Assert.Equal("unreachable:0", await JulosState(env, id));
         Assert.Contains("source_unavailable", await env.DumpAsync());
+    }
+
+    private static async Task<string?> JulosState(Env env, Guid client) =>
+        (await env.Kit.Data.QueryAsync("select state || ':' || tools from mcp_client_apps where client_id = $1 and app_key = 'julos'", r => r.GetString(0), TestContext.Current.CancellationToken, client)).SingleOrDefault();
+
+    [Fact]
+    public async Task The_record_of_JulOS_for_an_agent_is_the_outcome_of_JulOS_s_list_of_apps()
+    {
+        var (env, julos, id, key) = await SetupAsync(); await using var _e = env;
+        // the list came (also an empty one): allowed, with no tools of JulOS's own
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
+        Assert.Equal("allowed:0", await JulosState(env, id));
+        julos.WithNotes();
+        Assert.Equal(2, OwnTools(await J(await Rpc(env, key, List))).Count);
+        Assert.Equal("allowed:0", await JulosState(env, id));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_client_apps where client_id = $1 and app_key = $2 and state = 'allowed' and tools = 2", id, "https://notes.example"));
+        // JulOS refuses (it does not take this app as its AI): hidden, whatever the other words
+        julos.AppsStatus = 403;
+        Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
+        Assert.Equal("hidden:0", await JulosState(env, id));
+        julos.AppsStatus = 401;
+        await Rpc(env, key, List);
+        Assert.Equal("hidden:0", await JulosState(env, id));
+        // an answer that is no refusal (an error of JulOS) and no answer at all: unreachable
+        julos.AppsStatus = 500;
+        await Rpc(env, key, List);
+        Assert.Equal("unreachable:0", await JulosState(env, id));
+        julos.AppsStatus = 200; julos.Down = true;
+        await Rpc(env, key, List);
+        Assert.Equal("unreachable:0", await JulosState(env, id));
+        julos.Down = false;
+        await Rpc(env, key, List);
+        Assert.Equal("allowed:0", await JulosState(env, id));
+        // an agent without a person gets no list from JulOS: hidden
+        await env.Exec("update mcp_clients set user_id = null");
+        await Rpc(env, key, List);
+        Assert.Equal("hidden:0", await JulosState(env, id));
     }
 
     // ---------------------------------------------------------------- the source JulOS (the base's connect)
@@ -306,23 +366,25 @@ public sealed class McpTests
         Assert.Empty(OwnTools(await J(await Rpc(env, key, List))));
         Assert.Empty(julos.Calls);
         await Link(env);
+        julos.WithNotes();
         Assert.Equal(2, OwnTools(await J(await Rpc(env, key, List))).Count);
-        Assert.Equal("Bearer " + JulosKey, julos.Calls.Single().Auth);                 // the key as the base kept it sealed
+        Assert.Equal("Bearer " + JulosKey, julos.Calls.First().Auth);                  // the key as the base kept it sealed
         var dump = await env.DumpAsync();
         Assert.DoesNotContain(JulosKey, dump);                                          // never in clear text, never in the log
         Assert.DoesNotContain(JulosKey, string.Join('\n', env.Log));
     }
 
     [Fact]
-    public async Task The_page_shows_the_source_and_leads_to_the_connect_page_of_the_base()
+    public async Task The_page_shows_the_button_that_connects_JulOS_while_it_is_not_connected()
     {
         var (env, _, _, _) = await SetupAsync(linked: false); await using var _e = env;
         var none = await env.Kit.Client.SendAsync(env.Kit.Get("/mcp", env.Admin), TestContext.Current.CancellationToken);
         var html = await none.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("JulOS ist nicht verbunden", html); Assert.Contains("href=\"/settings/connect\"", html);
+        Assert.Contains("JulOS ist nicht verbunden", html); Assert.Contains("Mit JulOS verbinden", html);
         await Link(env);
         html = await (await env.Kit.Client.SendAsync(env.Kit.Get("/mcp", env.Admin), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.DoesNotContain("JulOS ist nicht verbunden", html);       // connected: the card is gone (user test 35)
+        Assert.DoesNotContain("JulOS ist nicht verbunden", html);       // connected: the button is gone, the line "JulOS verbunden" stands instead
+        Assert.Contains("JulOS verbunden", html);
     }
 
     [Fact]

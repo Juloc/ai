@@ -207,10 +207,11 @@ public sealed class ChatTests
     private static async Task<(List<string> Sent, string Stored, string State)> TransientRun(string listJson, string callResult)
     {
         await using var env = await Start();
-        var julos = new McpTests.FakeJulos { ListJson = listJson, CallResult = callResult };
+        var julos = new McpTests.FakeJulos { ListJson = listJson, CallResult = callResult }.WithNotes();
         env.Svc<ToolHttp>().Create = () => new HttpClient(julos, disposeHandler: false);
         await env.Ok(env.Svc<EnableMcp>(), default);
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        await env.Exec("update users set hub_sub = $1 where id = $2", "6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e", admin);          // the person is linked to the hub: JulOS signs statements for them
         await McpTests.SaveConnection(env, "https://julos.example", "JulOS", McpTests.JulosKey, [McpRules.JulosScope], admin);
         await McpTests.SetHub(env, "https://julos.example");
         var asked = 0;
@@ -251,8 +252,8 @@ public sealed class ChatTests
     public async Task An_app_answer_reaches_the_model_wrapped_as_outside_data_in_its_turn_and_later_and_the_prompt_has_the_rule()
     {
         var (sent, stored, _) = await TransientRun(Listed(""), Answer(""));
-        Assert.Contains("<outside-data source=\"julos.mail_read\">\n" + Secret + "\n</outside-data>", sent[1]);
-        Assert.Contains("<outside-data source=\"julos.mail_read\">", sent[2]);          // what is stored is the wrapped form, so later turns see it too
+        Assert.Contains("<outside-data source=\"notes/mail_read\">\n" + Secret + "\n</outside-data>", sent[1]);
+        Assert.Contains("<outside-data source=\"notes/mail_read\">", sent[2]);          // what is stored is the wrapped form, so later turns see it too
         Assert.Contains("<outside-data", stored);
         Assert.Contains(ChatRules.OutsideDataRule, ChatEngine.SystemPrompt(true, new DateOnly(2026, 12, 14)));
     }
@@ -292,10 +293,11 @@ public sealed class ChatTests
     public async Task A_turn_stops_after_the_tool_rounds_that_are_allowed_and_keeps_every_tool_result_small()
     {
         await using var env = await Start();
-        var julos = new McpTests.FakeJulos { CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"__BIG__"}],"isError":false}}""".Replace("__BIG__", new string('ä', 50_000)) };
+        var julos = new McpTests.FakeJulos { CallResult = """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"__BIG__"}],"isError":false}}""".Replace("__BIG__", new string('ä', 50_000)) }.WithNotes();
         env.Svc<ToolHttp>().Create = () => new HttpClient(julos, disposeHandler: false);
         await env.Ok(env.Svc<EnableMcp>(), default);
         var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users limit 1", TestContext.Current.CancellationToken);
+        await env.Exec("update users set hub_sub = $1 where id = $2", "6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e", admin);
         await McpTests.SaveConnection(env, "https://julos.example", "JulOS", McpTests.JulosKey, [McpRules.JulosScope], admin);
         await McpTests.SetHub(env, "https://julos.example");
 
