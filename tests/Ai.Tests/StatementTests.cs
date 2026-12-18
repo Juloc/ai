@@ -654,7 +654,7 @@ public sealed class StatementTests
     }
 
     [Fact]
-    public async Task JulOS_is_only_the_connection_of_the_hub_and_an_app_that_grants_statements_is_never_taken_for_it()
+    public async Task JulOS_is_only_the_connection_at_the_hub_of_kind_app_or_hub_with_tools_and_an_app_that_grants_statements_is_never_taken_for_it()
     {
         ConnectionRow Row(string origin, params string[] scopes) => new(Guid.NewGuid(), origin, ConnectionKind.App, origin, origin, scopes, null, null, DateTimeOffset.UtcNow);
         var notes = Row(Notes, "tools", "statements"); var julos = Row(Julos, "tools");          // the app says it holds "statements": that proves nothing
@@ -666,6 +666,16 @@ public sealed class StatementTests
         Assert.Equal([notes.Id, julos.Id], McpSourceStore.PickApps([notes, julos], null).Select(r => r.Id).ToArray());
         Assert.Empty(McpSourceStore.PickApps([julos], julos));
         Assert.Empty(McpSourceStore.PickApps([Row("https://no-tools.example", "things.read")], null));
+        // the install link from the store makes ONE connection of kind hub (signin, tools, notify, aihost): that is JulOS, and never one of the apps
+        var hub = julos with { Id = Guid.NewGuid(), Kind = ConnectionKind.Hub, Scopes = ["signin", "tools", "notify", "aihost"] };
+        Assert.Equal(hub.Id, McpSourceStore.PickJulos([notes, hub], Julos)?.Id);
+        Assert.Empty(McpSourceStore.PickApps([hub], null));
+        Assert.Null(McpSourceStore.PickJulos([hub with { Scopes = ["signin"] }], Julos));                          // a hub connection without tools gives no tools
+        Assert.Null(McpSourceStore.PickJulos([hub with { Origin = Notes }], Julos));                                // only at the hub's address
+        // both kinds: the newer connect made the key that works at JulOS
+        var older = julos with { LinkedAt = DateTimeOffset.UtcNow.AddDays(-1) };
+        Assert.Equal(hub.Id, McpSourceStore.PickJulos([older, hub], Julos)?.Id);
+        Assert.Equal(julos.Id, McpSourceStore.PickJulos([julos, hub with { LinkedAt = DateTimeOffset.UtcNow.AddDays(-1) }], Julos)?.Id);
         await Task.CompletedTask;
     }
 
