@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## 0.6.0-dev.6 (2026-12-19, dev release)
 
 - **One door to every app, no hand steps.** Agents reach the apps of the family through the AI door only: JulOS 1.0 has no tools of its own, so the `julos.*` tools are gone (a call with such a name answers "unknown tool"; old history lines still show). The agent page marks JulOS by what JulOS's list of apps answered (allowed, refused, not reachable), no longer falsely "not reachable".
 - **`/mcp`: "Agent verbinden" makes an agent in one tap** (name "Claude Code", then "Claude Code 2" ...), no end date, and shows the key once with the address and the `claude mcp add` line; "Mit Namen anlegen" stays as a quiet link. Making a key no longer asks "confirm it is you" (it destroys nothing, and what an agent writes still needs your yes at JulOS). Re-key, unblock and the switch still do.
