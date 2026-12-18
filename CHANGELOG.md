@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.5 (2026-12-18, dev release)
+
 - Agents see the tools of JulOS and the linked apps when the AI app was installed from the JulOS store: the one connection of kind hub that the install link makes (with `tools`) now counts as JulOS. Before, only a second connection by hand did, so `/mcp` said "JulOS is not connected" and an agent saw only the AI's own tool.
 
 ## 0.6.0-dev.4 (2026-12-16, dev release)
