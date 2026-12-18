@@ -5,18 +5,35 @@ using Base.Ui;
 
 namespace Ai.Mcp;
 
-/// <summary>Makes a client. The key is shown ONCE, on the answer of the post (nothing is kept for a later visit). A step with a step-up (AUTH-15).</summary>
+/// <summary>
+/// Makes a client. The key is shown ONCE, on the answer of the post (nothing is kept for a later visit). No step-up (owner decision of 15 Dec). With the field <c>one</c> (the button "Agent verbinden" on /mcp) no form is asked: the name is the first free of
+/// "Claude Code", "Claude Code 2", "Claude Code 3" ..., no end date. The key card ends in the link that allows the agent at JulOS while JulOS is connected.
+/// </summary>
 [Page("/mcp/new", "ai.write", MaxBody = 4096)]
 public sealed class McpNewPage(CreateMcpClient create) : Page
 {
     private CreatedMcpClient? _created;
     private string _origin = "";
 
+    /// <summary>The names tried by the one-tap agent: names are unique without regard to case, so a taken name answers <c>name_taken</c> and the next one is tried.</summary>
+    internal const string QuickName = "Claude Code";
+    private const int QuickTries = 50;
+
     public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         _origin = c.Origin;
+        if (form.Get("one") == "1")
+        {
+            for (var n = 1; n <= QuickTries; n++)
+            {
+                var made = await c.Run(create, new NewMcpClient(n == 1 ? QuickName : $"{QuickName} {n}", null));
+                if (made.Ok) { _created = made.Value; return PageResult.Render(); }
+                if (made.Error!.Code != "name_taken") return PageResult.From(made.Error!);
+            }
+            return PageResult.Fail(Error.Conflict("name_taken", "A client with this name exists."));
+        }
         DateTimeOffset? expires = null;
         if (form.Get("expires").Trim() is { Length: > 0 } text)
         {
@@ -34,8 +51,7 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
         page.Title("mcp.new").Back("/mcp").Layout("narrow stack");
         if (_created is { } made)
         {
-            page.Add(new Card("mcp.key_title", [new Muted("mcp.key_once"), new CopyText(made.Key, "apps.key_copy"), .. McpTags.HowTo(_origin, made.Key),
-                new El(Tag.Div, new LinkButton("/mcp/" + made.Id, "apps.key_done", ButtonKind.Primary) { IconName = Ic.Check }).Class("form-actions")]));
+            page.Add(McpTags.KeyCard(_origin, made.Key, made.Id, McpClientAppStore.AllowAddress(made.JulosOrigin)));
             return;
         }
         page.Add(new Card("mcp.new",
@@ -43,7 +59,7 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
             new Form("/mcp/new",
                 new FormControl("name", "mcp.name", Form, maxLength: McpRules.MaxNameLength).Required().Hints("off").Raw(),
                 new FormControl("expires", "mcp.expires", Form, ControlKind.Date).Hint("mcp.expires_hint"),
-                new El(Tag.Div, new Button("mcp.create") { IconName = Ic.Plus }).Class("form-actions")) { Confirms = McpPage.McpStepUp }));
+                new El(Tag.Div, new Button("mcp.create") { IconName = Ic.Plus }).Class("form-actions"))));
     }
 }
 
@@ -64,7 +80,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         new("mcp.col.app", static (ref Html h, McpClientApp r) => h.Text(r.Name)),
         new("mcp.col.state", static (ref Html h, McpClientApp r) => McpTags.AppState(ref h, r.State)),
         new("mcp.col.tools", static (ref Html h, McpClientApp r) => { if (r.State == McpClientAppStore.Allowed) h.Text(r.Tools.ToString(System.Globalization.CultureInfo.InvariantCulture)); else h.Text("–"); }) { End = true },
-        new("mcp.col.reason", static (ref Html h, McpClientApp r) => h.T(r.Key == McpClientAppStore.JulosKey ? "mcp.reason.julos" : "mcp.reason." + r.State)) { From = ColumnFrom.M, OwnLine = true },
+        new("mcp.col.reason", static (ref Html h, McpClientApp r) => h.T(r.Key == McpClientAppStore.JulosKey ? (r.State == McpClientAppStore.Allowed ? "mcp.reason.julos" : r.State == McpClientAppStore.Hidden ? "mcp.julos.refused" : "mcp.reason.unreachable") : "mcp.reason." + r.State)) { From = ColumnFrom.M, OwnLine = true },
     ];
 
 
@@ -146,6 +162,8 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         {
             main.Add(new Notice("warn", new T("mcp.owner_missing"), _admin && _canWrite ? new El(Tag.P, new LinkButton("/mcp/" + k.Id + "/owner", "mcp.owner_set", ButtonKind.Primary) { IconName = Ic.User }).Class("form-actions") : new Text("")));
         }
+        if (McpClientAppStore.AllowAddress(_view.JulosOrigin) is { } allow && McpClientAppStore.NeedsAllowAtJulos(_view.Apps))
+            main.Add(new Notice("warn", new T("mcp.allow_needed"), new El(Tag.P, new LinkButton(allow, "mcp.allow_link", ButtonKind.Primary) { IconName = Ic.Check }).Class("form-actions")));
         main.Add(new Card("mcp.apps", new Muted(_view.Owner is null ? "mcp.apps_hint_none" : "mcp.apps_hint"), new Table<McpClientApp>(_view.Apps, AppColumns, "mcp.apps_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.apps" }));
         main.Add(new Card("mcp.waiting", new Muted("mcp.waiting_hint"),
             new Table<McpWaiting>(_view.Waiting, WaitingColumns, "mcp.waiting_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.waiting", Actions = _canWrite && (_own || _adminRole) ? WaitingActions(k.Id) : null },

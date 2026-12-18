@@ -9,7 +9,7 @@ namespace Ai;
 /// this class only to the call at the app it belongs to.
 /// <list type="bullet">
 /// <item><b>JulOS</b> is the connection (kind hub with the right <c>tools</c>, or kind app) whose address is the hub's (the sign-in centre this app is switched on with, or the connection of kind hub) and NOTHING else: not a right a connection holds (an app answering with
-/// <c>statements</c> is not JulOS), not a name. It is the source of the tools <c>julos.&lt;name&gt;</c> and the one that signs statements. Without a hub there is no JulOS.</item>
+/// <c>statements</c> is not JulOS), not a name. It is the one that signs statements and lists the apps (JulOS has no tools of its own). Without a hub there is no JulOS.</item>
 /// <item><b>The apps</b> are the other connections of kind app that hold the right <c>tools</c>: their tools come through this door as <c>&lt;app&gt;_&lt;tool&gt;</c>, every call with a statement JulOS signed.</item>
 /// </list>
 /// </summary>
@@ -37,6 +37,9 @@ public sealed class McpSourceStore(DataSources data, AppConnections connections,
 
     /// <summary>The connection of JulOS, for the page: from rows already read.</summary>
     public ConnectionRow? JulosOf(IReadOnlyList<ConnectionRow> rows) => PickJulos(rows, HubOrigin(hub.ActiveOrigin, rows));
+
+    /// <summary>The hub's address as the page finds it (the sign-in centre while it is switched on, else the connection of kind hub), from rows already read; null when none is known.</summary>
+    public string? HubOriginOf(IReadOnlyList<ConnectionRow> rows) => HubOrigin(hub.ActiveOrigin, rows);
 
     public async Task<ConnectionRow?> RowAsync(CancellationToken ct = default) => JulosOf(await RowsAsync(ct));
 

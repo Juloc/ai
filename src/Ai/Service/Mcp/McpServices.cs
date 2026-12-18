@@ -9,15 +9,19 @@ namespace Ai;
 
 /// <summary>One agent of the list: the agent, its owner's name (null: none), the apps it saw at its last tool list and how many requests wait for a person.</summary>
 public sealed record McpClientRow(McpClient Client, string? Owner, IReadOnlyList<McpClientApp> Apps, int Waiting, bool Expired);
-public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClientRow> Clients, string? Next, ConnectionRow? Source, IReadOnlyList<McpCall> Calls);
+/// <summary>What the newest tool list of any agent said about JulOS (<see cref="State"/> is <c>allowed</c>, <c>hidden</c> (JulOS refused) or <c>unreachable</c>), when, and how many apps that agent reached then. As of that list, never a live answer.</summary>
+public sealed record McpJulosList(string State, DateTimeOffset At, int Apps);
+/// <summary><see cref="HubOrigin"/>: the hub's address as the settings know it (null: none); <see cref="Julos"/>: null while no agent has listed its tools.</summary>
+public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClientRow> Clients, string? Next, ConnectionRow? Source, IReadOnlyList<McpCall> Calls, string? HubOrigin = null, McpJulosList? Julos = null);
 
 /// <summary>Which agents the list shows: the ones after <see cref="After"/> (the lower-cased name of the last one of the page before; empty: from the start), filtered by <see cref="Show"/> (<c>active</c>, <c>blocked</c>, <c>expired</c>, <c>noowner</c>; empty: all).</summary>
 public sealed record McpListRequest(string After = "", string Show = "");
 public sealed record NewMcpClient(string Name, DateTimeOffset? ExpiresAt);
-public sealed record CreatedMcpClient(Guid Id, string Key);
+/// <summary><see cref="JulosOrigin"/>: the address of JulOS when it is connected (the key card links to its page where the agent is allowed); null otherwise.</summary>
+public sealed record CreatedMcpClient(Guid Id, string Key, string? JulosOrigin = null);
 
 /// <summary>
-/// The switch, the agents (with owner, the apps of their last tool list and the number of waiting requests), the source JulOS (the base's connection with the right tools) and the newest calls of the history: ONE batch (one trip).
+/// The switch, the agents (with owner, the apps of their last tool list and the number of waiting requests), the source JulOS (the base's connection with the right tools), the hub's address, what the newest tool list said about JulOS and the newest calls of the history: ONE batch (one trip).
 /// Permission <c>ai.read</c>. No key is read.
 /// </summary>
 [NoTool("it shows the state and the clients of the MCP door, which is the door the AI itself comes in by")]
@@ -42,6 +46,9 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
         var waiting = batch.Add($"select client_id, count(*) from mcp_approvals where state in ('waiting', 'gone', 'taking') and client_id in {PageIds} group by client_id", r => (Id: r.GetGuid(0), N: (int)r.GetInt64(1)), after, show);
         var source = batch.Add(AppConnectionStore.ListSql, AppConnectionStore.Read);
         var calls = batch.Add("select at, client_name, tool, result from mcp_calls order by id desc limit 30", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)));
+        // the newest JulOS record of any agent's last tool list, and how many apps that agent reached in the same list (no live call)
+        var julos = batch.Add("select j.state, j.seen_at, (select count(*) from mcp_client_apps a where a.client_id = j.client_id and a.app_key <> 'julos' and a.state = 'allowed') from mcp_client_apps j where j.app_key = 'julos' order by j.seen_at desc limit 1",
+            r => new McpJulosList(r.GetString(0), r.GetFieldValue<DateTimeOffset>(1), (int)r.GetInt64(2)));
         await batch.RunAsync(c.Ct);
         var now = clock.GetUtcNow();
         var more = clients.Items.Count > PageSize;
@@ -50,7 +57,7 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
         var appsOf = apps.Items.ToLookup(a => a.ClientId, a => a.App);
         var waitingOf = waiting.Items.ToDictionary(w => w.Id, w => w.N);
         var rows = shown.Select(k => new McpClientRow(k, ownerOf.GetValueOrDefault(k.Id), [.. appsOf[k.Id]], waitingOf.GetValueOrDefault(k.Id), k.IsExpired(now))).ToList();
-        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, sources.JulosOf(source.Items), calls.Items);
+        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, sources.JulosOf(source.Items), calls.Items, sources.HubOriginOf(source.Items), julos.Items.FirstOrDefault());
     }
 }
 
@@ -64,11 +71,11 @@ public static class McpClientAppReader
 /// <summary>One request an agent waits for, as the page of the agent shows it: never a value. <see cref="State"/> is <c>waiting</c>, <c>gone</c> (the agent left, it runs after a yes) or <c>taking</c> (it is being run, no cancel).</summary>
 public sealed record McpWaiting(Guid Id, string App, string Tool, string State, DateTimeOffset Since);
 
-public sealed record McpClientView(McpClient Client, bool Expired, string? Owner, IReadOnlyList<McpClientApp> Apps, IReadOnlyList<McpWaiting> Waiting, IReadOnlyList<McpCall> Calls);
+public sealed record McpClientView(McpClient Client, bool Expired, string? Owner, IReadOnlyList<McpClientApp> Apps, IReadOnlyList<McpWaiting> Waiting, IReadOnlyList<McpCall> Calls, string? JulosOrigin = null);
 
 /// <summary>One agent: owner, the apps of its last tool list, its waiting requests and its newest calls: ONE batch. Permission <c>ai.read</c>.</summary>
 [NoTool("it shows a client of the MCP door with its key hint")]
-public sealed class ReadMcpClient(TimeProvider clock) : Service<Guid, McpClientView>
+public sealed class ReadMcpClient(TimeProvider clock, McpSourceStore sources) : Service<Guid, McpClientView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
 
@@ -81,20 +88,21 @@ public sealed class ReadMcpClient(TimeProvider clock) : Service<Guid, McpClientV
         var waiting = batch.Add("select a.id, coalesce(k.app_name, a.app_origin), a.tool, a.state, a.created_at from mcp_approvals a left join mcp_client_apps k on k.client_id = a.client_id and k.app_key = a.app_origin " +
             "where a.client_id = $1 and a.state in ('waiting', 'gone', 'taking') order by a.created_at limit 50", r => new McpWaiting(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateTimeOffset>(4)), c.In);
         var calls = batch.Add("select at, client_name, tool, result from mcp_calls where client_name = (select name from mcp_clients where id = $1) order by id desc limit 30", r => new McpCall(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2), r.GetString(3)), c.In);
+        var source = batch.Add(AppConnectionStore.ListSql, AppConnectionStore.Read);
         await batch.RunAsync(c.Ct);
         if (rows.Items.Count != 1) return Error.NotFound();
-        return new McpClientView(rows.Items[0], rows.Items[0].IsExpired(clock.GetUtcNow()), owner.Items.FirstOrDefault(), [.. apps.Items.Select(a => a.App)], waiting.Items, calls.Items);
+        return new McpClientView(rows.Items[0], rows.Items[0].IsExpired(clock.GetUtcNow()), owner.Items.FirstOrDefault(), [.. apps.Items.Select(a => a.App)], waiting.Items, calls.Items, sources.JulosOf(source.Items)?.Origin);
     }
 }
 
 /// <summary>
-/// Makes a client for the person who asks (the statements JulOS signs for its calls are for that person, docs/MCP.md): a name, an optional end date. The key (256 bits, prefix <c>ai_mcp_</c>) is returned ONCE; only its SHA-256 and its last four characters are stored. A dangerous step (AUTH-15): it hands out something that reaches
-/// beyond the app, so it needs the fresh proof. The history names the person, never the key. Permission <c>ai.write</c>.
+/// Makes a client for the person who asks (the statements JulOS signs for its calls are for that person, docs/MCP.md): a name, an optional end date. The key (256 bits, prefix <c>ai_mcp_</c>) is returned ONCE; only its SHA-256 and its last four characters are stored. No step-up (owner decision of 15 Dec: it destroys nothing and agents' writes still need a person's yes at JulOS). The history names the person, never the key. Permission <c>ai.write</c>.
 /// </summary>
-[NoTool("it hands out a key to the MCP door (step-up)")]
-public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock) : Service<NewMcpClient, CreatedMcpClient>
+[NoTool("it hands out a key to the MCP door")]
+public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock, McpSourceStore sources) : Service<NewMcpClient, CreatedMcpClient>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
+    // no step-up (owner decision of 15 Dec): making a key destroys nothing, and what an agent writes still needs a person's yes at JulOS
+    public override ServiceInfo Info => new(Op.Write, "ai.write");
 
     protected override Error? Validate(NewMcpClient input)
     {
@@ -114,7 +122,7 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock) : Serv
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "A client with this name exists."); }
         await audit.AddAsync(c.Caller.Name, "mcp.client.create", c.Client.Address, c.In.Name.Trim(), c.Ct);
-        return new CreatedMcpClient(id, key);
+        return new CreatedMcpClient(id, key, (await sources.RowAsync(c.Ct))?.Origin);
     }
 }
 

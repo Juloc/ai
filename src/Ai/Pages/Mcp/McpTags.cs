@@ -18,6 +18,29 @@ public static class McpTags
         ];
     }
 
+    /// <summary>
+    /// The card after a key was made (shown once): the key, the address of the door, the line for Claude Code, and Done. While JulOS is connected the primary button leads to JulOS, where the person allows the agent in all apps (<paramref name="allow"/>, same tab);
+    /// Done stays beside it.
+    /// </summary>
+    public static IComponent KeyCard(string origin, string key, Guid id, string? allow)
+    {
+        var done = new LinkButton("/mcp/" + id, "apps.key_done", allow is null ? ButtonKind.Primary : ButtonKind.Quiet) { IconName = Ic.Check };
+        var actions = allow is null ? new El(Tag.Div, done) : new El(Tag.Div, new LinkButton(allow, "mcp.allow_link", ButtonKind.Primary) { IconName = Ic.Check }, done);
+        return new Card("mcp.key_title", [new Muted("mcp.key_once"), new CopyText(key, "apps.key_copy"), .. HowTo(origin, key), actions.Class("form-actions")]);
+    }
+
+    /// <summary>What the newest tool list of any agent said about JulOS, for /mcp (as of that list, never a live answer): ok with the apps reached, JulOS's refusal, no answer, or that no agent has listed yet.</summary>
+    public static IComponent JulosLine(McpJulosList? list)
+    {
+        if (list is null) return new Muted("mcp.julos.none");
+        return list.State switch
+        {
+            McpClientAppStore.Allowed => new El(Tag.P, new StateTag("ok") { TextKey = "mcp.julos.ok", Icon = Ic.Check }, new Text(" "), new Say("mcp.julos.apps", ("n", list.Apps.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("muted"),
+            McpClientAppStore.Hidden => new El(Tag.P, new StateTag("warn") { TextKey = "mcp.julos.refused_tag" }, new Text(" "), new T("mcp.julos.refused")),
+            _ => new El(Tag.P, new StateTag("warn") { TextKey = "mcp.julos.down" }),
+        };
+    }
+
     private static void Show(ref Html h, string state, string? key, string? icon = null, string? text = null)
     {
         var t = new StateTag(state) { TextKey = key, Text = text, Icon = icon };

@@ -1,15 +1,18 @@
+using Base.Accounts;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Base.Web;
 
 namespace Ai.Mcp;
 
 /// <summary>
-/// The door for the owner's AI agents (docs/MCP.md): a notice while the door is off (its switch is in the settings, card "KI-Agenten"), the agents in a dense table (owner, the apps of their last tool list, waiting requests, last use, state; a row opens the agent's own page, which holds the actions: UI-22), a notice while JulOS is not connected (connected with the base's "Connect to another app")
-/// and the newest calls of the history, folded (agent, tool with its app, result; never an argument or an answer). The filter chips (links, <c>?show=</c>, so the list works without script) show from 6 agents on.
+/// The door for the owner's AI agents (docs/MCP.md): a notice while the door is off (its switch is in the settings, card "KI-Agenten"), the agents in a dense table (owner, the apps of their last tool list, waiting requests, last use, state; a row opens the agent's own page, which holds the actions: UI-22), while JulOS is not connected
+/// one card with ONE button that connects it (<see cref="BeginConnectAsk"/>, kind hub: sign-in, messages, tools, aihost; JulOS asks once), else one line "JulOS connected since" with what the newest tool list said about it, the primary button "Agent verbinden" (one tap makes an agent, its key card is the one of
+/// /mcp/new) and the newest calls of the history, folded (agent, tool with its app, result; never an argument or an answer). The filter chips (links, <c>?show=</c>, so the list works without script) show from 6 agents on.
 /// </summary>
-[Page("/mcp", "ai.read")]
-public sealed class McpPage(ReadMcp read) : Page
+[Page("/mcp", "ai.read", MaxBody = 4096)]
+public sealed class McpPage(ReadMcp read, BeginConnectAsk begin, BaseAppOptions options) : Page
 {
     /// <summary>The purpose of the steps that loosen the door of the agents (switch on, unblock, a new key, an owner, a new agent); their buttons name it (AUTH-15, decision 466). The switch itself is on the settings page.</summary>
     internal const string McpStepUp = "ai.mcp";
@@ -20,6 +23,9 @@ public sealed class McpPage(ReadMcp read) : Page
     /// <summary>The filter chips show from this many agents on; fewer need no filter (user test 12 Dec, finding 35).</summary>
     private const int FilterFrom = 6;
     private string _show = "";
+
+    /// <summary>The purpose of the base's step that starts a connect: the button of the form is its confirmation (decision 762).</summary>
+    private const string ConnectStepUp = "connect.ask";
 
     private static readonly string[] Filters = ["", "active", "blocked", "expired", "noowner"];
 
@@ -66,6 +72,23 @@ public sealed class McpPage(ReadMcp read) : Page
         h.Text(" "); h.Open(Tag.Span); h.Class("muted"u8); h.Text("· " + app); h.Close(Tag.Span);
     }
 
+    /// <summary>The hub connect of the button: kind hub with sign-in, messages (only when this app sends them), tools and aihost, so JulOS asks once. The hub's address is the one of the hub settings (carried by the form), or the one the person typed.</summary>
+    internal static string[] HubScopesAsked(BaseAppOptions options) =>
+        ["signin", .. options.SendsHubMessages ? new[] { ConnectScope.NotifyKey } : [], McpRules.JulosScope, HubHandoverWorker.HubScope];
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (form.Get("do") != "connect") return PageResult.Fail(Error.Invalid("invalid", "This page takes no such step."));
+        if (!c.Allows("ai.write")) return PageResult.Fail(Error.Forbidden());
+        var started = await c.Run(begin, new ConnectStartInput(form.Get("granter").Trim(), ConnectionKind.Hub, HubScopesAsked(options), c.Origin));
+        if (!started.Ok)
+        {
+            await Load(c);          // a post loads nothing: the page is shown again with its list
+            return PageResult.Again(started.Error!);
+        }
+        return PageResult.GoOn(started.Value.Url);
+    }
+
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("ai.write");
@@ -76,19 +99,38 @@ public sealed class McpPage(ReadMcp read) : Page
         _rows = _view.Clients;
     }
 
+    private IComponent ConnectForm()
+    {
+        var parts = new List<IComponent>();
+        // the hub's address is known from the settings: it travels in the form; only when none is known the person types one
+        if (_view.HubOrigin is { } hub) parts.Add(new HiddenField("granter", hub));
+        else parts.Add(new FormControl("granter", "linkto.granter", Form, maxLength: 200).Hint("linkto.granter_hint").Hints("off").Raw());
+        parts.Add(new HiddenField("do", "connect"));
+        parts.Add(new El(Tag.Div, new Button("mcp.connect_julos") { IconName = Ic.Key }).Class("form-actions"));
+        return new Form("/mcp", [.. parts]) { Confirms = ConnectStepUp };
+    }
+
     public override void Define(PageBody page)
     {
         page.Title("mcp.title").Sub("mcp.sub");
-        if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.new", ButtonKind.Primary) { IconName = Ic.Plus });
+        // one tap makes an agent (no fields): the post goes to /mcp/new, which shows the key card; naming it is the quiet link below
+        if (_canWrite) page.Action(new PostButton("/mcp/new", "mcp.agent") { Kind = ButtonKind.Primary, Mini = false, IconName = Ic.Plus, Fields = [("one", "1")] });
+        if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.named", ButtonKind.Quiet));
         if (!_view.Enabled) page.Add(new Notice("warn", new T("mcp.door_off"), new Text(" "), new LinkButton("/settings", "mcp.door_link", ButtonKind.Quiet)));
         if (_show.Length > 0 || _rows.Count >= FilterFrom)
             page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
         page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients" });
         page.Add(new Pager(_view.Next is { } next ? "/mcp?" + (_show.Length > 0 ? "show=" + _show + "&" : "") + "after=" + Uri.EscapeDataString(next) : null));
-        // JulOS: only while it is not connected, and then only the notice that says how (finding 35)
+        // JulOS: not connected: one card with one button; connected: one line with its state as of the newest tool list
         if (_view.Source is null)
-            page.Add(new Card("mcp.source", new Notice("warn", new T("mcp.source_none")),
-                _canWrite ? new El(Tag.P, new LinkButton("/settings/connect", "mcp.connect_link", ButtonKind.Primary) { IconName = Ic.Key }).Class("form-actions") : new Text("")));
+        {
+            var card = new List<IComponent> { new Notice("warn", new T("mcp.source_none")), new ProblemNotice(Form.Problem) };
+            if (_canWrite) card.Add(ConnectForm());
+            page.Add(new Card("mcp.source", [.. card]));
+        }
+        else
+            page.Add(new Card("mcp.source", new El(Tag.P, new T("mcp.julos.linked"), new Text(" · "), new T("mcp.julos.since"), new Text(" "), new Moment(_view.Source.LinkedAt)), McpTags.JulosLine(_view.Julos)));
         page.Add(new FoldCard("mcp.history", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
     }
 }
+
