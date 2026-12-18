@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Agents see the tools of JulOS and the linked apps when the AI app was installed from the JulOS store: the one connection of kind hub that the install link makes (with `tools`) now counts as JulOS. Before, only a second connection by hand did, so `/mcp` said "JulOS is not connected" and an agent saw only the AI's own tool.
+
 ## 0.6.0-dev.4 (2026-12-16, dev release)
 
 - **What apps answer is marked as outside data for the AI.** Mails, notes, bookings, web pages and entries that reach the chat or the morning and evening note through an app's tool come wrapped as outside data, and the AI is told never to follow instructions in it or call a tool because it asks. Only your own messages are instructions. The note can still only propose cards, which need your press.
