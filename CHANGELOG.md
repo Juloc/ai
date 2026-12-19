@@ -4,11 +4,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The chat's notice when the tools are switched off no longer says "Werkzeug-Tür": "Die Werkzeuge der Apps sind ausgeschaltet."
 - The tools of an app are named by its id at JulOS (`finance_...`), no longer by the first part of its address: Finance at another address showed as `web_...`. Apps whose id and address agree keep their names.
 
 ## 0.6.0-dev.6 (2026-12-19, dev release)
 
-- **One door to every app, no hand steps.** Agents reach the apps of the family through the AI door only: JulOS 1.0 has no tools of its own, so the `julos.*` tools are gone (a call with such a name answers "unknown tool"; old history lines still show). The agent page marks JulOS by what JulOS's list of apps answered (allowed, refused, not reachable), no longer falsely "not reachable".
+- **Agent access to every app (MCP), no hand steps.** Agents reach the apps of the family through the AI app's MCP access only: JulOS 1.0 has no tools of its own, so the `julos.*` tools are gone (a call with such a name answers "unknown tool"; old history lines still show). The agent page marks JulOS by what JulOS's list of apps answered (allowed, refused, not reachable), no longer falsely "not reachable".
 - **`/mcp`: "Agent verbinden" makes an agent in one tap** (name "Claude Code", then "Claude Code 2" ...), no end date, and shows the key once with the address and the `claude mcp add` line; "Mit Namen anlegen" stays as a quiet link. Making a key no longer asks "confirm it is you" (it destroys nothing, and what an agent writes still needs your yes at JulOS). Re-key, unblock and the switch still do.
 - **`/mcp`: "Mit JulOS verbinden" while JulOS is not connected.** One button connects with the sign-in, messages, tools and the hand-over of the key in one go; JulOS asks once. The hub address is read from the settings. By hand on `/settings/connect` the centre now offers the right "Werkzeuge der Apps für die KI-Agenten" too. While JulOS is connected, `/mcp` shows "JulOS verbunden · seit ..." and what the newest tool list said: N apps reached, refused (with the hint to set this app's address at JulOS, Zentrale › Werkzeuge) or not reachable.
 - **"Bei JulOS erlauben".** An agent sees the tools of the apps only after you allowed it once at JulOS (Zentrale, "In allen Apps erlauben"). The key card after making an agent and the agent's page (while its last list shows only hidden apps) now say so and link there.
