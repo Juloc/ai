@@ -654,6 +654,22 @@ public sealed class StatementTests
     }
 
     [Fact]
+    public void An_app_is_named_by_its_id_at_JulOS_when_the_list_gives_one_and_by_its_host_otherwise()
+    {
+        var p = McpRules.Prefixes([("https://web.other.example", (string?)"finance"), ("https://school-notes.example", "school-notes"), ("https://mail.example", null), ("https://one.example", "dup"), ("https://two.example", "dup"), ("https://x.example", "ai"), ("https://y.example", "--")]);
+        Assert.Equal("finance_", p["https://web.other.example"]);                // an app at another host still reads as itself
+        Assert.Equal("schoolnotes_", p["https://school-notes.example"]);
+        Assert.Equal("mail_", p["https://mail.example"]);                         // no id: the host
+        Assert.NotEqual(p["https://one.example"], p["https://two.example"]);       // the same id twice: both get a hash
+        Assert.StartsWith("dup", p["https://one.example"]);
+        Assert.NotEqual("ai_", p["https://x.example"]);                           // the name of this door's own source is never given to an app
+        Assert.Equal("y_", p["https://y.example"]);                               // an id with nothing usable: the host
+        // the first id given for an address counts, and a later null does not take it away (the own connection and JulOS's list name the same address)
+        Assert.Equal("finance_", McpRules.Prefixes([("https://web.other.example", (string?)"finance"), ("https://web.other.example", null)])["https://web.other.example"]);
+        Assert.Equal("finance_", McpRules.Prefixes([("https://web.other.example", (string?)null), ("https://web.other.example", "finance")])["https://web.other.example"]);
+    }
+
+    [Fact]
     public async Task JulOS_is_only_the_connection_at_the_hub_of_kind_app_or_hub_with_tools_and_an_app_that_grants_statements_is_never_taken_for_it()
     {
         ConnectionRow Row(string origin, params string[] scopes) => new(Guid.NewGuid(), origin, ConnectionKind.App, origin, origin, scopes, null, null, DateTimeOffset.UtcNow);

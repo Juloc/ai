@@ -43,8 +43,8 @@ public static class JulosCodes
 /// <summary>A statement JulOS signed for ONE call, and the mode JulOS chose (<c>read</c>, <c>approved</c>, <c>freed</c>, <c>chat</c>). The mode is only ever read here, never set and never used to decide anything.</summary>
 public sealed record StatementGrant(string Jwt, string Mode);
 
-/// <summary>One line of JulOS's list of apps (<c>GET /api/tools/v1/apps</c>): the origin and the name as JulOS said them, unchecked.</summary>
-public sealed record ListedApp(string? Origin, string? Name);
+/// <summary>One line of JulOS's list of apps (<c>GET /api/tools/v1/apps</c>): the origin, the name and the app's id at JulOS (<c>app</c>, the id it connected with, e.g. <c>finance</c>) as JulOS said them, unchecked.</summary>
+public sealed record ListedApp(string? Origin, string? Name, string? App = null);
 
 public sealed record ProposalGrant(Guid Id, string State);
 public sealed record ProposalState(string State, bool Gone, string? ResultCode);
@@ -137,7 +137,7 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
         if (!answer.Ok) return new(null, answer.Code, answer.Status);
         using var doc = answer.Value!;
         if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("apps", out var list) || list.ValueKind != JsonValueKind.Array) return new(null, JulosCodes.Unavailable, answer.Status);
-        return new([.. list.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object).Select(a => new ListedApp(Text(a, "origin"), Text(a, "name")))], null, answer.Status);
+        return new([.. list.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object).Select(a => new ListedApp(Text(a, "origin"), Text(a, "name"), Text(a, "app")))], null, answer.Status);
     }
 
     /// <summary>The arguments as the app will get them; an absent value is an empty object (the same on both sides, so the fingerprints agree).</summary>

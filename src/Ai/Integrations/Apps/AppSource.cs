@@ -76,32 +76,35 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     private async Task<(IReadOnlyList<AppRef> Apps, string? ListCode)> TargetsAsync(ToolClient client, CancellationToken ct)
     {
         var rows = await store.AppsAsync(ct);
-        var (listed, code) = await ListedAsync(client, rows, ct);
-        var prefixes = McpRules.Prefixes(rows.Select(r => r.Origin).Concat(listed.Select(l => l.Origin)));
+        var (listed, ids, code) = await ListedAsync(client, rows, ct);
+        // the prefix comes from the app's id at JulOS where JulOS's list names one (finance_, also when the app lives at another host), else from the host
+        var prefixes = McpRules.Prefixes(rows.Select(r => (r.Origin, ids.GetValueOrDefault(ConnectRules.OriginOf(r.Origin) ?? r.Origin))).Concat(listed.Select(l => (l.Origin, (string?)l.Id))));
         return ([.. rows.Select(r => new AppRef(r, r.Origin, r.Name, prefixes[r.Origin])), .. listed.Select(l => new AppRef(null, l.Origin, l.Name, prefixes[l.Origin]))], code);
     }
 
-    private async Task<(IReadOnlyList<(string Origin, string Name)> Apps, string? Code)> ListedAsync(ToolClient client, IReadOnlyList<ConnectionRow> own, CancellationToken ct)
+    private async Task<(IReadOnlyList<(string Origin, string Name, string? Id)> Apps, IReadOnlyDictionary<string, string?> Ids, string? Code)> ListedAsync(ToolClient client, IReadOnlyList<ConnectionRow> own, CancellationToken ct)
     {
         var answer = await julos.AppsAsync(client, ct);
         if (!answer.Ok)
         {
             if (answer.Code != JulosCodes.Unavailable) log.LogWarning("Apps: the list of JulOS was refused ({Code})", answer.Code);
             // a refusal is JulOS saying no (401, 403 or its own not_permitted); anything else, also JulOS being down, is "no answer"
-            return ([], answer.Status is 401 or 403 || answer.Code == JulosCodes.NotPermitted ? JulosCodes.NotPermitted : SourceUnavailable);
+            return ([], new Dictionary<string, string?>(), answer.Status is 401 or 403 || answer.Code == JulosCodes.NotPermitted ? JulosCodes.NotPermitted : SourceUnavailable);
         }
         var hub = ConnectRules.OriginOf((await store.RowAsync(ct))?.Origin);
         var have = own.Select(r => ConnectRules.OriginOf(r.Origin)).ToHashSet(StringComparer.Ordinal);
-        var kept = new List<(string Origin, string Name)>();
+        var kept = new List<(string Origin, string Name, string? Id)>();
+        var ids = new Dictionary<string, string?>(StringComparer.Ordinal);          // the id JulOS gives an address, also for an address this app has its own connection to
         foreach (var l in answer.Value!)
         {
             var o = l.Origin;
             var code = o is null || ConnectRules.OriginOf(o) != o || !o.StartsWith("https://", StringComparison.Ordinal) ? "bad_origin" : o == hub ? "is_julos" : o == OwnOrigin ? "is_self" : null;
             if (code is not null) { log.LogWarning("Apps: an entry of the list of JulOS was dropped ({Code})", code); continue; }
+            ids.TryAdd(o!, l.App);
             if (have.Contains(o) || kept.Any(k => k.Origin == o)) continue;          // an own connection wins; one entry per address
-            kept.Add((o!, ConnectRules.NameProblem(l.Name) is null ? l.Name!.Trim() : o!));
+            kept.Add((o!, ConnectRules.NameProblem(l.Name) is null ? l.Name!.Trim() : o!, l.App));
         }
-        return (kept, null);
+        return (kept, ids, null);
     }
 
     // ---- one request to an app ----

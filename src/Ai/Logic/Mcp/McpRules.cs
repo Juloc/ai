@@ -45,13 +45,18 @@ public static partial class McpRules
 
     /// <summary>
     /// The prefixes of the apps, one per origin: lower case letters and digits only (so the FIRST underscore of a name always ends the prefix and <c>a_b_x</c> can never be tool <c>b_x</c> of app <c>a</c> and tool <c>x</c> of app <c>a_b</c>),
-    /// from the first label of the host, at most <see cref="MaxSlug"/> characters with the hash, then an underscore. Two apps with the same slug, and the slugs <c>julos</c> and <c>ai</c> (the sources of this door), get a hash of their origin behind
+    /// from the app's id at JulOS when one is given (<c>finance</c>, so an app at another host still reads as itself), else from the first label of the host, at most <see cref="MaxSlug"/> characters with the hash, then an underscore. Two apps with the same slug, and the slugs <c>julos</c> and <c>ai</c> (the sources of this door), get a hash of their origin behind
     /// the slug; the hash is lengthened until no two prefixes are equal. A prefix is never empty.
     /// </summary>
-    public static IReadOnlyDictionary<string, string> Prefixes(IEnumerable<string> origins)
+    public static IReadOnlyDictionary<string, string> Prefixes(IEnumerable<string> origins) => Prefixes(origins.Select(o => (o, (string?)null)));
+
+    /// <summary>The prefixes as above, each origin with the app's id at JulOS (null: none known, the host names it). The first id given for an origin counts.</summary>
+    public static IReadOnlyDictionary<string, string> Prefixes(IEnumerable<(string Origin, string? Id)> apps)
     {
-        var list = origins.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
-        var slugs = list.ToDictionary(o => o, Slug, StringComparer.OrdinalIgnoreCase);
+        var idOf = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (o, id) in apps) if (!idOf.TryGetValue(o, out var had) || had is null) idOf[o] = id;
+        var list = idOf.Keys.Order(StringComparer.Ordinal).ToList();
+        var slugs = list.ToDictionary(o => o, o => IdSlug(idOf[o]) ?? Slug(o), StringComparer.OrdinalIgnoreCase);
         var hashLen = list.ToDictionary(o => o, _ => 0, StringComparer.OrdinalIgnoreCase);
         foreach (var o in list) if (slugs[o] is "julos" or "ai" || list.Count(x => slugs[x] == slugs[o]) > 1) hashLen[o] = 6;
         for (var round = 0; round < 12; round++)
@@ -66,6 +71,14 @@ public static partial class McpRules
 
     private static string Made(string slug, string origin, int hashLen) =>
         (hashLen == 0 ? slug : slug + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(origin.ToLowerInvariant())))[..hashLen]) + "_";
+
+    /// <summary>The app's id at JulOS in lower case letters and digits (<c>school-notes</c>: <c>schoolnotes</c>), cut like <see cref="Slug"/>; null when none is given or nothing is left.</summary>
+    public static string? IdSlug(string? id)
+    {
+        var slug = new string([.. (id ?? "").ToLowerInvariant().Where(char.IsAsciiLetterOrDigit)]);
+        if (slug.Length > MaxSlug - 6) slug = slug[..(MaxSlug - 6)];
+        return slug.Length == 0 ? null : slug;
+    }
 
     /// <summary>The first label of the host in lower case letters and digits (an address of numbers: all its digits), cut so that a hash still fits in <see cref="MaxSlug"/>; <c>app</c> when nothing is left.</summary>
     public static string Slug(string origin)
