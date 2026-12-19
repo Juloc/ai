@@ -1255,7 +1255,8 @@ public sealed class StatementTests
     // ---------------------------------------------------------------- the apps of JulOS's list (no own connection)
 
     private const string ListJson = """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""";
-    private static string AppsOf(params string[] origins) => "{\"apps\":[" + string.Join(",", origins.Select((o, i) => "{\"app\":\"a" + i + "\",\"name\":\"App " + i + "\",\"origin\":\"" + o + "\"}")) + "]}";
+    // the id of each app is the first label of its host, as JulOS's ids are (an address that is none: a made-up id), so the names stay those of the host; that the id wins is tested on its own
+    private static string AppsOf(params string[] origins) => "{\"apps\":[" + string.Join(",", origins.Select((o, i) => "{\"app\":\"" + (Uri.TryCreate(o, UriKind.Absolute, out var u) ? u.Host.Split('.')[0] : "a" + i) + "\",\"name\":\"App " + i + "\",\"origin\":\"" + o + "\"}")) + "]}";
 
     [Fact]
     public async Task An_app_only_JulOS_names_is_listed_and_called_with_the_statement_alone_and_one_with_an_own_connection_keeps_its_key()
