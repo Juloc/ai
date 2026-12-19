@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## 0.6.0-dev.7 (2026-12-19, dev release)
 
 - The chat's notice when the tools are switched off no longer says "Werkzeug-Tür": "Die Werkzeuge der Apps sind ausgeschaltet."
 - The tools of an app are named by its id at JulOS (`finance_...`), no longer by the first part of its address: Finance at another address showed as `web_...`. Apps whose id and address agree keep their names.
