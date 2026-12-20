@@ -80,7 +80,8 @@ public sealed partial class SuggestTests
             string? Text(string n) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             string Raw(string n) => root.TryGetProperty(n, out var v) ? v.GetRawText() : "{}";
 
-            if (path == "/apps") return Json(HttpStatusCode.OK, """{"apps":[]}""");          // JulOS's list of apps without an own connection here: none (every app of these tests is connected by hand)
+            // JulOS's list: every app of these tests is connected by hand; with Digest the list names the app with JulOS's id "mail", so its tools are mail_ (the note takes only Mail's digest)
+            if (path == "/apps") return Json(HttpStatusCode.OK, Digest ? """{"apps":[{"app":"mail","name":"Notes","origin":"https://notes.example"}]}""" : """{"apps":[]}""");
             if (path == "/statement")
             {
                 var app = Text("app")!; var mode = "read"; var stp = false; var kind = Text("kind");

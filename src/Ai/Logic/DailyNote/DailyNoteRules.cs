@@ -33,7 +33,7 @@ public static class DailyNoteRules
     /// <summary>The word limit of the morning overview when it also tells about Mail (80 without).</summary>
     public const int MailWords = 120;
     /// <summary>The app and tool kinds the sources use: the tools carry the prefix of the app (<c>calendar_</c>), so they are found by their own name behind it.</summary>
-    public const string CalendarTool = "read_entries", TasksTool = "read_today", MailTool = "digest";
+    public const string CalendarTool = "read_entries", TasksTool = "read_today", MailTool = "digest", MailPrefix = "mail_";
 
     public static bool KindOk(string? kind) => kind is Morning or Evening;
 

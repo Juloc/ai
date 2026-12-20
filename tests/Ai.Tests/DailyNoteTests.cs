@@ -71,6 +71,10 @@ public sealed class DailyNoteTests
     {
         Assert.Null(DailyNoteMaker.Pick([new ChatTool("mail_digest", "", "{}", ReadOnly: false)], DailyNoteRules.MailTool));
         Assert.Equal("mail_digest", DailyNoteMaker.Pick([new ChatTool("mail_propose_send", "", "{}", ReadOnly: false), new ChatTool("mail_digest", "", "{}", ReadOnly: true)], DailyNoteRules.MailTool)!.Name);
+        // the note takes only Mail's digest: a read-only digest of another app never feeds the Mail block
+        Assert.Null(DailyNoteMaker.PickMail([new ChatTool("finance_digest", "", "{}", ReadOnly: true)]));
+        Assert.Null(DailyNoteMaker.PickMail([new ChatTool("mail_digest", "", "{}", ReadOnly: false)]));
+        Assert.Equal("mail_digest", DailyNoteMaker.PickMail([new ChatTool("finance_digest", "", "{}", ReadOnly: true), new ChatTool("mail_digest", "", "{}", ReadOnly: true)])!.Name);
     }
 
     [Fact]

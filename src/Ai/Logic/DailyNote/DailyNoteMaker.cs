@@ -131,6 +131,10 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
     public static ChatTool? Pick(IEnumerable<ChatTool> tools, string name) =>
         tools.FirstOrDefault(t => t.ReadOnly && McpRules.SplitAppTool(t.Name) is { } split && split.Tool == name);
 
+    /// <summary>Mail's digest: the read-only <c>digest</c> of the app whose prefix is <c>mail_</c> (its id at JulOS), never a <c>digest</c> of another app.</summary>
+    public static ChatTool? PickMail(IEnumerable<ChatTool> tools) =>
+        Pick(tools.Where(t => McpRules.SplitAppTool(t.Name) is { } split && split.Prefix == DailyNoteRules.MailPrefix), DailyNoteRules.MailTool);
+
     /// <summary>The tools of the person's agent, the same path as the chat (null when they could not be opened: the sources then say so in one line and no card is offered).</summary>
     private async Task<ChatToolSet?> OpenAsync(Guid userId, string person, CancellationToken ct)
     {
@@ -164,7 +168,7 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         var calendar = Pick(open.Tools, DailyNoteRules.CalendarTool); var todo = Pick(open.Tools, DailyNoteRules.TasksTool);
         // the set the calls go through holds only these (two, and Mail's digest in the morning): a name that is not in it is refused by the toolbox as unknown_tool
         // Mail's digest only for the morning note, and only when the person has such a read-only tool (otherwise Mail stays null: no line, no mention)
-        var mail = morning ? Pick(open.Tools, DailyNoteRules.MailTool) : null;
+        var mail = morning ? PickMail(open.Tools) : null;
         var allowed = new[] { calendar, todo, mail }.OfType<ChatTool>().ToList();
         var set = new ChatToolSet(open.Client, allowed, AiToolNames.Map(allowed.Select(t => t.Name)), open.Off);
         var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue)));
