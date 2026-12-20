@@ -2,7 +2,7 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## 0.6.0-dev.8 (2026-12-20, dev release)
 
 - The morning overview now also names important new mails, open sorting proposals and coupons that expire soon (from Mail's read-only digest); without Mail it stays as it was: Der Morgenüberblick erwähnt jetzt auch wichtige neue Mails, offene Sortiervorschläge und bald ablaufende Gutscheine.
 
