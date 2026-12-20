@@ -40,9 +40,9 @@ public sealed class ChatsPage(ReadChats read, CreateChat create) : Page
     {
         page.Title("chat.title").Sub("chat.sub");
         // "New chat" is the page's primary link, so the phone shows it as the round "+" and the wide screen as a button (the base's bar takes only links). Creating a chat changes something, so it is a POST (SEC-04):
-        // with script ChatsPage.js sends the form below when the link is pressed (it is hidden by ChatsPage.css); without script the link leads to /chat/new, a page with the button (PAGE-01)
+        // with script ChatsPage.js sends the form below when the link is pressed (it sits in a hidden element); without script the link leads to /chat/new, a page with the button (PAGE-01)
         page.Action(new LinkButton("/chat/new", "chat.new", ButtonKind.Primary) { IconName = Ic.Plus });
-        page.Add(new Form("/chat", new Button("chat.new")) { Layout = "" });
+        page.Add(new El(Tag.Div, new Form("/chat", new Button("chat.new")) { Layout = "" }).Flag(Attr.Hidden));
         if (_view.Chats.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bot, "chat.empty.title", "chat.empty.text", "/chat/new", "chat.new"))); return; }
         var rows = _view.Chats.Select(static x => (IComponent)new ListRow(new Lead(Ic.Bot), new ChatTitle(x.Title), new ChatWhen(x.UpdatedAt)) { Href = "/chat/" + x.Id });
         page.Add(new Card(null, new RowList(rows)) { Flush = true });

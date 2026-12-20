@@ -1,5 +1,0 @@
-/* The card of the morning overview and the evening look back (docs/OVERVIEW-PLAN.md): the rules of the Markdown itself are in app.css; only tokens of the base. */
-.daily-note { font: 400 var(--text-m)/1.55 var(--font); overflow-wrap: anywhere; }
-.daily-note p { margin: 0; }
-.daily-note p + p, .daily-note p + ul, .daily-note p + ol, .daily-note ul + p, .daily-note ol + p, .daily-note .md-h + p { margin-top: var(--s2); }
-.daily-note + form { margin-top: var(--s3); }

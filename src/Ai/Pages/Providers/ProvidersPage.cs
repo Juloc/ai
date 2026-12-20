@@ -214,7 +214,7 @@ public sealed class ProviderPage(ReadAiOverview read, SetProviderEnabled setEnab
                 new Button("providers.selftest", ButtonKind.Outline) { IconName = Ic.Activity, Name = "do", Value = "codex-selftest" },
                 new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
                 login.State is "starting" or "waiting" ? new Button("providers.login_cancel", ButtonKind.Quiet) { IconName = Ic.X, Name = "do", Value = "codex-cancel" } : new Text(""),
-                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("form-actions").Class("ag-actions")));
+                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("form-actions")));
         return new El(Tag.Div, [.. items]).Class("stack");
     }
 }

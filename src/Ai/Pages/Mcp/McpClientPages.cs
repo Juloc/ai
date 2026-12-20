@@ -167,19 +167,19 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         main.Add(new Card("mcp.apps", new Muted(_view.Owner is null ? "mcp.apps_hint_none" : "mcp.apps_hint"), new Table<McpClientApp>(_view.Apps, AppColumns, "mcp.apps_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.apps" }));
         main.Add(new Card("mcp.waiting", new Muted("mcp.waiting_hint"),
             new Table<McpWaiting>(_view.Waiting, WaitingColumns, "mcp.waiting_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.waiting", Actions = _canWrite && (_own || _adminRole) ? WaitingActions(k.Id) : null },
-            new El(Tag.P, new Icon(Ic.Lock), new T("mcp.waiting_values")).Class("muted").Class("ag-note")));
+            new El(Tag.P, new Icon(Ic.Lock), new T("mcp.waiting_values")).Class("muted").Class("cluster")));
         main.Add(new Card("mcp.calls", new Muted("mcp.calls_hint"), new Table<McpCall>(_view.Calls, CallColumns, "mcp.calls_empty") { Variant = ListVariant.Dense, LabelKey = "mcp.calls" }));
 
         var facts = new IComponent[]
         {
-            Fact("mcp.fact.owner", _view.Owner is null ? new NoOwnerTag() : new El(Tag.Span, new Icon(Ic.User), new Text(_view.Owner)).Class("ag-who")),
+            Fact("mcp.fact.owner", _view.Owner is null ? new NoOwnerTag() : new El(Tag.Span, new Icon(Ic.User), new Text(_view.Owner)).Class("cluster")),
             Fact("mcp.fact.state", new ClientTag(k.Active, _view.Expired)),
             Fact("mcp.fact.key", new Say("apps.key_hint", ("hint", k.KeyHint))),
             Fact("mcp.fact.until", k.ExpiresAt is { } e ? new Text(e.ToString("yyyy-MM-dd")) : new T("mcp.no_end")),
             Fact("mcp.fact.last", k.LastUsedAt is { } l ? new Moment(l) : new T("mcp.never")),
             Fact("mcp.fact.created", new Moment(k.CreatedAt)),
         };
-        page.Add(new El(Tag.Div, new El(Tag.Div, [.. main]).Class("ag-main"), new Card("mcp.side", facts)).Class("ag-cols"));
+        page.Add(new El(Tag.Div, new El(Tag.Div, [.. main]).Class("stack"), new Card("mcp.side", facts)).Class("duo"));
     }
 
     private static readonly Column<McpWaiting>[] WaitingColumns =
@@ -205,7 +205,7 @@ public sealed class McpClientPage(ReadMcpClient read, BlockMcpClient block, Unbl
         RowAction.Post(ref h, "/mcp/", client, "", "mcp.cancel", Ic.X, RowKind.Main, "do", "cancel:" + r.Id, "/mcp/" + client);
     };
 
-    private static IComponent Fact(string labelKey, IComponent value) => new El(Tag.Div, new El(Tag.Span, new T(labelKey)).Class("muted"), value).Class("ag-fact");
+    private static IComponent Fact(string labelKey, IComponent value) => new El(Tag.Div, new El(Tag.Span, new T(labelKey)).Class("k"), new El(Tag.Span, value).Class("v")).Class("kv");
 }
 
 /// <summary>The question before a client is deleted: a small dialog over the client's page (decisions 483, 485); it cannot be undone (the key is revoked), so it is asked, not binned. Its lines stay in the history by name.</summary>

@@ -42,13 +42,13 @@ public sealed class McpPage(ReadMcp read, BeginConnectAsk begin, BaseAppOptions 
     private static void Owner(ref Html h, string? owner)
     {
         if (owner is null) { McpTags.NoOwner(ref h); return; }
-        h.Open(Tag.Span); h.Class("ag-who"u8); Icon.Write(ref h, Ic.User); h.Text(owner); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("cluster"u8); Icon.Write(ref h, Ic.User); h.Text(owner); h.Close(Tag.Span);
     }
 
     private static void Apps(ref Html h, IReadOnlyList<McpClientApp> apps)
     {
         if (apps.Count == 0) return;
-        h.Open(Tag.Span); h.Class("ag-apps"u8);
+        h.Open(Tag.Span); h.Class("cluster"u8);
         for (var i = 0; i < apps.Count; i++) McpTags.App(ref h, apps[i]);
         h.Close(Tag.Span);
     }

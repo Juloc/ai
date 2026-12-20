@@ -14,7 +14,7 @@ public sealed class DailyNoteCard(DailyNoteRow note, IReadOnlyList<SuggestionRow
         // the cards the AI proposed with the note (docs/SUGGEST-PLAN.md), at most three, inside the card under the text: the press creates the step, no second approval
         IComponent[] cards = [.. (suggestions ?? []).Where(c => c.State != SuggestionRules.Declined).Select(c => new El(Tag.Div, new SuggestionCard(c)).Class("sg-under"))];
         new Card(DailyNoteRules.CardKey(note.Kind),
-            [new El(Tag.Div, new Markdown(note.Text)).Class("md").Class("daily-note"),
+            [new El(Tag.Div, new Markdown(note.Text)).Class("md"),
              .. cards,
              new Form($"/daily/{note.Id}/chat", new HiddenField("title", chatTitle),
                 new El(Tag.Div, new Button("daily.continue") { IconName = "bot" }).Class("form-actions")) { Layout = "" }]).Write(ref h);

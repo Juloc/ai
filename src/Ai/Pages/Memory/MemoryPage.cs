@@ -83,7 +83,7 @@ public sealed class MemoryPage(ReadMemory read, SetMemoryUse setUse, EditMemory 
         new ListRow(new Lead(Icon(l.Kind), Tone(l.Kind)), new Text(l.Text), Source(l),
             new El(Tag.Span,
                 new LinkButton("/memory?edit=" + l.Id, "memory.edit_line", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true },
-                new El(Tag.Span, new Form($"/memory/{l.Id}/delete", new Button("memory.delete_line", ButtonKind.Quiet) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" }).Class("mem-del")).Class("row-end"));
+                new El(Tag.Span, new Form($"/memory/{l.Id}/delete", new Button("memory.delete_line", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" })).Class("row-end"));
 
     /// <summary>"Aus dem Chat „…“", "Aus einem Chat" (its chat is gone) or "Von dir geschrieben".</summary>
     private static IComponent Source(MemoryLine l) =>
@@ -99,7 +99,7 @@ public sealed class MemoryPage(ReadMemory read, SetMemoryUse setUse, EditMemory 
                 new FormControl("text", "memory.field.edit", Form, ControlKind.Text, MemoryRules.MaxText, l.Text).Required().Autofocus().Hint("memory.field.hint", ("n", MemoryRules.MaxText)),
                 new El(Tag.Div,
                     new Button("common.save") { IconName = Ic.Check },
-                    new LinkButton("/memory", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions")) { Id = id, Layout = "" }).Class("memory-edit"), null);
+                    new LinkButton("/memory", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions")) { Id = id, Layout = "" }).Class("stack"), null);
     }
 }
 
