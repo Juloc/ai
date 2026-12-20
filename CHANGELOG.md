@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- The morning overview now also names important new mails, open sorting proposals and coupons that expire soon (from Mail's read-only digest); without Mail it stays as it was: Der Morgenüberblick erwähnt jetzt auch wichtige neue Mails, offene Sortiervorschläge und bald ablaufende Gutscheine.
+
 ## 0.6.0-dev.7 (2026-12-19, dev release)
 
 - The chat's notice when the tools are switched off no longer says "Werkzeug-Tür": "Die Werkzeuge der Apps sind ausgeschaltet."

@@ -68,13 +68,13 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
 
         var zone = DailyNoteRules.ZoneOf(prefs.Zone);
         var open = await OpenAsync(prefs.UserId, person.Name, ct);
-        var (appointments, tasks) = await ReadSourcesAsync(open, due.Day, zone, ct);
+        var (appointments, tasks, mail) = await ReadSourcesAsync(open, due.Day, zone, due.Kind == DailyNoteRules.Morning, ct);
         // suggestion cards (docs/SUGGEST-PLAN.md): the note's call is offered ONLY the tool suggest (never a read, never another write), and only when the provider can use tools and the person has a tool that adds or changes something
         var write = provider.SupportsTools && open?.Client is not null ? SuggestionRules.WriteTools(open.Tools).ToList() : [];
         var suggestTool = write.Count > 0 ? SuggestionRules.ForNote(write) : null;
         // the memory: only for a trusted provider and only with the person's switch on (the same rule as a chat turn)
         var mem = await memory.OpenAsync(prefs.UserId, await providers.MemoryTrustedAsync(providerId, ct), ct);
-        var input = new DailyNoteInput(due.Kind, due.Day, person.Language, appointments, tasks, mem.Block, suggestTool is not null);
+        var input = new DailyNoteInput(due.Kind, due.Day, person.Language, appointments, tasks, mem.Block, suggestTool is not null, mail);
         var request = new AiChatRequest(model, [new AiMessage("system", DailyNoteRules.SystemPrompt(input)), new AiMessage("user", DailyNoteRules.UserPrompt(input))], null, DailyNoteRules.MaxAnswerTokens,
             suggestTool is null ? null : [new AiToolDef(suggestTool.Name, suggestTool.Description, suggestTool.SchemaJson)]);
 
@@ -158,18 +158,22 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         }
     }
 
-    private async Task<(string Appointments, string Tasks)> ReadSourcesAsync(ChatToolSet? open, DateOnly day, TimeZoneInfo zone, CancellationToken ct)
+    private async Task<(string Appointments, string Tasks, string? Mail)> ReadSourcesAsync(ChatToolSet? open, DateOnly day, TimeZoneInfo zone, bool morning, CancellationToken ct)
     {
-        if (open is null) return (DailyNoteRules.Missing("Calendar", "no tools"), DailyNoteRules.Missing("To-Do", "no tools"));
+        if (open is null) return (DailyNoteRules.Missing("Calendar", "no tools"), DailyNoteRules.Missing("To-Do", "no tools"), null);
         var calendar = Pick(open.Tools, DailyNoteRules.CalendarTool); var todo = Pick(open.Tools, DailyNoteRules.TasksTool);
-        // the set the calls go through holds only these two: a name that is not in it is refused by the toolbox as unknown_tool
-        var allowed = new[] { calendar, todo }.OfType<ChatTool>().ToList();
+        // the set the calls go through holds only these (two, and Mail's digest in the morning): a name that is not in it is refused by the toolbox as unknown_tool
+        // Mail's digest only for the morning note, and only when the person has such a read-only tool (otherwise Mail stays null: no line, no mention)
+        var mail = morning ? Pick(open.Tools, DailyNoteRules.MailTool) : null;
+        var allowed = new[] { calendar, todo, mail }.OfType<ChatTool>().ToList();
         var set = new ChatToolSet(open.Client, allowed, AiToolNames.Map(allowed.Select(t => t.Name)), open.Off);
         var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue)));
         var end = new DateTimeOffset(day.AddDays(1).ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(day.AddDays(1).ToDateTime(TimeOnly.MinValue)));
         var calendarArgs = JsonSerializer.Serialize(new { from = Iso(start), to = Iso(end) });
         var todoArgs = JsonSerializer.Serialize(new { day = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
-        return (await ReadAsync(set, calendar, "Calendar", calendarArgs, open.Off, ct), await ReadAsync(set, todo, "To-Do", todoArgs, open.Off, ct));
+        var appointments = await ReadAsync(set, calendar, "Calendar", calendarArgs, open.Off, ct);
+        var tasks = await ReadAsync(set, todo, "To-Do", todoArgs, open.Off, ct);
+        return (appointments, tasks, mail is null ? null : await ReadAsync(set, mail, "Mail", "{}", open.Off, ct));
     }
 
     private static string Iso(DateTimeOffset t) => t.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);

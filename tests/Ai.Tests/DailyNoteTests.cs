@@ -66,6 +66,29 @@ public sealed class DailyNoteTests
         Assert.Null(DailyNoteMaker.Pick(tools, "add_entry"));          // a write is not even asked for by name in the code; and a name that is not marked never matches
     }
 
+    [Fact]
+    public void Pick_takes_the_mail_digest_only_when_it_is_read_only()
+    {
+        Assert.Null(DailyNoteMaker.Pick([new ChatTool("mail_digest", "", "{}", ReadOnly: false)], DailyNoteRules.MailTool));
+        Assert.Equal("mail_digest", DailyNoteMaker.Pick([new ChatTool("mail_propose_send", "", "{}", ReadOnly: false), new ChatTool("mail_digest", "", "{}", ReadOnly: true)], DailyNoteRules.MailTool)!.Name);
+    }
+
+    [Fact]
+    public void The_morning_prompt_has_the_Mail_block_and_rules_only_with_Mail_and_the_evening_never()
+    {
+        var day = new DateOnly(2026, 12, 14);
+        var with = new DailyNoteInput("morning", day, "en", "a", "t", null, false, "{\"x\":1}");
+        var without = with with { Mail = null };
+        Assert.Contains("\n\nMail:\n{\"x\":1}", DailyNoteRules.UserPrompt(with));
+        Assert.Contains("sorting proposals", DailyNoteRules.SystemPrompt(with));
+        Assert.Contains("never a code", DailyNoteRules.SystemPrompt(with));
+        Assert.Contains("At most 120 words", DailyNoteRules.SystemPrompt(with));
+        Assert.DoesNotContain("Mail", DailyNoteRules.UserPrompt(without));
+        Assert.DoesNotContain("sorting proposals", DailyNoteRules.SystemPrompt(without));
+        Assert.Contains("At most 80 words", DailyNoteRules.SystemPrompt(without));
+        Assert.DoesNotContain("sorting proposals", DailyNoteRules.SystemPrompt(with with { Kind = "evening" }));
+    }
+
     private static async Task<Result<TOut>> RunAs<TIn, TOut>(Env env, string token, Service<TIn, TOut> service, TIn input)
     {
         await using var scope = env.Kit.App.Services.CreateAsyncScope();

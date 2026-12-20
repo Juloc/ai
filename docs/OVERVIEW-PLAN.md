@@ -4,7 +4,7 @@ The AI speaks up twice a day for each person who turned it on: a short overview 
 
 ## What it says
 
-- **Morning:** today's appointments (Calendar), the tasks due today or overdue (To-Do), the person's goals from memory (MEMORY-PLAN.md), and at most one sentence of advice. At most about 80 words.
+- **Morning:** today's appointments (Calendar), the tasks due today or overdue (To-Do), the person's goals from memory (MEMORY-PLAN.md), and at most one sentence of advice. At most about 80 words. When Mail is there, also its important new mails (at most 5, never newsletters or ads), the number of open sorting proposals and coupons that expire within 7 days (never a code); then up to 120 words.
 - **Evening:** three sentences: what got done today, what is still open, what helps tomorrow (the owner's words of 12 Dec).
 
 ## How it runs
@@ -39,7 +39,7 @@ The AI speaks up twice a day for each person who turned it on: a short overview 
 - Migration `017_daily_note.sql`: `daily_note_prefs` (switch `enabled`, `morning`, `evening`, `zone` as it was when the person saved, `model`) and `daily_notes` (unique per person, kind and local day; kept 30 days, the worker removes older ones).
 - `DailyNoteRules.Due` (pure): due from the set time for 6 hours, once per day and kind in the person's zone; the notes already made come from the table, so a restart does not make a second one and a restart late in the day makes no "morning" note.
 - `DailyNoteWorker` (every minute) calls `DailyNoteMaker`: switch, AI, provider, budget (used up: no tool call, no note, no push), then the sources, then one call of the provider, usage booked under "Chat" against the person, the note stored, one notification (`daily_note`, text without any value, link `/`).
-- Sources: only the tools `read_entries` (Calendar) and `read_today` (To-Do) of the apps, and only when the app marks them read-only; the set handed to the toolbox holds nothing else, so a write cannot be called. A missing or refused tool becomes one line in the data. A call that would wait for an approval is cancelled.
+- Sources: only the tools `read_entries` (Calendar) and `read_today` (To-Do) of the apps, and for the morning note a third one, `digest` (Mail), called with `{}` (Mail's own default: the last 24 hours); all only when the app marks them read-only. Without such a tool (Mail not installed, not granted, old Mail) there is no Mail line and no mention; a tool that fails becomes one line. The evening look back never calls it; the set handed to the toolbox holds nothing else, so a write cannot be called. A missing or refused tool becomes one line in the data. A call that would wait for an approval is cancelled.
 - Memory lines only for a provider the owner marked as trusted and only with the person's memory switch on.
 - Card: `DailyNoteCard` (Card, Markdown, one Form with the button); the button posts to `/daily/{id}/chat`, which makes a new chat whose first message is the note (an assistant message).
 - Not tried: the real tool names and answers of Calendar and To-Do through JulOS (only the pure choice of the tool is tested).
