@@ -156,11 +156,11 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         if (parameters.ValueKind == JsonValueKind.Object) foreach (var p in parameters.EnumerateObject()) p.WriteTo(w);
     }
 
-    /// <summary>The params of <c>tools/list</c>: none, or the cursor of the page before.</summary>
-    private static JsonDocument CursorParams(string? cursor)
+    /// <summary>The params of <c>tools/list</c>: none, or the cursor of the page before, and <c>"all":true</c> when every tool is asked for (the base's door does not carry <c>all</c> in its cursor, so every page says it again).</summary>
+    internal static JsonDocument CursorParams(string? cursor, bool all)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms)) { w.WriteStartObject(); if (cursor is not null) w.WriteString("cursor", cursor); w.WriteEndObject(); }
+        using (var w = new Utf8JsonWriter(ms)) { w.WriteStartObject(); if (all) w.WriteBoolean("all", true); if (cursor is not null) w.WriteString("cursor", cursor); w.WriteEndObject(); }
         return JsonDocument.Parse(ms.ToArray());
     }
 
@@ -174,8 +174,11 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
 
     // ---- tools/list ----
 
-    /// <summary>The tools of every app, names prefixed. Every page of every app has its own statement. An app that cannot be asked is named in <see cref="AppListing.Skipped"/> and has no tools in the list.</summary>
-    public async Task<AppListing> ListAsync(McpClient client, CancellationToken ct)
+    /// <summary>
+    /// The tools of every app, names prefixed. Every page of every app has its own statement. An app that cannot be asked is named in <see cref="AppListing.Skipped"/> and has no tools in the list.
+    /// <paramref name="all"/>: every tool the caller may use (<c>"all":true</c> in the params of every page); else only the main tools of each app.
+    /// </summary>
+    public async Task<AppListing> ListAsync(McpClient client, bool all, CancellationToken ct)
     {
         if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub)
         {
@@ -184,18 +187,18 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         }
         var (apps, listCode) = await TargetsAsync(ToolClient.Of(client), ct);
         if (apps.Count == 0) return new([], [], null, listCode);
-        var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, ct)));
+        var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, all, ct)));
         return new([.. one.SelectMany(o => o.Tools)], [.. one.Where(o => o.Code is not null).Select(o => (o.App, o.Code!))],
             [.. apps.Select((a, i) => new AppListed(a.Origin, a.Name, one[i].Tools.Count, one[i].Code))], listCode);
     }
 
-    private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, CancellationToken ct)
+    private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, bool all, CancellationToken ct)
     {
         var tools = new List<JsonElement>();
         string? cursor = null;
         for (var page = 0; page < MaxPages; page++)
         {
-            using var p = CursorParams(cursor);
+            using var p = CursorParams(cursor, all);
             var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
             if (reply.Refused is not null) return (app.Origin, [], reply.Refused);
             if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (app.Origin, tools, reply.Reached ? "source_error" : reply.Code);
@@ -269,7 +272,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             string? cursor = null;
             for (var page = 0; page < MaxPages; page++)
             {
-                using var p = CursorParams(cursor);
+                using var p = CursorParams(cursor, all: true);          // a dangerous tool that is not a main tool must not be read as "routine"
                 var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
                 if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return "routine";
                 foreach (var t in list.EnumerateArray())

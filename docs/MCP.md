@@ -47,6 +47,8 @@ For every `initialize`, `tools/list` (every page of it) and `tools/call` this ap
 - **Hidden:** when JulOS answers `not_permitted` (the client has level none for the app) the app's tools are not in `tools/list` and a call is refused with `not_permitted` (nothing is sent to the app). Another refusal of JulOS keeps the tools out of the list for that turn as well and is told to the caller as a call error with JulOS's code.
 - **A client with no person** (made before this change, or by someone who signs in without JulOS): no statements, no tools of apps, `not_permitted`.
 
+**Main tools and all tools:** the base's tool door lists only the tools marked `Main` unless the params say `{"all":true}`; the cursor of a page does not carry `all`, so every page of an app's list is asked with `"all":true` again (together with `cursor`). The door of the agents (`tools/list`) asks every app with `all`, so an agent sees every tool of every app it may use. The built-in chat (docs/CHAT.md) lists the main tools only and finds the others with its own tool `find_tools`. The danger of a tool (the press of a suggestion card) is always read from the full list, so a dangerous tool that is not a main tool is never taken for routine. The statement JulOS signs names the params exactly as they are sent (`{"all":true}`, `{"all":true,"cursor":"..."}`, or `{}` for the main tools of the first page); the app gets the very same text.
+
 ## Approval of a write
 
 The base's tool door answers a write with `approval_needed` (or `step_up_needed`) and what it would do (`preview`). Then, inside the same call:

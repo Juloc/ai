@@ -90,7 +90,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         if (client.IsExpired(time.GetUtcNow())) return ChatToolSet.None("tools_blocked", client);
 
         AppListing listing;
-        try { listing = await apps.ListAsync(client, ct); }
+        try { listing = await apps.ListAsync(client, all: false, ct); }
         catch (Exception e) when (e is not OperationCanceledException) { listing = new AppListing([], [], null, AppSource.SourceUnavailable); }
         await AuditAsync(client, "tools/list", listing.Tools.Count > 0 ? "ok" : listing.JulosCode ?? "ok");
         try { await seen.RecordAsync(client.Id, McpClientAppStore.Of(listing.JulosCode, listing.Listed, time.GetUtcNow()), CancellationToken.None); }

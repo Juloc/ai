@@ -204,7 +204,7 @@ public static class McpRoutes
                 case "tools/list":
                 {
                     // the tools of the apps: a fresh statement for every page of every app; an app JulOS refuses for this client (not_permitted) is simply not there
-                    var listing = await SafeAsync(() => sp.GetRequiredService<AppSource>().ListAsync(client, ct), new AppListing([], [], null, AppSource.SourceUnavailable));
+                    var listing = await SafeAsync(() => sp.GetRequiredService<AppSource>().ListAsync(client, all: true, ct), new AppListing([], [], null, AppSource.SourceUnavailable));
                     var code = listing.Tools.Count > 0 ? "ok" : listing.JulosCode ?? "ok";          // JulOS's list came (ok), or what it said; the apps' tools mend the code
                     await Audit("tools/list", code);
                     // what the agent saw of each app, for its page ("as of the last tool list"); a failure to record never breaks the list
