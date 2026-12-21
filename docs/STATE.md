@@ -2,6 +2,14 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
+## Merging into dev (2026-12-21)
+
+A branch goes into `dev` only through `tools/merge-dev.sh` of the agent rules (`docs/WORKING-RULES.md` rule 11): it needs the full GitHub check green for exactly the commit that lands on `dev`. First real run: 0bda16b, GitHub run 50761028093. A red run was not tried against GitHub; the script's own tests cover it (a "failure" printed with exit 0 merges nothing).
+
+## Live and on dev (2026-12-21)
+
+- Dev releases `v0.6.0-dev.6` (agent access with one tap, JulOS connect on /mcp), `dev.7` (an app's tools named by its JulOS id: `finance_`), `dev.8` (the morning overview also reads Mail's read-only `digest`). Which of them is live, the coordinator deploys and knows; dev.8 was not tried with the real Mail.
+
 ## One-click install from the JulOS store (2026-12-15, 00:05)
 
 The owner's order of 14 Dec: the AI app installs with one click from the JulOS store, with no own account, no codes and no hand connects. **Done as dev release `v0.6.0-dev.1`** (GitHub pre-release; images built), full tests green on GitHub.
