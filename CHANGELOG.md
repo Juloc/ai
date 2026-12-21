@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- Database (migration 024): speech limits per app in characters, spoken characters in the usage, a switch for paid voices (off). Only new columns; nothing is changed or removed.
+
 ## 0.6.0-dev.9 (2026-12-21, dev release)
 
 - The new look of the family: base 2.0.1-dev.67; the pages for agents, memory, chats and the overview use the base's parts, without styles of their own.
