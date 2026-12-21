@@ -1,0 +1,200 @@
+class	src/Ai/Components/ChatFrame.cs	btn
+class	src/Ai/Components/ChatFrame.cs	btn
+class	src/Ai/Components/ChatFrame.cs	chat
+class	src/Ai/Components/ChatFrame.cs	composer-bar
+class	src/Ai/Components/ChatFrame.cs	composer-box
+class	src/Ai/Components/ChatFrame.cs	composer-choices
+class	src/Ai/Components/ChatFrame.cs	composer-go
+class	src/Ai/Components/ChatFrame.cs	composer-stop
+class	src/Ai/Components/ChatFrame.cs	composer-text
+class	src/Ai/Components/ChatFrame.cs	dgo
+class	src/Ai/Components/ChatFrame.cs	go
+class	src/Ai/Components/ChatFrame.cs	live
+class	src/Ai/Components/ChatFrame.cs	select
+class	src/Ai/Components/ChatFrame.cs	select
+class	src/Ai/Components/ChatFrame.cs	sm
+class	src/Ai/Components/ChatFrame.cs	sm
+class	src/Ai/Components/ChatFrame.cs	sr-only
+class	src/Ai/Components/ChatFrame.cs	sr-only
+class	src/Ai/Components/ChatFrame.cs	sr-only
+class	src/Ai/Components/ChatFrame.cs	textarea
+class	src/Ai/Components/ChatFrame.cs	thread
+class	src/Ai/Components/ChatFrame.cs	thread-empty
+class	src/Ai/Components/ChatThread.cs	(expression)
+class	src/Ai/Components/ChatThread.cs	ai
+class	src/Ai/Components/ChatThread.cs	ai
+class	src/Ai/Components/ChatThread.cs	ai
+class	src/Ai/Components/ChatThread.cs	bubble
+class	src/Ai/Components/ChatThread.cs	bubble
+class	src/Ai/Components/ChatThread.cs	card-msg
+class	src/Ai/Components/ChatThread.cs	card-msg
+class	src/Ai/Components/ChatThread.cs	mc-actions
+class	src/Ai/Components/ChatThread.cs	mc-head
+class	src/Ai/Components/ChatThread.cs	mc-q
+class	src/Ai/Components/ChatThread.cs	md
+class	src/Ai/Components/ChatThread.cs	me
+class	src/Ai/Components/ChatThread.cs	memory-card
+class	src/Ai/Components/ChatThread.cs	msg
+class	src/Ai/Components/ChatThread.cs	msg
+class	src/Ai/Components/ChatThread.cs	msg
+class	src/Ai/Components/ChatThread.cs	msg
+class	src/Ai/Components/ChatThread.cs	msg-copy
+class	src/Ai/Components/ChatThread.cs	msg-stopped
+class	src/Ai/Components/ChatThread.cs	plain
+class	src/Ai/Components/ChatThread.cs	st-ok
+class	src/Ai/Components/ChatThread.cs	step
+class	src/Ai/Components/ChatThread.cs	step
+class	src/Ai/Components/ChatThread.cs	step-name
+class	src/Ai/Components/ChatThread.cs	step-name
+class	src/Ai/Components/ChatThread.cs	step-state
+class	src/Ai/Components/DailyNoteCard.cs	form-actions
+class	src/Ai/Components/DailyNoteCard.cs	md
+class	src/Ai/Components/DailyNoteCard.cs	sg-under
+class	src/Ai/Components/Markdown.cs	md-h
+class	src/Ai/Components/Markdown.cs	md-h-small
+class	src/Ai/Components/Markdown.cs	md-quote
+class	src/Ai/Components/Markdown.cs	md-table
+class	src/Ai/Components/SuggestionCard.cs	(expression)
+class	src/Ai/Components/SuggestionCard.cs	sg-actions
+class	src/Ai/Components/SuggestionCard.cs	sg-card
+class	src/Ai/Components/SuggestionCard.cs	sg-card
+class	src/Ai/Components/SuggestionCard.cs	sg-head
+class	src/Ai/Components/SuggestionCard.cs	sg-line
+class	src/Ai/Components/SuggestionCard.cs	sg-preview
+class	src/Ai/Components/SuggestionCard.cs	sg-state
+class	src/Ai/Components/SuggestionCard.cs	sg-title
+class	src/Ai/Pages/Apps/AppNewPage.cs	form-actions
+class	src/Ai/Pages/Apps/AppNewPage.cs	form-actions
+class	src/Ai/Pages/Apps/AppPage.cs	actions-row
+class	src/Ai/Pages/Apps/AppPage.cs	form-actions
+class	src/Ai/Pages/Apps/AppPage.cs	form-actions
+class	src/Ai/Pages/Apps/AppPage.cs	muted
+class	src/Ai/Pages/Apps/AppPage.cs	muted
+class	src/Ai/Pages/Apps/AppPage.cs	muted
+class	src/Ai/Pages/Chat/ChatsPage.cs	form-actions
+class	src/Ai/Pages/Mcp/McpClientPages.cs	actions-row
+class	src/Ai/Pages/Mcp/McpClientPages.cs	duo
+class	src/Ai/Pages/Mcp/McpClientPages.cs	form-actions
+class	src/Ai/Pages/Mcp/McpClientPages.cs	form-actions
+class	src/Ai/Pages/Mcp/McpClientPages.cs	form-actions
+class	src/Ai/Pages/Mcp/McpClientPages.cs	form-actions
+class	src/Ai/Pages/Mcp/McpClientPages.cs	form-actions
+class	src/Ai/Pages/Mcp/McpClientPages.cs	k
+class	src/Ai/Pages/Mcp/McpClientPages.cs	kv
+class	src/Ai/Pages/Mcp/McpClientPages.cs	muted
+class	src/Ai/Pages/Mcp/McpClientPages.cs	v
+class	src/Ai/Pages/Mcp/McpPage.cs	form-actions
+class	src/Ai/Pages/Mcp/McpPage.cs	muted
+class	src/Ai/Pages/Mcp/McpTags.cs	form-actions
+class	src/Ai/Pages/Mcp/McpTags.cs	muted
+class	src/Ai/Pages/Memory/MemoryPage.cs	form-actions
+class	src/Ai/Pages/Memory/MemoryPage.cs	form-actions
+class	src/Ai/Pages/Memory/MemoryPage.cs	memory-use-save
+class	src/Ai/Pages/Memory/MemoryPage.cs	row-end
+class	src/Ai/Pages/Overview/DailyNotePages.cs	form-actions
+class	src/Ai/Pages/Overview/OverviewPage.cs	muted
+class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
+class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
+class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
+class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
+class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
+class	src/Ai/Pages/Providers/ProvidersPage.cs	muted
+class	src/Ai/Pages/Providers/ProvidersPage.cs	muted
+class	src/Ai/Pages/Providers/ProvidersPage.cs	reverse
+class	src/Ai/Pages/Settings/SettingsPage.cs	form-actions
+class	src/Ai/Pages/Settings/SettingsPage.cs	form-actions
+class	src/Ai/Pages/Settings/SettingsPage.cs	form-actions
+class	src/Ai/Pages/Usage/UsagePage.cs	form-actions
+css	src/Ai/Assets/app.css	.md .md-quote
+css	src/Ai/Assets/app.css	.md .md-table
+css	src/Ai/Assets/app.css	.md a
+css	src/Ai/Assets/app.css	.md code
+css	src/Ai/Assets/app.css	.md li + li
+css	src/Ai/Assets/app.css	.md ol
+css	src/Ai/Assets/app.css	.md pre
+css	src/Ai/Assets/app.css	.md pre code
+css	src/Ai/Assets/app.css	.md table
+css	src/Ai/Assets/app.css	.md th
+css	src/Ai/Assets/app.css	.md th, .md td
+css	src/Ai/Assets/app.css	.md ul
+css	src/Ai/Assets/app.css	.md ul, .md ol
+css	src/Ai/Assets/app.css	.md-h
+css	src/Ai/Assets/app.css	.md-h-small
+css	src/Ai/Assets/app.css	.md-h:first-child
+css	src/Ai/Assets/app.css	.sg-actions
+css	src/Ai/Assets/app.css	.sg-card
+css	src/Ai/Assets/app.css	.sg-head
+css	src/Ai/Assets/app.css	.sg-line
+css	src/Ai/Assets/app.css	.sg-line.sg-bad
+css	src/Ai/Assets/app.css	.sg-preview
+css	src/Ai/Assets/app.css	.sg-state
+css	src/Ai/Assets/app.css	.sg-state .icon, .sg-line .icon
+css	src/Ai/Assets/app.css	.sg-title
+css	src/Ai/Assets/app.css	.sg-under
+css	src/Ai/Pages/Chat/ChatPage.css	.action-pill b-menu .menu-wrap .menu
+css	src/Ai/Pages/Chat/ChatPage.css	.action-pill b-menu summary.icon-only
+css	src/Ai/Pages/Chat/ChatPage.css	.action-pill b-menu summary.icon-only::after
+css	src/Ai/Pages/Chat/ChatPage.css	.ai .bubble
+css	src/Ai/Pages/Chat/ChatPage.css	.bubble
+css	src/Ai/Pages/Chat/ChatPage.css	.bubble
+css	src/Ai/Pages/Chat/ChatPage.css	.bubble .plain
+css	src/Ai/Pages/Chat/ChatPage.css	.bubble p
+css	src/Ai/Pages/Chat/ChatPage.css	.bubble p + p, .bubble p + ul, .bubble p + ol, .bubble ul + p, .bubble ol + p, .bubble pre + p, .bubble p + pre, .bubble .md-h + p
+css	src/Ai/Pages/Chat/ChatPage.css	.chat
+css	src/Ai/Pages/Chat/ChatPage.css	.chat .thread
+css	src/Ai/Pages/Chat/ChatPage.css	.chat-note
+css	src/Ai/Pages/Chat/ChatPage.css	.chat-note.chat-error
+css	src/Ai/Pages/Chat/ChatPage.css	.chat-note.chat-wait
+css	src/Ai/Pages/Chat/ChatPage.css	.composer
+css	src/Ai/Pages/Chat/ChatPage.css	.composer
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-bar
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-box
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=effort]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=effort][hidden]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=model]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=model]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-go
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-go .btn
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-go [hidden]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-go, .composer-go .btn
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-stop[hidden]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-text
+css	src/Ai/Pages/Chat/ChatPage.css	.live[hidden]
+css	src/Ai/Pages/Chat/ChatPage.css	.me .bubble
+css	src/Ai/Pages/Chat/ChatPage.css	.memory-card
+css	src/Ai/Pages/Chat/ChatPage.css	.memory-card .mc-actions
+css	src/Ai/Pages/Chat/ChatPage.css	.memory-card .mc-head
+css	src/Ai/Pages/Chat/ChatPage.css	.memory-card .mc-q
+css	src/Ai/Pages/Chat/ChatPage.css	.msg
+css	src/Ai/Pages/Chat/ChatPage.css	.msg-copy
+css	src/Ai/Pages/Chat/ChatPage.css	.msg-copy .copy
+css	src/Ai/Pages/Chat/ChatPage.css	.msg-copy .copy-text
+css	src/Ai/Pages/Chat/ChatPage.css	.msg-stopped
+css	src/Ai/Pages/Chat/ChatPage.css	.msg.ai
+css	src/Ai/Pages/Chat/ChatPage.css	.msg.card-msg
+css	src/Ai/Pages/Chat/ChatPage.css	.msg.me
+css	src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head
+css	src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head .page-title
+css	src/Ai/Pages/Chat/ChatPage.css	.step
+css	src/Ai/Pages/Chat/ChatPage.css	.step .icon
+css	src/Ai/Pages/Chat/ChatPage.css	.step-name
+css	src/Ai/Pages/Chat/ChatPage.css	.step-state::before
+css	src/Ai/Pages/Chat/ChatPage.css	.step.st-bad
+css	src/Ai/Pages/Chat/ChatPage.css	.step.st-wait
+css	src/Ai/Pages/Chat/ChatPage.css	.streaming .live .msg.ai:last-child .bubble::after
+css	src/Ai/Pages/Chat/ChatPage.css	.streaming .live .msg.ai:last-child .bubble::after
+css	src/Ai/Pages/Chat/ChatPage.css	.thread, .live
+css	src/Ai/Pages/Chat/ChatPage.css	.thread-empty
+css	src/Ai/Pages/Chat/ChatPage.css	@keyframes chat-blink
+css	src/Ai/Pages/Chat/ChatPage.css	@media (max-width: 420px)
+css	src/Ai/Pages/Chat/ChatPage.css	@media (max-width: 899px)
+css	src/Ai/Pages/Chat/ChatPage.css	@media (max-width: 899px)
+css	src/Ai/Pages/Chat/ChatPage.css	@media (min-width: 900px)
+css	src/Ai/Pages/Chat/ChatPage.css	@media (min-width: 900px)
+css	src/Ai/Pages/Chat/ChatPage.css	@media (prefers-reduced-motion: reduce)
+css	src/Ai/Pages/Chat/ChatPage.css	body:has(.action-bar) .composer
+css	src/Ai/Pages/Chat/ChatPage.css	body:has(.composer textarea:focus) .composer
+css	src/Ai/Pages/Chat/ChatPage.css	body:has(.composer textarea:focus) .composer
+css	src/Ai/Pages/Chat/ChatPage.css	to
