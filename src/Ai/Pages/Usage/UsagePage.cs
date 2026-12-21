@@ -54,7 +54,7 @@ public sealed class UsagePage(ReadUsage read, SavePersonLimits save, WidenPerson
     public override void Define(PageBody page)
     {
         page.Title("usage.title").Sub("usage.sub");
-        page.Add(new Card("usage.days", new Table<UsageRow>(_view.Rows, Columns, "usage.empty")));
+        page.Add(new Card("usage.days", new Table<UsageRow>(_view.Rows, Columns, "usage.empty")) { Flush = true });
         page.Add(new Card("usage.persons", new Muted("usage.persons_hint"), new Table<PersonUsage>(_view.Persons, PersonColumns, "usage.persons_empty")));
         if (_canWrite)
             page.Add(new Card("usage.limits", new Muted("usage.limits_hint"),

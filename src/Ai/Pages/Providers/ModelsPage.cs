@@ -28,6 +28,6 @@ public sealed class ModelsPage(ReadModels read) : Page
     {
         page.Title("models.title").Back("/providers");
         if (_list.Unavailable.Count > 0) page.Add(new Notice("warn", new Say("models.unavailable", ("list", string.Join(", ", _list.Unavailable)))));
-        page.Add(new Card("models.title", new Table<ModelView>(_list.Models, Columns, "models.empty")));
+        page.Add(new Card("models.title", new Table<ModelView>(_list.Models, Columns, "models.empty")) { Flush = true });
     }
 }

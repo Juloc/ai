@@ -56,8 +56,8 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
             new TrioItem(new Count(_totals.TokensMonth), new T("overview.tokens_month"), "/usage"),
             new TrioItem(new Count(_totals.ActiveApps), new T("overview.apps_active"), "/apps"),
             new TrioItem(new Count(_totals.WaitingRequests), new T("overview.requests_waiting"), "/mcp")));
-        page.Add(new Card("overview.providers", new Table<ProviderView>([.. _view.Providers.Where(static p => p.Id != AiRules.FakeId)], Columns, "overview.empty")));
-        page.Add(new Card("overview.usage", new Table<DayUsage>(_days, DayColumns, "usage.empty"), new El(Tag.P, new El(Tag.A, new T("overview.usage_all")).Set(Attr.Href, "/usage")).Class("muted")));
+        page.Add(new Card("overview.providers", new Table<ProviderView>([.. _view.Providers.Where(static p => p.Id != AiRules.FakeId)], Columns, "overview.empty")) { Flush = true });          // a card that holds only a table has no padding of its own: the table is not a box in a box
+        page.Add(new Card("overview.usage", new Table<DayUsage>(_days, DayColumns, "usage.empty")) { Flush = true, Action = new El(Tag.A, new T("overview.usage_all")).Set(Attr.Href, "/usage") });
     }
 }
 
