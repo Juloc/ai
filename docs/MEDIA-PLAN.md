@@ -12,7 +12,7 @@ The owner's rule for it: best quality, no extra costs. Free models first; a paid
 | One model per task | the choice of the admin, kept per app and task | sends the purpose, names the app's purposes once at the start |
 | Large jobs | nothing new: the budgets here stay the hard limit | an order with its own number of calls |
 
-The base part is a proposal: the base chief chat decides on it.
+The base part is agreed with the coordinator, who reviews and merges base (2026-12-22): purposes are opt-in, an order runs on the base's own job queue, `ai.order_calls` starts at 0, and this chat builds it on a branch of base.
 
 ## 1. Speech: `POST /api/ai/v1/speech`
 
@@ -64,11 +64,11 @@ Today `HubAi` allows 100 calls per person and day and 60 seconds per call. These
 1. The app shows what it expects (calls, tokens, characters, pictures); the person starts it with a button.
 2. The order has its own number of calls and an end (7 days). Its calls count against the order, not against the 100 of the day.
 3. An admin sets the largest order (`ai.order_calls`, **0 = off, the start**) and how many run at a time (1 per person).
-4. A call of an order may take 5 minutes (the limit here) and runs in a worker, never while a page waits.
-5. **Every budget here still counts every call:** app per day and month, person per day and month, the owner's reserve. When one is used up the order waits until `resetsAt` and goes on by itself; it can be stopped at any time.
+4. A call of an order may take 5 minutes (the limit here). Every call is a job of the base's queue (`Jobs`, decision 739 there), with the order and the number as its key: no second worker, a restart loses nothing, never while a page waits.
+5. **Every budget here still counts every call:** app per day and month, person per day and month, the owner's reserve. When one is used up the rest of the order is queued for after `resetsAt` and goes on by itself; it can be stopped at any time.
 6. The app keeps every result under its number, so nothing is made twice.
 
-Here nothing changes for it: 2 calls at the same time and the rate per minute stay. 300 calls of 10 seconds take about 25 minutes.
+Here nothing changes for it: 2 calls at the same time and the rate per minute stay. The base's queue runs one job at a time, so 300 calls of 10 seconds take about 50 minutes, and other jobs of the app wait their turn between them.
 
 ## 5. Budgets and pages
 
@@ -92,3 +92,8 @@ Tokens do not fit a voice or a picture, so each has its own number and is never 
 | S7 | Limits per person for speech and pictures | `ai` | S4 |
 
 Until S4 nobody can switch speech on by hand: it is there and off.
+
+## Open for the owner, with S4 and S6
+
+- Whether an app that is newly connected gets a small limit for the free voices by itself (a hand step at the setup counts as a fault, but the text leaves the house). Proposal: the app asks for it when it connects, and the page of the consent says so.
+- The start value of `ai.order_calls`. Proposal: 500, once the first volume was tried with a small order.
