@@ -2,6 +2,12 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 0.6.0-dev.9 (2026-12-21, dev release)
+
+- The new look of the family: base 2.0.1-dev.67; the pages for agents, memory, chats and the overview use the base's parts, without styles of their own.
+- Database: two small additions of the base (033 a time until which a notification is held, 034 return addresses of outside clients); nothing is changed or removed.
+- **Before the update:** since base 2.0.1-dev.65 the app believes the forwarded headers only from a named proxy. The stack needs `BASE_PROXY_TRUSTED: caddy` (the name of the proxy's service) under `environment:` of `ai`; without it every visitor counts as the proxy for the lock after wrong tries, and the cookies are not marked Secure.
+
 ## 0.6.0-dev.8 (2026-12-20, dev release)
 
 - The morning overview now also names important new mails, open sorting proposals and coupons that expire soon (from Mail's read-only digest); without Mail it stays as it was: Der Morgenüberblick erwähnt jetzt auch wichtige neue Mails, offene Sortiervorschläge und bald ablaufende Gutscheine.
