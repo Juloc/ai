@@ -286,11 +286,11 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         }
 
         SourceReply reply;
-        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), progress, ct);
+        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), pushed, progress, ct);
         else
         {
             reply = await CallOnceAsync(who, sub, app, tool, arguments, null, ct);
-            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), progress, ct);
+            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), pushed, progress, ct);
         }
         if (!FromApp(reply)) return reply;
         try { await marks.AddAsync(scope, source, foreign, CancellationToken.None); }

@@ -29,10 +29,10 @@ public sealed class SuggestionIntake(AppSource apps, McpClientStore clients, Sug
         return (draft, null);
     }
 
-    /// <summary>Stores the card (state proposed) and returns its id; null when it could not be kept (the model is told, nothing is shown).</summary>
-    public async Task<Guid?> KeepAsync(Guid userId, string sourceKind, Guid sourceId, Guid? sourceMessage, SuggestionDraft draft, CancellationToken ct)
+    /// <summary>Stores the card (state proposed) and returns its id; null when it could not be kept (the model is told, nothing is shown). <paramref name="origin"/>: what had been read, so the card says where the push came from.</summary>
+    public async Task<Guid?> KeepAsync(Guid userId, string sourceKind, Guid sourceId, Guid? sourceMessage, SuggestionDraft draft, ChatReading origin, CancellationToken ct)
     {
-        try { return await store.AddAsync(userId, sourceKind, sourceId, sourceMessage, draft, ct); }
+        try { return await store.AddAsync(userId, sourceKind, sourceId, sourceMessage, draft, origin, ct); }
         catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogError(e, "Suggestions: a card could not be kept"); return null; }
     }
 

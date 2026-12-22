@@ -239,7 +239,7 @@ public sealed class StatementTests
     /// <summary>The events of a stream: the JSON of every <c>data:</c> line.</summary>
     private static List<JsonElement> Events(string body) => [.. body.Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(e => JsonDocument.Parse(e.Split('\n').Single(l => l.StartsWith("data: "))["data: ".Length..]).RootElement.Clone())];
 
-    private static readonly string[] AskedOnly = ["sub", "app", "kind", "tool", "arguments", "outside", "chat", "proposal", "title", "danger", "preview", "code"];          // "code" is the short end code of an approval, never a mode
+    private static readonly string[] AskedOnly = ["sub", "app", "kind", "tool", "arguments", "outside", "chat", "proposal", "title", "danger", "preview", "reason", "code"];          // "code" is the short end code of an approval, never a mode
 
     /// <summary>What this app sent to JulOS is never a mode, a trust, a level or a step-up: only who, what, for which app, and "outside".</summary>
     private static void AssertNoModeChosen(World w)

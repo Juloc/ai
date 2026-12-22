@@ -263,7 +263,7 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
                 if (suggestTool && original == SuggestionRules.ToolName)
                 {
                     // the tool of the chat itself: it keeps a card (state proposed) and runs nothing; the page shows the card, no grey step line
-                    try { if (await SuggestAsync(input, tools, call, suggested >= SuggestionRules.MaxPerSource, messages, ct)) suggested++; }          // only a card that was kept counts
+                    try { if (await SuggestAsync(input, tools, call, suggested >= SuggestionRules.MaxPerSource, [.. reads.OfType<string>()], messages, ct)) suggested++; }          // only a card that was kept counts
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
                         await store.AddAsync(input.UserId, input.ConversationId, "tool", "The chat was stopped while this call was waiting or running.", CancellationToken.None, shown, "ended", call.Id, "{}");
@@ -321,13 +321,14 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
     /// The call of <c>suggest</c> (true when a card was kept): a valid proposal for a tool the person may use that is not dangerous is kept as a card (<see cref="SuggestionIntake"/>) and as a step of the chat that holds it; the model is told that nothing was done yet. A refusal (no such tool, a read tool, bad
     /// arguments, a dangerous tool, more than <see cref="SuggestionRules.MaxPerSource"/> in one answer) is an error step the model reads and no card.
     /// </summary>
-    private async Task<bool> SuggestAsync(ChatTurnInput input, ChatToolSet tools, AiToolCall call, bool tooMany, List<AiMessage> messages, CancellationToken ct)
+    private async Task<bool> SuggestAsync(ChatTurnInput input, ChatToolSet tools, AiToolCall call, bool tooMany, IReadOnlyList<string> batch, List<AiMessage> messages, CancellationToken ct)
     {
         SuggestionDraft? draft = null; string? refusal = tooMany ? "too_many" : null;
         if (!tooMany) (draft, refusal) = await suggestions.PrepareAsync(input.UserId, tools, call.ArgumentsJson, ct);
         var text = draft is null ? SuggestionRules.Message(refusal!) : "A card was shown to the person. Nothing was done yet: the person decides with a button. Do not say that it was done.";
         var message = await store.AddAsync(input.UserId, input.ConversationId, "tool", text, CancellationToken.None, SuggestionRules.ToolName, draft is null ? "error" : SuggestionRules.Proposed, call.Id, ChatRules.CapToolInput(draft is null ? "{}" : SuggestionIntake.Kept(draft)));
-        if (draft is not null && message is { } stepId && await suggestions.KeepAsync(input.UserId, SuggestionRules.Chat, input.ConversationId, stepId, draft, CancellationToken.None) is null)
+        var origin = draft is null ? ChatReading.None : (await marks.ReadingAsync(new MarkScope(Guid.Empty, input.ConversationId, null), CancellationToken.None)).With(batch);
+        if (draft is not null && message is { } stepId && await suggestions.KeepAsync(input.UserId, SuggestionRules.Chat, input.ConversationId, stepId, draft, origin, CancellationToken.None) is null)
             text = SuggestionRules.Message("unavailable");
         messages.Add(new AiMessage("tool", text, ToolCallId: call.Id));
         return draft is not null && text.StartsWith("A card was shown", StringComparison.Ordinal);

@@ -148,10 +148,10 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
     }
 
     /// <summary>
-    /// Asks the person to approve a write: JulOS hashes and seals the arguments itself. <paramref name="danger"/> is <c>routine</c> or <c>dangerous</c> (never critical: JulOS refuses it). The preview and the title are passed on as text.
+    /// Asks the person to approve a write: JulOS hashes and seals the arguments itself. <paramref name="danger"/> is <c>routine</c> or <c>dangerous</c> (never critical: JulOS refuses it). The preview, the title and the <paramref name="reason"/> (where the push came from, <see cref="ChatMarks.Reason"/>; JulOS shows it as relayed, unchecked) are passed on as text.
     /// For a card caller (<see cref="ToolClient.ForCard"/>) <paramref name="card"/> is the press: JulOS takes it as the person's yes and answers <c>approved</c> at once (or <c>waiting</c>: over its limit of 30 an hour, the person's switch off, or a dangerous tool).
     /// </summary>
-    public async Task<JulosAnswer<ProposalGrant>> ProposeAsync(ToolClient client, Guid sub, string appOrigin, string tool, string? title, string danger, JsonElement arguments, string? preview, CancellationToken ct, CardConfirmation? card = null)
+    public async Task<JulosAnswer<ProposalGrant>> ProposeAsync(ToolClient client, Guid sub, string appOrigin, string tool, string? title, string danger, JsonElement arguments, string? preview, CancellationToken ct, CardConfirmation? card = null, string? reason = null)
     {
         if (client.IsCard != (card is not null)) throw new ArgumentException("A card caller proposes with a card confirmation, an agent without one.", nameof(card));
         var answer = await SendAsync(client, HttpMethod.Post, "/proposals", w =>
@@ -162,6 +162,7 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
             w.WriteString("danger", danger);
             w.WritePropertyName("arguments"); WriteArguments(w, arguments);
             if (preview is not null) w.WriteString("preview", preview);
+            if (reason is not null) w.WriteString("reason", reason);
             if (card is not null)
             {
                 w.WriteStartObject("card"); w.WriteString("id", card.Id.ToString());

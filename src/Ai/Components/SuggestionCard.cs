@@ -48,6 +48,7 @@ public sealed class SuggestionCard(SuggestionRow card) : IComponent
         h.Close(Tag.Div);
         h.Open(Tag.P); h.Class("sg-title"u8); h.Text(card.Title); h.Close(Tag.P);
         if (card.Preview.Length > 0) { h.Open(Tag.P); h.Class("sg-preview"u8); h.Text(card.Preview); h.Close(Tag.P); }
+        if (ChatMarks.Reason(h.Texts, card.Origin) is { } reason) { h.Open(Tag.P); h.Class("sg-preview"u8); h.Text(reason); h.Close(Tag.P); }          // where the push came from
     }
 
     private void Line(ref Html h, string icon, string tone, string key)

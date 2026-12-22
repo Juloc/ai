@@ -44,7 +44,7 @@ public sealed record ApprovalRefusal(string Code, string? Preview);
 /// A dangerous tool that was proposed as routine is refused by the app with <c>step_up_needed</c> after the approval; the request is then proposed again as dangerous (once), so the person approves it with the second factor. The agent never sees the values of
 /// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>, <c>approval_expired</c>.
 /// </summary>
-public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
+public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ChatMarks marks, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
 {
     public const string NeedsApproval = "approval_needed", NeedsStepUp = "step_up_needed";
     private const int MaxPreview = 4000;
@@ -102,7 +102,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
 
     // ---- inside the agent's call ----
 
-    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IMcpProgress? progress, CancellationToken ct)
+    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IReadOnlyList<string> pushed, IMcpProgress? progress, CancellationToken ct)
     {
         var who = ToolClient.Of(client);
         var danger = refusal.Code == NeedsStepUp ? "dangerous" : listed;          // what the app's list says (the caller read it), and the app's own word on top
@@ -114,7 +114,8 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 await Line(client.Name, shownName, "approval_ended");
                 return Said("approval_ended", "This access may not ask for it any more. Nothing was done.", "approval_ended");
             }
-            var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None);          // once started it is finished: the request is then known here, whatever the agent does
+            var reason = await marks.ReasonAsync(user, (await marks.ReadingAsync(MarkScope.Of(client), CancellationToken.None)).With(pushed), CancellationToken.None);          // where the push came from
+            var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None, reason: reason);          // once started it is finished: the request is then known here, whatever the agent does
             if (!proposed.Ok) return proposed.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(proposed.Code!);
             var id = proposed.Value!.Id;
             await store.AddAsync(id, client, user, target.Origin, tool, CancellationToken.None);

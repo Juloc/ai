@@ -11,7 +11,11 @@ public sealed record SuggestionDraft(string Shown, AppRef App, string Tool, stri
 public sealed record SuggestionRefusal(string Code);
 
 /// <summary>One card as the pages read it (table <c>suggestions</c>). <see cref="State"/> is proposed, running, waiting, done, declined or failed.</summary>
-public sealed record SuggestionRow(Guid Id, Guid UserId, string SourceKind, Guid SourceId, Guid? SourceMessage, string App, string AppName, string Tool, string Title, string ArgumentsJson, string Preview, string State, Guid? Proposal, bool ToldGone, string? ResultCode, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record SuggestionRow(Guid Id, Guid UserId, string SourceKind, Guid SourceId, Guid? SourceMessage, string App, string AppName, string Tool, string Title, string ArgumentsJson, string Preview, string State, Guid? Proposal, bool ToldGone, string? ResultCode, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string[]? Read = null, string[]? Foreign = null)
+{
+    /// <summary>What the chat or the note had read when the card was made: where the push came from.</summary>
+    public ChatReading Origin => new(Foreign ?? [], Read ?? []);
+}
 
 /// <summary>
 /// Pure rules of the suggestion cards (docs/SUGGEST-PLAN.md): the names and limits, the check of a proposal of the model against the tools the person may use, the title and the preview a card shows, and the texts the model is told. No database, no clock, no call.

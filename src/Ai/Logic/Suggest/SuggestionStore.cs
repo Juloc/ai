@@ -11,18 +11,18 @@ namespace Ai;
 /// </summary>
 public sealed class SuggestionStore(DataSources data, TimeProvider time)
 {
-    public const string Columns = "id, user_id, source_kind, source_id, source_message, app, app_name, tool, title, arguments::text, preview, state, proposal, told_gone, result_code, created_at, updated_at";
+    public const string Columns = "id, user_id, source_kind, source_id, source_message, app, app_name, tool, title, arguments::text, preview, state, proposal, told_gone, result_code, created_at, updated_at, read_sources, foreign_sources";
 
     public static SuggestionRow Read(NpgsqlDataReader r, int o = 0) =>
         new(r.GetGuid(o), r.GetGuid(o + 1), r.GetString(o + 2), r.GetGuid(o + 3), r.IsDBNull(o + 4) ? null : r.GetGuid(o + 4), r.GetString(o + 5), r.GetString(o + 6), r.GetString(o + 7), r.GetString(o + 8), r.GetString(o + 9), r.GetString(o + 10),
-            r.GetString(o + 11), r.IsDBNull(o + 12) ? null : r.GetGuid(o + 12), r.GetBoolean(o + 13), r.IsDBNull(o + 14) ? null : r.GetString(o + 14), r.GetFieldValue<DateTimeOffset>(o + 15), r.GetFieldValue<DateTimeOffset>(o + 16));
+            r.GetString(o + 11), r.IsDBNull(o + 12) ? null : r.GetGuid(o + 12), r.GetBoolean(o + 13), r.IsDBNull(o + 14) ? null : r.GetString(o + 14), r.GetFieldValue<DateTimeOffset>(o + 15), r.GetFieldValue<DateTimeOffset>(o + 16), r.GetFieldValue<string[]>(o + 17), r.GetFieldValue<string[]>(o + 18));
 
     /// <summary>Keeps a card in the state proposed; returns its id. <paramref name="sourceMessage"/> is the tool step of the chat that holds it (null for a note).</summary>
-    public async Task<Guid> AddAsync(Guid userId, string sourceKind, Guid sourceId, Guid? sourceMessage, SuggestionDraft draft, CancellationToken ct)
+    public async Task<Guid> AddAsync(Guid userId, string sourceKind, Guid sourceId, Guid? sourceMessage, SuggestionDraft draft, ChatReading origin, CancellationToken ct)
     {
         var id = Ids.New();
-        await data.Write.ExecAsync("insert into suggestions (id, user_id, source_kind, source_id, source_message, app, app_name, tool, title, arguments, preview, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12)", ct,
-            id, userId, sourceKind, sourceId, sourceMessage, draft.App.Origin, ChatRules.Fit(draft.App.Name, 100), draft.Tool, draft.Title, draft.ArgumentsJson, draft.Preview, time.GetUtcNow());
+        await data.Write.ExecAsync("insert into suggestions (id, user_id, source_kind, source_id, source_message, app, app_name, tool, title, arguments, preview, created_at, updated_at, read_sources, foreign_sources) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $12, $13, $14)", ct,
+            id, userId, sourceKind, sourceId, sourceMessage, draft.App.Origin, ChatRules.Fit(draft.App.Name, 100), draft.Tool, draft.Title, draft.ArgumentsJson, draft.Preview, time.GetUtcNow(), origin.Read.ToArray(), origin.Foreign.ToArray());
         return id;
     }
 

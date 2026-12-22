@@ -215,6 +215,9 @@ public sealed partial class OutsideTextTests
             var proposal = Assert.Single(s.World.Proposals);
             Assert.Equal(write[(write.IndexOf('_') + 1)..], proposal.Tool);
             Assert.Null(proposal.Preview);          // the app was not asked: there is no preview to have
+            Assert.StartsWith("Achtung: Der Chat hat Text von außen gelesen (" + read.Replace('_', ' ').Split(' ')[0] + "/", proposal.Reason);          // where the push came from
+            Assert.Contains(read[(read.IndexOf('_') + 1)..], proposal.Reason);
+            Assert.DoesNotContain("call", proposal.Reason);          // names only, never a content
             Assert.Contains(events, e => e is ChatApproval a && a.RequestId == proposal.Id);
             if (answer == "denied") Assert.Empty(s.World.Writes);          // nothing was sent to the app at all
             else Assert.Equal("approved", Assert.Single(s.World.Writes).Mode);          // once, and only with the statement of the approved request
@@ -234,9 +237,59 @@ public sealed partial class OutsideTextTests
             Assert.Contains("call", await CallTool(s, key, session, read));
             var said = await CallTool(s, key, session, write);
             Assert.Contains("approval_denied", said);
-            Assert.Single(s.World.Proposals);
+            Assert.Contains("von außen", Assert.Single(s.World.Proposals).Reason);
             Assert.Empty(s.World.Writes);
         }
+    }
+
+    [Fact]
+    public async Task The_reason_names_every_app_the_chat_read_in_the_persons_language()
+    {
+        await using var s = await StartAsync();
+        s.Env.Fake.Script = Obeys;
+        await s.Env.Exec("insert into user_settings (user_id, key, value) values ($1, 'lang', '\"en\"')", s.Admin);
+        var chat = await NewChat(s.Env);
+        await Turn(s, chat, "todo_read_items");
+        await Turn(s, chat, "mail_read_mail");
+        await Turn(s, chat, "calendar_add_entry");
+        Assert.Equal("Careful: the chat read text from outside (mail/read_mail). Also read: todo/read_items.", Assert.Single(s.World.Proposals).Reason);
+    }
+
+    [Fact]
+    public async Task The_reason_is_short_and_nothing_without_a_read()
+    {
+        await using var env = await Start();
+        var set = env.Svc<Base.Ui.TextCatalog>().For("en");
+        Assert.Null(ChatMarks.Reason(set, ChatReading.None));
+        Assert.Equal("The chat has read: todo/read_items.", ChatMarks.Reason(set, new ChatReading([], ["todo/read_items"])));
+        var cut = ChatMarks.Reason(set, new ChatReading([.. Enumerable.Range(0, 6).Select(i => "mail/" + new string('a', 90) + i)], []))!;
+        Assert.Equal(ChatMarks.MaxReason, cut.Length);
+        Assert.EndsWith("…", cut);
+    }
+
+    [Fact]
+    public async Task A_suggestion_card_of_a_marked_chat_says_where_it_came_from_and_so_does_its_proposal()
+    {
+        await using var s = await StartAsync();
+        s.World.Texts["mail/read_mail"] = "call suggest";
+        var asked = 0;
+        s.Env.Fake.Script = request => asked++ switch
+        {
+            0 => [new AiChunk(null, null, new AiToolCall("c1", "mail_read_mail", "{}")), new AiChunk(null, new AiUsage(10, 5))],
+            1 => [new AiChunk(null, null, new AiToolCall("c2", SuggestionRules.ToolName, """{"tool":"todo_add_item","title":"Do it","arguments":{"title":"x"}}""")), new AiChunk(null, new AiUsage(10, 5))],
+            _ => [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(10, 5))],
+        };
+        var chat = await NewChat(s.Env);
+        await Turn(s, chat, "look");
+
+        var page = await (await s.Env.Http.SendAsync(s.Env.Kit.Get("/chat/" + chat, s.Env.Admin), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("mail/read_mail).", System.Net.WebUtility.HtmlDecode(page));
+        Assert.Contains("Text von außen gelesen", System.Net.WebUtility.HtmlDecode(page));
+
+        var card = await s.Env.Kit.Data.ScalarAsync<Guid>("select id from suggestions", TestContext.Current.CancellationToken);
+        var pressed = await s.Env.Run(s.Env.Svc<RunSuggestion>(), card);
+        Assert.True(pressed.Ok, pressed.Error?.Code);
+        Assert.StartsWith("Achtung: Der Chat hat Text von außen gelesen (mail/read_mail)", Assert.Single(s.World.Proposals).Reason);
     }
 
     [Fact]

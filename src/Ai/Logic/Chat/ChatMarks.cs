@@ -1,4 +1,6 @@
+using System.Text;
 using Base.Data;
+using Base.Ui;
 
 namespace Ai;
 
@@ -23,8 +25,28 @@ public sealed record ChatReading(IReadOnlyList<string> Foreign, IReadOnlyList<st
 /// The marks of the chats (docs/CHAT.md, "Text of strangers"; migration 026). A mark is written before the answer it stands for is handed out, and nothing in this app ever removes one: no service, no tool, no page. Only the
 /// mark of calls without a session runs out, 24 hours after the latest of them.
 /// </summary>
-public sealed class ChatMarks(DataSources data, TimeProvider time)
+public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider time)
 {
+    /// <summary>The origin line is at most this long (characters).</summary>
+    public const int MaxReason = 200;
+
+    /// <summary>
+    /// Where a push to write came from, in words, for JulOS's card (<c>reason</c>) and the card of this app: that the chat read text from outside and from which apps and tools, and what else it read. Names only, never a content.
+    /// Null when the chat read nothing.
+    /// </summary>
+    public static string? Reason(TextSet set, ChatReading reading)
+    {
+        string Line(string key, IEnumerable<string> sources) => Encoding.UTF8.GetString(set.Get(key)).Replace("{sources}", string.Join(", ", sources), StringComparison.Ordinal);
+        var also = reading.Read.Except(reading.Foreign).ToList();
+        var line = reading.Marked ? Line("reason.outside", reading.Foreign) + (also.Count > 0 ? " " + Line("reason.also", also) : "")
+            : also.Count > 0 ? Line("reason.read", also) : null;
+        return line is null || line.Length <= MaxReason ? line : ChatRules.Fit(line, MaxReason - 1) + "…";
+    }
+
+    /// <summary><see cref="Reason"/> in the language of the person the request is for (their setting, else the default of the family).</summary>
+    public async Task<string?> ReasonAsync(Guid userId, ChatReading reading, CancellationToken ct) =>
+        Reason(texts.For(await data.Read.ScalarAsync<string>("select value #>> '{}' from user_settings where user_id = $1 and key = 'lang'", ct, userId)), reading);
+
     /// <summary>How long the marks of calls without a session count (they cannot be told apart by chat).</summary>
     public static readonly TimeSpan ClientLife = TimeSpan.FromHours(24);
 

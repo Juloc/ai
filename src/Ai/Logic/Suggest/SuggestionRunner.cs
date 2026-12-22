@@ -19,7 +19,7 @@ public sealed record SuggestionAnswer(string SourceKind, Guid SourceId, string S
 /// </list>
 /// From the take to the end the request's token is NOT passed on: a write that was begun is finished and told, and nothing is repeated.
 /// </summary>
-public sealed class SuggestionRunner(SuggestionStore store, ChatToolbox toolbox, McpClientStore clients, JulosStatements julos, AppSource apps, ApprovedRun run, TimeProvider time, ILogger<SuggestionRunner> log)
+public sealed class SuggestionRunner(SuggestionStore store, ChatToolbox toolbox, McpClientStore clients, JulosStatements julos, AppSource apps, ApprovedRun run, ChatMarks marks, TimeProvider time, ILogger<SuggestionRunner> log)
 {
     /// <summary>The answer of a press: null when the card is not this person's (it is then a card that is not there). A card that was pressed before gives its state and runs nothing.</summary>
     public async Task<SuggestionAnswer?> PressAsync(Guid userId, string person, Guid id, CancellationToken ct)
@@ -43,7 +43,8 @@ public sealed class SuggestionRunner(SuggestionStore store, ChatToolbox toolbox,
         if (await clients.PersonSubAsync(userId, none) is not { } sub) { await Failed(JulosCodes.NotPermitted); return; }
         using var args = JsonDocument.Parse(card.ArgumentsJson);
         var danger = AppSource.ForApproval(await apps.DangerOfAsync(ToolClient.Of(agent), sub, card.App, card.Tool, none));          // the app's own word; a wrong "routine" is caught by the app (step_up_needed) and the card fails
-        var proposed = await julos.ProposeAsync(ToolClient.ForCard, sub, card.App, card.Tool, card.Title, danger, args.RootElement, card.Preview, none, new CardConfirmation(card.Id, time.GetUtcNow()));
+        var reason = await marks.ReasonAsync(userId, card.Origin, none);          // the same line the card showed
+        var proposed = await julos.ProposeAsync(ToolClient.ForCard, sub, card.App, card.Tool, card.Title, danger, args.RootElement, card.Preview, none, new CardConfirmation(card.Id, time.GetUtcNow()), reason);
         if (!proposed.Ok) { await Failed(proposed.Code!); return; }
         var request = proposed.Value!.Id;
         switch (proposed.Value.State)
