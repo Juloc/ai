@@ -266,15 +266,15 @@ public sealed class StatementTests
         Assert.Equal(["notes_read_items", "notes_add_item", "notes_purge_items", "notes_delete_item", McpRules.ApprovalWaitTool], ToolNames(list).Where(n => !n.StartsWith("julos.")).ToArray());   // a name too long or not a name is left out
         for (var i = 0; i < 3; i++) Assert.False((await J(await Rpc(s.S, CallJson("notes_read_items", """{"search":"a"}""")))).GetProperty("result").GetProperty("isError").GetBoolean());
 
-        // one statement per request, never the same twice (the fake app refuses a statement it has seen: all four requests got through)
+        // one statement per request, never the same twice (the fake app refuses a statement it has seen: all seven requests got through): one for the list, and for every call the app's list again (what it says about the tool) and the call
         var statements = world.App.Select(c => c.Statement).ToList();
-        Assert.Equal(4, statements.Count);
-        Assert.Equal(4, statements.Distinct().Count());
+        Assert.Equal(7, statements.Count);
+        Assert.Equal(7, statements.Distinct().Count());
         var asked = world.Julos.Where(c => c.Path.EndsWith("/statement")).ToList();
-        Assert.Equal(4, asked.Count);
+        Assert.Equal(["tools/list", "tools/list", "read_items", "tools/list", "read_items", "tools/list", "read_items"], asked.Select(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString()));
         Assert.Equal("tools/list", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("tool").GetString());          // the method is the tool, the params are the arguments
         Assert.Equal("""{"all":true}""", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("arguments").GetRawText());          // the door lists every tool: the params say so, and the app gets the same text
-        Assert.All(asked.Skip(1), c => Assert.Equal("""{"search":"a"}""", JsonDocument.Parse(c.Body).RootElement.GetProperty("arguments").GetRawText()));
+        Assert.All(asked.Where(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString() == "read_items"), c => Assert.Equal("""{"search":"a"}""", JsonDocument.Parse(c.Body).RootElement.GetProperty("arguments").GetRawText()));
         // a key goes only where it belongs, and the person and the client are named
         Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
         Assert.All(world.Julos, c => { Assert.Equal("Bearer " + JulosKey, c.Auth); Assert.Equal(s.S.Client.Id.ToString(), c.Client); });
@@ -1315,8 +1315,8 @@ public sealed class StatementTests
         var asked = Assert.Single(world.Julos, c => c.Path == "/api/tools/v1/apps");                    // the list is asked once per tools/list, with the key and the headers of the client
         Assert.Equal(("GET", "Bearer " + JulosKey), (asked.Method, asked.Auth));
         Assert.NotNull(asked.Client);
-        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("docs_read_items", "{}")))));
-        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.Equal(ChatRules.OutsideData("docs_read_items", """{"items":[]}"""), ResultText(await J(await Rpc(s.S, CallJson("docs_read_items", "{}")))));
+        Assert.Equal(ChatRules.OutsideData("notes_read_items", """{"items":[]}"""), ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
         Assert.All(world.DocsApp, c => Assert.Null(c.Auth));
         Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
         var seen = await SeenApps(env);
@@ -1357,7 +1357,7 @@ public sealed class StatementTests
         await using var s = new Disposing(await StartAsync()); var world = s.S.World;
         world.AppsList = null;                                                                         // the list door fails
         Assert.Contains("notes_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
-        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.Equal(ChatRules.OutsideData("notes_read_items", """{"items":[]}"""), ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
         world.AppsList = """{"nope":1}""";                                                            // an answer that is no list
         Assert.Contains("notes_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
         Assert.Empty(world.DocsApp);
