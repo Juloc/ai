@@ -226,7 +226,7 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
                 new El(Tag.Div, new Button("common.save", ButtonKind.Outline) { IconName = Ic.Check }).Class("cluster").Class("end")) { Confirms = "ai.provider" });
         }
 
-        if (p.KeySet || connected) items.Add(new FoldCard("providers.more", [.. More(p)]));
+        if (p.KeySet || connected) items.Add(new FoldCard("providers.more", new El(Tag.Div, [.. More(p)]).Class("stack")));
         return new El(Tag.Div, [.. items]).Class("stack");
     }
 

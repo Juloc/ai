@@ -124,7 +124,7 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             if (models.Models.Count > 0)
             {
                 // the star of the chosen model: without script it posts to the chat's star page (and comes back), with script ChatPage.js sends it and stays
-                new Button("models.star", models.Favorites.Contains(chosen) ? ButtonKind.Outline : ButtonKind.Quiet) { IconName = "star", IconOnly = true, Name = "do", Value = "star", FormAction = $"/chat/{chat.Id}/star", NoValidate = true }.Write(ref h);
+                new Button("models.star", models.Favorites.Contains(chosen) ? ButtonKind.Primary : ButtonKind.Quiet) { IconName = "star", IconOnly = true, Name = "do", Value = "star", FormAction = $"/chat/{chat.Id}/star", NoValidate = true }.Write(ref h);
             }
             if (efforts.Length > 0)
             {

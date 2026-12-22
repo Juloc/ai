@@ -75,7 +75,7 @@ public sealed class ModelsPage(ReadModels read, SetModelFavorite setFavorite) : 
     private void Star(ref Html h, ModelView m, bool marked) =>
         new PostButton("/models", marked ? "models.unstar" : "models.star")
         {
-            IconName = Ic.Star, IconOnly = true, Kind = marked ? ButtonKind.Outline : ButtonKind.Quiet,
+            IconName = Ic.Star, IconOnly = true, Kind = marked ? ButtonKind.Primary : ButtonKind.Quiet,
             Fields = [("model", m.Id), ("on", marked ? "0" : "1"), ("q", _query), ("free", _onlyFree ? "1" : "0")],
         }.Write(ref h);
 

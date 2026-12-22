@@ -48,7 +48,7 @@ function start(root) {
   const paintStar = () => {
     if (!star || !model) return;
     const on = model.selectedOptions[0]?.dataset.fav === '1';
-    star.classList.toggle('outline', on);
+    star.classList.toggle('go', on);
     star.classList.toggle('ghost', !on);
     star.setAttribute('aria-pressed', String(on));
   };

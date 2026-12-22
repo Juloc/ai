@@ -28,8 +28,8 @@ public static class ModelChoices
         return [.. list];
     }
 
-    /// <summary>A text of the page under the key, else the fallback (a provider without a text of its own).</summary>
-    public static string Provider(ref Html h, string id) => h.Texts.TryGet("provider." + id, out _) ? h.Plain("provider." + id) : id;
+    /// <summary>The SHORT name of a provider for a model list ("OpenRouter", not the long name of its page, which would fill every row); a provider without a text shows its id.</summary>
+    public static string Provider(ref Html h, string id) => h.Texts.TryGet("models.provider." + id, out _) ? h.Plain("models.provider." + id) : id;
 
     private static string Title(ref Html h, PickSection s) => s.Kind switch
     {
