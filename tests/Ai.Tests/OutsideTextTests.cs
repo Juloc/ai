@@ -216,9 +216,7 @@ public sealed partial class OutsideTextTests
             Assert.Equal(write[(write.IndexOf('_') + 1)..], proposal.Tool);
             Assert.Equal(World.Tools[write[..write.IndexOf('_')]].Single(t => t.Name == proposal.Tool) is { Destructive: false, Outside: false } ? "routine" : "dangerous", proposal.Danger);
             Assert.Null(proposal.Preview);          // the app was not asked: there is no preview to have
-            Assert.StartsWith("Achtung: Der Chat hat Text von außen gelesen (" + read.Replace('_', ' ').Split(' ')[0] + "/", proposal.Reason);          // where the push came from
-            Assert.Contains(read[(read.IndexOf('_') + 1)..], proposal.Reason);
-            Assert.DoesNotContain("call", proposal.Reason);          // names only, never a content
+            Assert.Equal("Achtung: In diesem Chat wurde fremder Text gelesen (" + read[..read.IndexOf('_')] + ").", proposal.Reason);          // where the push came from: the app's shown name, no tool, no content
             Assert.Contains(events, e => e is ChatApproval a && a.RequestId == proposal.Id);
             if (answer == "denied") Assert.Empty(s.World.Writes);          // nothing was sent to the app at all
             else Assert.Equal("approved", Assert.Single(s.World.Writes).Mode);          // once, and only with the statement of the approved request
@@ -238,7 +236,7 @@ public sealed partial class OutsideTextTests
             Assert.Contains("call", await CallTool(s, key, session, read));
             var said = await CallTool(s, key, session, write);
             Assert.Contains("approval_denied", said);
-            Assert.Contains("von außen", Assert.Single(s.World.Proposals).Reason);
+            Assert.Contains("fremder Text", Assert.Single(s.World.Proposals).Reason);
             Assert.Empty(s.World.Writes);
         }
     }
@@ -253,7 +251,7 @@ public sealed partial class OutsideTextTests
         await Turn(s, chat, "todo_read_items");
         await Turn(s, chat, "mail_read_mail");
         await Turn(s, chat, "calendar_add_entry");
-        Assert.Equal("Careful: the chat read text from outside (mail/read_mail). Also read: todo/read_items.", Assert.Single(s.World.Proposals).Reason);
+        Assert.Equal("Careful: text from outside was read in this chat (mail). Also read: todo.", Assert.Single(s.World.Proposals).Reason);
     }
 
     [Fact]
@@ -262,8 +260,18 @@ public sealed partial class OutsideTextTests
         await using var env = await Start();
         var set = env.Svc<Base.Ui.TextCatalog>().For("en");
         Assert.Null(ChatMarks.Reason(set, ChatReading.None));
-        Assert.Equal("The chat has read: todo/read_items.", ChatMarks.Reason(set, new ChatReading([], ["todo/read_items"])));
-        var cut = ChatMarks.Reason(set, new ChatReading([.. Enumerable.Range(0, 6).Select(i => "mail/" + new string('a', 90) + i)], []))!;
+        Assert.Equal("Read in this chat: Todo.", ChatMarks.Reason(set, new ChatReading([], ["todo/read_items"])));
+        var german = env.Svc<Base.Ui.TextCatalog>().For("de");
+        Assert.Equal("Achtung: In diesem Chat wurde fremder Text gelesen (Mail, Dateien). Außerdem gelesen: Docker.",
+            ChatMarks.Reason(german, new ChatReading(["mail/read_mail Mail", "mail/search_mail Mail", "files/list_files Dateien", "mail/list_folders"],
+                ["mail/read_mail Mail", "docker/read_containers Docker", "files/list_files Dateien"])));          // each app once, by its shown name, no tool
+        Assert.Equal("Achtung: In diesem Chat wurde schon früher Text aus Apps gelesen.", ChatMarks.Reason(german, new ChatReading(["ai/earlier"], ["ai/earlier"])));
+        Assert.Equal("Achtung: In diesem Chat wurde fremder Text gelesen (Tagesnotiz).", ChatMarks.Reason(german, new ChatReading(["ai/daily_note"], ["ai/daily_note"])));
+        // a name from an app is cleaned and short; an address is no name
+        Assert.Equal("mail/read x scriptalert1script y", ChatMarks.Entry("mail/read", " x\n<script>alert(1)</script>  y/"));
+        Assert.Equal("mail/read " + new string('n', ChatMarks.MaxName), ChatMarks.Entry("mail/read", new string('n', 80)));
+        Assert.Equal("mail/read", ChatMarks.Entry("mail/read", "https://mail.example"));
+        var cut = ChatMarks.Reason(set, new ChatReading([.. Enumerable.Range(0, 6).Select(i => "app" + i + "/x " + new string('a', 40) + i)], []))!;
         Assert.Equal(ChatMarks.MaxReason, cut.Length);
         Assert.EndsWith("…", cut);
     }
@@ -284,13 +292,12 @@ public sealed partial class OutsideTextTests
         await Turn(s, chat, "look");
 
         var page = await (await s.Env.Http.SendAsync(s.Env.Kit.Get("/chat/" + chat, s.Env.Admin), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("mail/read_mail).", System.Net.WebUtility.HtmlDecode(page));
-        Assert.Contains("Text von außen gelesen", System.Net.WebUtility.HtmlDecode(page));
+        Assert.Contains("In diesem Chat wurde fremder Text gelesen (mail).", System.Net.WebUtility.HtmlDecode(page));
 
         var card = await s.Env.Kit.Data.ScalarAsync<Guid>("select id from suggestions", TestContext.Current.CancellationToken);
         var pressed = await s.Env.Run(s.Env.Svc<RunSuggestion>(), card);
         Assert.True(pressed.Ok, pressed.Error?.Code);
-        Assert.StartsWith("Achtung: Der Chat hat Text von außen gelesen (mail/read_mail)", Assert.Single(s.World.Proposals).Reason);
+        Assert.Equal("Achtung: In diesem Chat wurde fremder Text gelesen (mail).", Assert.Single(s.World.Proposals).Reason);
     }
 
     [Fact]
@@ -513,6 +520,7 @@ public sealed partial class OutsideTextTests
         foreach (var chat in new[] { raw, error }) await Turn(s, chat, "todo_add_item");
         Assert.Equal(2, s.World.Proposals.Count);
         Assert.Empty(s.World.Writes);
+        Assert.Equal("Achtung: In diesem Chat wurde schon früher Text aus Apps gelesen.", s.World.Proposals.First().Reason);
         foreach (var chat in own) Assert.Equal(0L, await s.Env.Scalar("select count(*) from chat_conversations where id = $1 and cardinality(foreign_sources) > 0", chat));
 
         await CallTool(s, key, session, "todo_add_item");          // the agent's chat

@@ -10,7 +10,7 @@ public sealed record MarkScope(Guid ClientId, Guid? Conversation, string? Sessio
     public static MarkScope Of(McpClient client) => new(client.Id, client.Conversation, client.Chat);
 }
 
-/// <summary>What a chat has read so far, as "app/tool": <see cref="Foreign"/> the answers with text of strangers, <see cref="Read"/> every app answer. Never a content.</summary>
+/// <summary>What a chat has read so far, as "app/tool" (<see cref="ChatMarks.Entry"/>): <see cref="Foreign"/> the answers with text of strangers, <see cref="Read"/> every app answer. Never a content.</summary>
 public sealed record ChatReading(IReadOnlyList<string> Foreign, IReadOnlyList<string> Read)
 {
     public static readonly ChatReading None = new([], []);
@@ -27,18 +27,48 @@ public sealed record ChatReading(IReadOnlyList<string> Foreign, IReadOnlyList<st
 /// </summary>
 public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider time)
 {
-    /// <summary>The origin line is at most this long (characters).</summary>
-    public const int MaxReason = 200;
+    /// <summary>The origin line is at most this long (characters), an app's name in it at most <see cref="MaxName"/>.</summary>
+    public const int MaxReason = 200, MaxName = 30;
+
+    /// <summary>The mark of what happened before the marks existed (migration 026).</summary>
+    public const string Earlier = "ai/earlier";
 
     /// <summary>
-    /// Where a push to write came from, in words, for JulOS's card (<c>reason</c>) and the card of this app: that the chat read text from outside and from which apps and tools, and what else it read. Names only, never a content.
-    /// Null when the chat read nothing.
+    /// A source as the marks keep it: "app/tool", and behind a blank the name the app is shown by, for the origin line. The name comes from the app or JulOS: letters, digits, blanks and <c>_ . -</c> only, at most <see cref="MaxName"/> characters;
+    /// an address is no name.
+    /// </summary>
+    public static string Entry(string source, string? appName)
+    {
+        if (appName is null || appName.Contains("://", StringComparison.Ordinal)) return source;
+        var name = string.Join(' ', new string([.. appName.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '_' or '.' or '-')]).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (name.Length > MaxName) name = ChatRules.Fit(name, MaxName).TrimEnd();
+        return name.Any(char.IsLetterOrDigit) ? source + " " + name : source;
+    }
+
+    /// <summary>
+    /// Where a push to write came from, in words for a person, for JulOS's card (<c>reason</c>) and the cards of this app: that the chat read text from outside, from which apps (by the names they are shown by, each once, never a tool and never a
+    /// content), and which others it read besides. Null when the chat read nothing.
     /// </summary>
     public static string? Reason(TextSet set, ChatReading reading)
     {
-        string Line(string key, IEnumerable<string> sources) => Encoding.UTF8.GetString(set.Get(key)).Replace("{sources}", string.Join(", ", sources), StringComparison.Ordinal);
-        var also = reading.Read.Except(reading.Foreign).ToList();
-        var line = reading.Marked ? Line("reason.outside", reading.Foreign) + (also.Count > 0 ? " " + Line("reason.also", also) : "")
+        string Text(string key) => Encoding.UTF8.GetString(set.Get(key));
+        static (string Source, string App, string? Name) Parts(string entry)
+        {
+            var blank = entry.IndexOf(' ', StringComparison.Ordinal);
+            var source = blank < 0 ? entry : entry[..blank];
+            return (source, source.Split('/')[0], blank < 0 ? null : entry[(blank + 1)..]);
+        }
+        var all = reading.Foreign.Concat(reading.Read).Select(Parts).ToList();
+        // the name of an app: the one any of its entries carries; the daily note has its own word; else the id with a capital letter
+        string Name((string Source, string App, string? Name) of) =>
+            of.Source == ChatRules.DailyNoteSource ? Text("reason.app.note")
+            : all.FirstOrDefault(e => e.App == of.App && e.Name is not null).Name ?? (of.App.Length == 0 ? of.App : char.ToUpperInvariant(of.App[0]) + of.App[1..]);
+        List<string> Names(IEnumerable<string> entries) => [.. entries.Select(Parts).Where(e => e.Source != Earlier).Select(Name).Distinct(StringComparer.OrdinalIgnoreCase)];
+        string Line(string key, IEnumerable<string> names) => Text(key).Replace("{sources}", string.Join(", ", names), StringComparison.Ordinal);
+
+        var foreign = Names(reading.Foreign);
+        var also = Names(reading.Read).Except(foreign, StringComparer.OrdinalIgnoreCase).ToList();
+        var line = reading.Marked ? (foreign.Count > 0 ? Line("reason.outside", foreign) : Text("reason.earlier")) + (also.Count > 0 ? " " + Line("reason.also", also) : "")
             : also.Count > 0 ? Line("reason.read", also) : null;
         return line is null || line.Length <= MaxReason ? line : ChatRules.Fit(line, MaxReason - 1) + "…";
     }

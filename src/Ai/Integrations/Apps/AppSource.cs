@@ -274,7 +274,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             (facts, var refused) = await FactsAsync(who, sub, app, tool, ct);
             if (refused is not null) return SourceReply.Refusal(refused);          // JulOS releases nothing for this app: the call would be refused too
         }
-        var source = ChatRules.Source(shownName);
+        var source = ChatMarks.Entry(ChatRules.Source(shownName), app.Name);
         var foreign = ForeignTools.Is(app.Prefix, tool, facts);
         flight.Reads(foreign && facts.ReadOnly != false ? source : null);
 

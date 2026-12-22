@@ -87,6 +87,9 @@ public sealed record ChatToolResult(string State, string Text, bool Transient = 
 {
     /// <summary>What is stored and handed to later turns.</summary>
     public string Kept => Transient ? ChatRules.TransientLine(Text) : Text;
+
+    /// <summary>The source of an answer as the marks keep it, with the app's shown name (<see cref="ChatMarks.Entry"/>); null for a line of the chat's own.</summary>
+    public string? Entry { get; init; }
 }
 
 /// <summary>
@@ -241,9 +244,14 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         if (args.ValueKind != JsonValueKind.Object) return new ChatToolResult("error", "The arguments of the call are not a JSON object.");
 
         SourceReply reply;
+        string? entry = null;
         try
         {
-            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct, set.Tools.First(t => t.Name == name).Facts, batch);
+            if (await apps.ResolveAsync(client, name, ct) is { } target)
+            {
+                entry = ChatMarks.Entry(ChatRules.Source(name), target.App.Name);
+                reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct, set.Tools.First(t => t.Name == name).Facts, batch);
+            }
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }
@@ -251,7 +259,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         // the approval flow wrote its own lines (where they happen, also for a worker that runs after the person left); every other result gets its line here, as at the door
         var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
         if (!flowWroteIt && !await AuditAsync(client, name, reply.ResultCode)) return new ChatToolResult("error", "The history could not be written; the tool result was held back.");
-        var described = Describe(reply, name);
+        var described = Describe(reply, name) with { Entry = entry };
         return described.State is "ok" or "error" && set.Tools.First(t => t.Name == name).Transient ? described with { Transient = true } : described;
     }
 

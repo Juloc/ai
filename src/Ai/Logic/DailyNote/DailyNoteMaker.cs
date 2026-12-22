@@ -193,7 +193,7 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         {
             var r = await toolbox.CallAsync(set, tool.Name, args, new NoWait(cts), cts.Token);
             if (r.State != "ok") return DailyNoteRules.Missing(what, r.State);
-            read.Add((ChatRules.Source(tool.Name), ChatToolbox.ForeignRead(set, tool.Name) is not null));
+            read.Add((r.Entry ?? ChatRules.Source(tool.Name), ChatToolbox.ForeignRead(set, tool.Name) is not null));
             return r.Text;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return DailyNoteRules.Missing(what, "too slow or waiting for an approval"); }
