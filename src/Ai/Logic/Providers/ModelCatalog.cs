@@ -23,7 +23,7 @@ public sealed class ModelCatalog(ProviderRegistry registry, AiSettingsStore sett
                 foreach (var m in await registry.ModelsAsync(p, ct))
                 {
                     var id = p.Id + "/" + m.Id;
-                    if (allowed is null || AiRules.Allows(allowed, id)) models.Add(new ModelView(id, p.Id, m.Name, m.Efforts, id == defaultModel, m.Free));
+                    if (allowed is null || AiRules.Allows(allowed, id)) models.Add(new ModelView(id, p.Id, m.Name, m.Efforts, id == defaultModel, m.Free, m.Price, m.Context));
                 }
             }
             catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException or TimeoutException) { down.Add(p.Id); }

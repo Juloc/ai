@@ -22,10 +22,23 @@ public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> ke
             if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
                 foreach (var m in data.EnumerateArray())
                     if (m.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } name)
-                        list.Add(new AiModel(name, m.TryGetProperty("name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null, IsFree(name, m)));
+                        list.Add(new AiModel(name, m.TryGetProperty("name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null, IsFree(name, m), PromptPrice(m),
+                            m.TryGetProperty("context_length", out var cl) && cl.ValueKind == JsonValueKind.Number && cl.TryGetInt32(out var tokens) && tokens > 0 ? tokens : null));
             return [.. list.OrderBy(m => m.Id, StringComparer.Ordinal)];
         }, ct);
     }
+
+    /// <summary>The model list of OpenRouter answers without a key, so a wrong key would look good there: GET key needs it and answers 401 for a wrong one.</summary>
+    public override async Task<int> CheckKeyAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "key", null, ct);
+        return (await ListModelsAsync(ct)).Count;
+    }
+
+    /// <summary>US dollars per million input tokens, from "pricing.prompt" (dollars per token, as text); null when not told.</summary>
+    internal static decimal? PromptPrice(JsonElement model) =>
+        model.TryGetProperty("pricing", out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("prompt", out var v) && v.ValueKind == JsonValueKind.String
+        && decimal.TryParse(v.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x >= 0 && x < 1m ? x * 1_000_000m : null;
 
     /// <summary>The largest sound taken (checked while reading, so a larger answer is never held).</summary>
     public const int MaxSoundBytes = 16 * 1024 * 1024;

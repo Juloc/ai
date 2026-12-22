@@ -13,6 +13,7 @@ public static class AiServices
     {
         services.AddSingleton<AiSettingsStore>();
         services.AddSingleton<ProviderStore>();
+        services.AddSingleton<ModelMarkStore>();
         services.AddSingleton<CodexCheckStore>();
         services.AddSingleton(sp => new AiAuthLimiter(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(new AiConcurrency(AiRules.MaxConcurrentPerApp));
@@ -65,6 +66,7 @@ public static class AiServices
         services.AddSingleton<LimitNotices>();
         services.AddSingleton<FallbackNotices>();
         services.AddSingleton<CodexReadiness>();
+        services.AddSingleton<ProviderProbe>();
         services.AddSingleton<ConnectAiKeys>();
         services.AddSingleton<CodexReserve>();
         services.AddSingleton<AiApply>();

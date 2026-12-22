@@ -22,6 +22,8 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
 
     public async Task<AiProviderState> GetStateAsync(CancellationToken ct) => await keySource(ct) is null ? new AiProviderState("no_key") : new AiProviderState("ready");
 
+    public virtual async Task<int> CheckKeyAsync(CancellationToken ct) => (await ListModelsAsync(ct)).Count;
+
     public virtual async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, "models", null, ct);

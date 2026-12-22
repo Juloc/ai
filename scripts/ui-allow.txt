@@ -153,8 +153,7 @@ css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices
 css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select
 css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=effort]
 css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=effort][hidden]
-css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=model]
-css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices select[name=model]
+css	src/Ai/Pages/Chat/ChatPage.css	.composer-choices b-dropdown
 css	src/Ai/Pages/Chat/ChatPage.css	.composer-go
 css	src/Ai/Pages/Chat/ChatPage.css	.composer-go .btn
 css	src/Ai/Pages/Chat/ChatPage.css	.composer-go [hidden]

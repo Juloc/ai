@@ -128,6 +128,27 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
 }
 
 /// <summary>
+/// The star beside the model choice of the composer: marks the chosen model as a favourite of the person, or takes the mark away. It takes no get; without script it comes back to the chat.
+/// </summary>
+[Page("/chat/{id:guid}/star", "ai.chat", PostOnly = true, MaxBody = 96 * 1024)]
+public sealed class ChatStarPage(ReadChatModels models, SetModelFavorite set) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override void Define(PageBody page) { }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var model = form.Get("model");
+        var list = await c.Run(models, new None());
+        if (!list.Ok) return PageResult.From(list.Error!);
+        var done = await c.Run(set, new ModelFavorite(model, !list.Value.Favorites.Contains(model)));
+        return done.Ok ? PageResult.Redirect("/chat/" + id) : PageResult.From(done.Error!);
+    }
+}
+
+/// <summary>
 /// What the delete of a chat posts (decision 484): the chat goes to the bin at once, no question (it can be undone), and the toast says "Chat gelöscht" with Undo. Only the person's own chat: another's is a 404 (the service names the owner). It takes no get.
 /// </summary>
 [Page("/chat/{id:guid}/delete", "ai.chat", PostOnly = true, MaxBody = 4096)]
