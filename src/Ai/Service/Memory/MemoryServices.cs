@@ -103,7 +103,7 @@ public sealed class RevertMemory : Service<Guid, None>
 [NoTool("it deletes a line of the memory of a person")]
 public sealed class DeleteMemory(TimeProvider clock) : Service<Guid, string>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
 
     /// <summary>The text of the line that went (for the toast: "Zeile gelöscht: ...").</summary>
     protected override async ValueTask<Result<string>> Run(Call<Guid> c)
@@ -128,7 +128,7 @@ public sealed class RestoreMemory(TimeProvider clock) : Service<Guid, None>
 [NoTool("it deletes the whole memory of a person")]
 public sealed class ClearMemory(TimeProvider clock) : Service<None, long>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<long>> Run(Call<None> c)
     {

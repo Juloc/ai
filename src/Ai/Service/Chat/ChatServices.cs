@@ -129,7 +129,7 @@ public sealed class RenameChat : Service<ChatRename, None>
 [NoTool("it deletes a private chat of a person")]
 public sealed class DeleteChat(TimeProvider clock) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
         await Bin.DeleteAsync(c.Tx, ChatRules.BinTable, c.In, c.UserId, clock.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
