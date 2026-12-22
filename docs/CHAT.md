@@ -43,7 +43,7 @@ Without script the form of the page runs the whole turn and comes back (`RunChat
 | `done` | `inputTokens`, `outputTokens` | the turn ended well |
 | `error` | `error`, `message` | a fixed code with a text (`err.<code>`): `provider_error`, `provider_unavailable`, `provider_not_ready`, `plan_limit`, `budget_exceeded`, `timeout`, `stream.failed`, `too_many_rounds` |
 
-What can be refused is refused with a status before the first byte: 404 (not the person's chat), 400 (empty or too long text, no or unknown model), 409 `turn_running` (another turn of this chat is running), 429 `budget_exceeded` (the limits per person apply), 503 (the AI is off, the provider is not ready). The question is stored as soon as the turn is accepted; what the model said is stored even when the turn is stopped or fails. A turn that the person stops (the reader leaves) ends and stores what was said.
+What can be refused is refused with a status before the first byte: 404 (not the person's chat), 400 (empty or too long text, no or unknown model), 403 `paid_not_allowed` (only free models are allowed at OpenRouter), 409 `turn_running` (another turn of this chat is running), 429 `budget_exceeded` (the limits per person apply), 503 (the AI is off, the provider is not ready). The question is stored as soon as the turn is accepted; what the model said is stored even when the turn is stopped or fails. A turn that the person stops (the reader leaves) ends and stores what was said.
 
 The history sent to the model is the newest part of the chat that fits (at most 80 messages and 120 000 characters, starting at a question). Title: the first 60 characters of the first message, no AI call.
 

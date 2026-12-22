@@ -4,6 +4,13 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Database: two small additions (026: the switch "only free models" at a provider and each person's starred models); nothing is changed or removed. Dump first.
+- **Connecting a provider takes one button.** Paste the key and press "Verbinden": the app tests the key, stores it only when the test is good and turns the provider on. A wrong key stays in the dialog with a plain sentence. A link leads to the page where the key is made. Anbieter verbinden: Schlüssel einfügen, ein Knopf, fertig.
+- **Choosing a model is quick with hundreds of models:** search, groups by provider (OpenRouter by vendor), a badge "Gratis", your starred and last used models and a few suggestions at the top; the same for the default model and the daily note, and search on the models page. Modellwahl mit Suche, Gruppen, Sternen und Vorschlägen.
+- **New switch "Nur Gratis-Modelle" at OpenRouter** (off): paid models disappear and are refused, in the chat and for every app. Switching it off asks you to confirm.
+- The start page shows three things, each with one sentence: where the answers come from, who uses the AI, and JulOS. "Agent verbinden" asks for the name first and then shows the steps.
+- "Testen" at a provider now really checks the key (OpenRouter lists its models without one).
+
 ## 0.6.0-dev.10 (2026-12-22, dev release)
 
 - **Update both images together** (`ai` and its Codex container): the app calls a new command of the Codex container. Database: the additions 024 and 025 below and those of the base 2.0.1-dev.68; dump first.

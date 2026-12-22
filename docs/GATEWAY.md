@@ -46,6 +46,7 @@ curl -sN https://julos.example/api/ai/v1/chat \
 |---|---|---|
 | 401 | `missing_key`, `invalid_key` | no key, wrong key |
 | 403 | `app_disabled`, `scope_missing`, `model_not_allowed`, `files_not_allowed` | the app is blocked, its key has no `ai` scope (all three routes), it may not use this model, it may not send images |
+| 403 | `paid_not_allowed` | the owner allows only free models at OpenRouter ("Nur Gratis-Modelle") and this one costs money; `GET /models` does not list it, for every app and also as `default` or fallback; refused before the provider is called |
 | 400 | `bad_person`, `bad_request`, `no_default_model`, `unknown_model` | `X-AI-Person` is present but not 22 to 64 characters of `A-Z a-z 0-9 _ -`; the body is wrong; `default` asked but none is set; the provider does not list this model (the list of `GET /models`, kept for a minute) |
 | 413 | `request_too_large` | more than 320 KiB (12 MiB for apps that may send images), more than 256 KiB of text, more than 100 messages |
 | 429 | `rate_limited`, `too_many_requests`, `budget_exceeded`, `plan_limit` | too many requests per minute (or too many wrong or missing keys from one address (a right key still passes), `Retry-After` is set), more than 2 at the same time, the day or month budget of the app is used up (`scope` `day` or `month`) or the limit per person (`scope` `person_day` or `person_month`), with `resetsAt`, the limit at the provider is reached |
