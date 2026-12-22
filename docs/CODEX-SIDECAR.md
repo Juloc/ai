@@ -61,6 +61,7 @@ Python 3 standard library only, one file, about 150 lines, plus a test with a fa
   - `logout` → `codex logout`
   - `version` → `codex --version`
   - `selftest` with `{"canary": "<path>", "word": "<16 hex>"}` → no Codex at all, see below
+  - `clear-pictures`, with no argument → no Codex at all: deletes the files older than 10 minutes in `/home/codex/generated_images` (and the emptied old folders), never follows a symbolic link (the folder or anything inside), answers `{"ok":true,"removed":N}` and the usual exit line
   Anything else: write `{"error":"unknown_command"}` and close.
 - Environment of the child: only `PATH`, `HOME=/home/codex`, `CODEX_HOME=/home/codex`, `NO_COLOR=1`, `LANG=C.UTF-8`; work folder `/home/codex/work` (0700).
 - Framing: stdout bytes go to the socket as they come; stdin bytes from the socket go to the child; for `app-server` stderr is read and dropped (it can name the account), for the others stderr is merged into stdout. When the child exits the gate sends one final line `\u001e{"exit":N}\n` (record separator first, so it cannot be confused with a JSON line of `app-server`) and closes.
@@ -85,6 +86,17 @@ Deterministic, no model, no tokens. the app starts it when the bridge is turned 
 Codex serves apps only while its self-test is green, for the pinned version and not older than 36 hours (`CodexSelfTestResult.MaxAge`), and while the ChatGPT account is signed in. Before, a red test, a stale one or a lost sign-in showed only as errors of the apps themselves (503). Now `CodexReadiness` looks once a minute (in the loop of `CodexVerification`, only while the AI and the Codex provider are on) and the admins of the instance get **ONE notice through the bell** when it turns **not ready**: red self-test, green but too old (or for another version), or the sign-in lost (`notice.codex_selftest_red`, `notice.codex_selftest_old`, `notice.codex_not_signed_in`, link to the Providers page). **No second notice until it was ready once more:** the open phase is the row `state:codex_not_ready` in the table `admin_notices` (so a restart does not repeat it); it is given back when the standing is ready again, or when Codex or the AI is switched off. Not counted as a loss (no notice): no self-test yet, an unreachable container and a running sign-in, because those are moments. The fallback model does not cover Codex being not ready (unchanged).
 
 The manual check button stays for the local mode only.
+
+## The picture call (`CodexBridge.DrawAsync`)
+
+One picture from a text and at most 4 reference pictures (png, jpeg, webp; 8 MiB decoded together). Same sign-in check, connection, read-only thread without approvals and fail-closed check as a text call (docs/MEDIA-PLAN.md section 2 has the proof with the real program).
+
+- **Only this call** switches `image_generation` on and offers the tool directly (`features.code_mode.direct_only_tool_namespaces = ["image_gen"]`); `code_mode_host`, the shell, files, search and every other feature stay off, also here. A text call is unchanged, and an `imageGeneration` item there still ends the turn.
+- The references go into the message as `data:` addresses, so no file is written. The picture comes back as Base64 in the item.
+- **No files of the container:** the model could name a local file as a reference; the finished item lists such files (`inputImages`), and a picture made from one is refused.
+- Refused too: a second picture, any other tool, a failed or empty result, more than 20 MiB, bytes that are not PNG, JPEG or WebP (the media type comes from these first bytes, never from the program). The plan's limit is `plan_limit`.
+- The longest line the bridge reads is 28 MiB (a picture of 20 MiB is about 27 MiB of Base64).
+- **The copies:** the program leaves every picture in `<home>/generated_images/<thread>/<call>.png`. The gate command `clear-pictures` removes them (see the gate below). The bridge asks for it after every picture call, in the background, and once an hour while it runs; a failure is ignored (an old gate answers `unknown_command`). A copy younger than 10 minutes stays, so the last one goes with a later call or the hourly run.
 
 ## Image `ghcr.io/juloc/julos-codex:X.Y.Z` (`deploy/codex/Dockerfile`)
 

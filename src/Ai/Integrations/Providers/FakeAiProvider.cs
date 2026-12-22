@@ -6,7 +6,7 @@ namespace Ai.Integrations;
 /// Ein Anbieter ohne Netz und ohne Konto: antwortet mit dem Echo der letzten Nachricht, in Stuecken, und nennt einen Verbrauch. Er ist fuer Tests und fuer das Ausprobieren auf einem
 /// Entwicklungs-Stack da und wird nur mit JULOS_AI_FAKE=on eingetragen (sonst gibt es ihn nicht). Besondere Woerter in der Nachricht: "FAIL" (Fehler), "SLOW" (wartet, bis abgebrochen wird).
 /// </summary>
-public sealed class FakeAiProvider : IAiProvider
+public sealed class FakeAiProvider : IAiProvider, ISpeechProvider, IPictureProvider
 {
     public string Id => "fake";
     /// <summary>Tests switch it off to see a provider that takes no PDFs (unsupported_input).</summary>
@@ -35,6 +35,53 @@ public sealed class FakeAiProvider : IAiProvider
         Task.FromResult<IReadOnlyList<AiModel>>(Count([new AiModel("echo", "Echo", ["low", "high"], "low"), new AiModel("echo-big", "Echo big", [], null)]));
 
     private AiModel[] Count(AiModel[] models) { Interlocked.Increment(ref ModelCalls); return models; }
+
+    // ---- speech: three made-up models (one with everything, one with nothing but pcm, one paid with fixed voices) ----
+    public static readonly AiSpeechModel[] SpeechModels =
+    [
+        new("voice:free", "Voice", true, ["mp3", "pcm"], [], Clip: true, Instructions: true, 0.5, 2),
+        new("plain:free", "Plain", true, ["pcm"], null, Clip: false, Instructions: false, null, null),
+        new("paid", "Paid", false, ["mp3"], ["anna", "ben"], Clip: false, Instructions: false, null, null),
+    ];
+
+    /// <summary>The speech requests that reached SpeakAsync, newest last; its count is what a refused call must not raise.</summary>
+    public List<AiSpeechRequest> Spoken { get; } = [];
+
+    public Task<IReadOnlyList<AiSpeechModel>> ListSpeechModelsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<AiSpeechModel>>(SpeechModels);
+
+    /// <summary>Words in the text: FAIL (a refusal), BROKEN (accepted, then unusable), TIMEOUT, SLOW (waits until aborted). Else a few bytes of "sound".</summary>
+    public async Task<AiSound> SpeakAsync(AiSpeechRequest request, CancellationToken ct)
+    {
+        lock (Spoken) Spoken.Add(request);
+        await Misbehave(request.Text, "Die Antwort des Anbieters ist kein Ton.", ct);
+        return new AiSound([1, 2, 3, 4], request.Format == "mp3" ? "audio/mpeg" : "audio/pcm");
+    }
+
+    // ---- pictures: the chat models draw; a few bytes that begin like a PNG ----
+    public static readonly byte[] Picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    /// <summary>The picture requests that reached DrawAsync, newest last.</summary>
+    public List<AiPictureRequest> Drawn { get; } = [];
+
+    /// <summary>Words in the prompt as for speech. The answer names a token use, which a picture call must not book.</summary>
+    public async Task<AiPicture> DrawAsync(AiPictureRequest request, CancellationToken ct)
+    {
+        lock (Drawn) Drawn.Add(request);
+        await Misbehave(request.Prompt, "Die Antwort des Anbieters ist kein Bild.", ct);
+        return new AiPicture("image/png", Picture, new AiUsage(100, 200));
+    }
+
+    private async Task Misbehave(string words, string unusable, CancellationToken ct)
+    {
+        if (words.Contains("FAIL", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Der Anbieter meldet einen Fehler.");
+        if (words.Contains("BROKEN", StringComparison.Ordinal)) throw new AiProviderException("provider_error", unusable) { Answered = true };
+        if (words.Contains("TIMEOUT", StringComparison.Ordinal)) throw new AiProviderException("timeout", "Zeit");
+        if (words.Contains("SLOW", StringComparison.Ordinal))
+        {
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            catch (OperationCanceledException) { Interlocked.Increment(ref Aborted); throw; }
+        }
+    }
 
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {

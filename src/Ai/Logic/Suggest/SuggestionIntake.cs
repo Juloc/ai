@@ -23,7 +23,9 @@ public sealed class SuggestionIntake(AppSource apps, McpClientStore clients, Sug
         var (draft, refusal) = SuggestionRules.Check(name, title, arguments, open.Tools, n => McpRules.SplitAppTool(n) is { } s && listed.FirstOrDefault(a => a.Prefix == s.Prefix) is { } app ? (app, s.Tool) : null);
         if (draft is null) return (null, refusal!.Code);
         if (await clients.PersonSubAsync(userId, ct) is not { } sub) return (null, "unavailable");
-        if (await apps.DangerOfAsync(ToolClient.Of(agent), sub, draft.App.Origin, draft.Tool, ct) != "routine") return (null, "dangerous");
+        // only a tool the app says is routine becomes a card: dangerous, and "not known" (the list could not be read, the tool is not in it), are refused
+        var danger = await apps.DangerOfAsync(ToolClient.Of(agent), sub, draft.App.Origin, draft.Tool, ct);
+        if (danger != AppSource.Routine) return (null, danger == AppSource.DangerUnknown ? "danger_unknown" : "dangerous");
         return (draft, null);
     }
 

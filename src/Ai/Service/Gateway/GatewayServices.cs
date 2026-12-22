@@ -227,25 +227,14 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
     /// </summary>
     private async Task<(Target? Target, AiFail? Fail)> ResolveAsync(string providerId, AiChatRequest request, CancellationToken ct)
     {
-        var provider = (await registry.ActiveAsync(ct, forApps: true)).FirstOrDefault(p => p.Id == providerId);
-        if (provider is null)
-        {
-            // the Codex bridge is on, but its self-test is not green: off for apps
-            var unverified = providerId == "codex" && (await registry.ActiveAsync(ct)).Any(p => p.Id == "codex");
-            return (null, unverified ? new AiFail(503, "provider_unverified", "Der Selbsttest des Codex-Containers ist nicht grün; die Brücke bleibt für Apps aus.") : new AiFail(503, "provider_off", "Dieser Anbieter ist nicht eingeschaltet."));
-        }
-        try
-        {
-            if (!(await registry.ModelsAsync(provider, ct)).Any(m => m.Id == request.Model)) return (null, new AiFail(400, "unknown_model", "Dieses Modell kennt der Anbieter nicht (siehe GET /models)."));
-        }
-        catch (AiProviderException e) { return (null, FromProvider(e)); }
-        catch (Exception e) when (e is HttpRequestException or IOException) { return (null, new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar.")); }
+        var (provider, off) = await GatewayProviders.ForAppsAsync(registry, providerId, ct);
+        if (provider is null) return (null, off);
+        if (await GatewayProviders.ListedAsync(registry, provider, request.Model, new AiFail(400, "unknown_model", "Dieses Modell kennt der Anbieter nicht (siehe GET /models)."), ct) is { } unlisted) return (null, unlisted);
         if (request.Messages.Any(m => m.Documents is { Count: > 0 }) && !provider.SupportsPdf)
             return (null, new AiFail(400, "unsupported_input", "Dieser Anbieter nimmt keine PDFs."));
         if (request.Messages.Any(m => m.Images is { Count: > 0 }) && !provider.SupportsImages)
             return (null, new AiFail(400, "unsupported_input", "Dieser Anbieter nimmt keine Bilder."));
-        if (providerId == "codex" && (await reserve.StateAsync(ct)) is { StopUntil: { } until })
-            return (null, new AiFail(429, "plan_limit", "Die Reserve des Besitzers gilt: das Kontingent der Codex-Brücke ist für Apps aufgebraucht.", ResetsAt: until));
+        if (await GatewayProviders.ReserveAsync(reserve, providerId, ct) is { } stop) return (null, stop);
         return (new Target(provider, request), null);
     }
 

@@ -33,7 +33,7 @@ public interface IAppCaller
     /// <summary>One call of the tool <paramref name="tool"/> with a fresh statement for exactly these arguments (<paramref name="proposal"/>: the approved request to use up), and the call of the app with it. Nothing is repeated.</summary>
     Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct);
 
-    /// <summary>What the app says about the tool in its list: danger (<c>dangerous</c> when it marks it destructive, else <c>routine</c>), best effort.</summary>
+    /// <summary>What the app says about the tool in its full list: <c>dangerous</c> when it marks it destructive, <c>routine</c> when it lists it without, and <see cref="AppSource.DangerUnknown"/> when that could not be read (the app or the tool is not there, a page failed, too many pages).</summary>
     Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct);
 }
 
@@ -54,6 +54,12 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     private const int MaxPages = 10;
     /// <summary>The code of "no answer" in <see cref="AppListing.JulosCode"/> (the same word the door writes to the history).</summary>
     public const string SourceUnavailable = "source_unavailable";
+    /// <summary>The answer of <see cref="DangerOfAsync"/> when the danger of a tool could not be read. A card treats it like dangerous; the approval flow and the press of a card (where the app catches a wrong "routine" itself) fall back to <see cref="Routine"/> (<see cref="ForApproval"/>).</summary>
+    public const string DangerUnknown = "unknown";
+    public const string Routine = "routine";
+
+    /// <summary>The danger as the approval flow sends it to JulOS: an unknown one counts as routine, as before (a wrong "routine" is caught by the app with <c>step_up_needed</c> and asked again as dangerous).</summary>
+    public static string ForApproval(string danger) => danger == DangerUnknown ? Routine : danger;
 
     /// <summary>The origin of this app as a request reached it (noted by the door); the list of JulOS never names it (JulOS leaves this app out), a line that does is dropped all the same.</summary>
     public string? OwnOrigin { get; set; }
@@ -156,11 +162,11 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         if (parameters.ValueKind == JsonValueKind.Object) foreach (var p in parameters.EnumerateObject()) p.WriteTo(w);
     }
 
-    /// <summary>The params of <c>tools/list</c>: none, or the cursor of the page before.</summary>
-    private static JsonDocument CursorParams(string? cursor)
+    /// <summary>The params of <c>tools/list</c>: none, or the cursor of the page before, and <c>"all":true</c> when every tool is asked for (the base's door does not carry <c>all</c> in its cursor, so every page says it again).</summary>
+    internal static JsonDocument CursorParams(string? cursor, bool all)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms)) { w.WriteStartObject(); if (cursor is not null) w.WriteString("cursor", cursor); w.WriteEndObject(); }
+        using (var w = new Utf8JsonWriter(ms)) { w.WriteStartObject(); if (all) w.WriteBoolean("all", true); if (cursor is not null) w.WriteString("cursor", cursor); w.WriteEndObject(); }
         return JsonDocument.Parse(ms.ToArray());
     }
 
@@ -174,8 +180,11 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
 
     // ---- tools/list ----
 
-    /// <summary>The tools of every app, names prefixed. Every page of every app has its own statement. An app that cannot be asked is named in <see cref="AppListing.Skipped"/> and has no tools in the list.</summary>
-    public async Task<AppListing> ListAsync(McpClient client, CancellationToken ct)
+    /// <summary>
+    /// The tools of every app, names prefixed. Every page of every app has its own statement. An app that cannot be asked is named in <see cref="AppListing.Skipped"/> and has no tools in the list.
+    /// <paramref name="all"/>: every tool the caller may use (<c>"all":true</c> in the params of every page); else only the main tools of each app.
+    /// </summary>
+    public async Task<AppListing> ListAsync(McpClient client, bool all, CancellationToken ct)
     {
         if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub)
         {
@@ -184,18 +193,18 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         }
         var (apps, listCode) = await TargetsAsync(ToolClient.Of(client), ct);
         if (apps.Count == 0) return new([], [], null, listCode);
-        var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, ct)));
+        var one = await Task.WhenAll(apps.Select(a => ListOneAsync(ToolClient.Of(client), sub, a, all, ct)));
         return new([.. one.SelectMany(o => o.Tools)], [.. one.Where(o => o.Code is not null).Select(o => (o.App, o.Code!))],
             [.. apps.Select((a, i) => new AppListed(a.Origin, a.Name, one[i].Tools.Count, one[i].Code))], listCode);
     }
 
-    private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, CancellationToken ct)
+    private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, bool all, CancellationToken ct)
     {
         var tools = new List<JsonElement>();
         string? cursor = null;
         for (var page = 0; page < MaxPages; page++)
         {
-            using var p = CursorParams(cursor);
+            using var p = CursorParams(cursor, all);
             var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
             if (reply.Refused is not null) return (app.Origin, [], reply.Refused);
             if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (app.Origin, tools, reply.Reached ? "source_error" : reply.Code);
@@ -265,13 +274,13 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         try
         {
             var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
-            if (app is null) return "routine";
+            if (app is null) return DangerUnknown;
             string? cursor = null;
             for (var page = 0; page < MaxPages; page++)
             {
-                using var p = CursorParams(cursor);
+                using var p = CursorParams(cursor, all: true);          // a dangerous tool that is not a main tool must not be read as "routine"
                 var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
-                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return "routine";
+                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return DangerUnknown;
                 foreach (var t in list.EnumerateArray())
                     if (t.ValueKind == JsonValueKind.Object && t.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == tool)
                         return t.TryGetProperty("annotations", out var a) && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("destructiveHint", out var d) && d.ValueKind == JsonValueKind.True ? "dangerous" : "routine";
@@ -280,6 +289,6 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Apps: the danger of a tool could not be read ({Type})", e.GetType().Name); }
-        return "routine";          // a wrong "routine" is caught by the app (step_up_needed) and asked again as dangerous
+        return DangerUnknown;          // not found, a page failed or too many pages: not known. A card is not made for it; the approval flow takes it as routine, and a wrong "routine" is caught by the app (step_up_needed)
     }
 }
