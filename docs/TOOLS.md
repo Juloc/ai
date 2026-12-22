@@ -18,3 +18,5 @@ Every tool has an English line in `src/Ai/Texts/tools.en.txt` (one line per argu
 | `revert_memory`, `restore_memory`, `restore_all_memory`, `set_memory_use` | write | routine | |
 | `delete_memory` | write (to the bin) | dangerous | `restore_memory` |
 | `clear_memory` | write (to the bin) | dangerous | `restore_all_memory` with the number it answers |
+| `read_daily_note_today` (main), `read_daily_note_settings` | read | | |
+| `save_daily_note` | write | routine | |

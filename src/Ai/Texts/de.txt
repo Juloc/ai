@@ -521,3 +521,5 @@ aitool.restore_all_memory.title = Ganzes Gedächtnis zurückholen
 aitool.restore_all_memory.text = Die KI holt die Zeilen zurück, die auf einmal gelöscht wurden.
 aitool.set_memory_use.title = Gedächtnis ein- oder ausschalten
 aitool.set_memory_use.text = Die KI schaltet um, ob der Chat dein Gedächtnis benutzt.
+aitool.save_daily_note.title = Tagesnotiz ändern
+aitool.save_daily_note.text = Die KI ändert, ob und wann du eine Morgen- und Abendnotiz bekommst.

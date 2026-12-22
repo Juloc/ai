@@ -521,3 +521,5 @@ aitool.restore_all_memory.title = Restore the whole memory
 aitool.restore_all_memory.text = The AI brings back the lines that were deleted at once.
 aitool.set_memory_use.title = Switch the memory on or off
 aitool.set_memory_use.text = The AI switches whether the chat uses your memory.
+aitool.save_daily_note.title = Change the daily note
+aitool.save_daily_note.text = The AI changes whether you get a morning and evening note, and when.
