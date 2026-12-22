@@ -303,7 +303,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     }
 
     /// <summary>Whether the reply holds words of the app (its result or its error): everything else is a line of this app.</summary>
-    private static bool FromApp(SourceReply reply) =>
+    public static bool FromApp(SourceReply reply) =>
         reply.Reached && reply.Refused is null && (!reply.Code.StartsWith("approval_", StringComparison.Ordinal) || reply.Code == "approval_done");
 
     /// <summary>What the app's full list says about the tool; <see cref="ToolFacts.Unknown"/> when it could not be read (the app or the tool is not there, a page failed, too many pages). <c>Refused</c>: JulOS releases no statement for this app.</summary>
