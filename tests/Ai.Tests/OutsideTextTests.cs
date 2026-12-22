@@ -454,16 +454,81 @@ public sealed partial class OutsideTextTests
         Assert.Equal(2, s.World.Writes.Count);
     }
 
-    [Fact]
-    public async Task A_new_initialize_that_still_carries_the_ended_id_keeps_the_marks_too()
+    private const string Init = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""";
+
+    private static async Task<string> InitializeWith(Setup s, string key, string old)
+    {
+        var answer = await Rpc(s, key, old, Init);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        return answer.Headers.GetValues("Mcp-Session-Id").Single();
+    }
+
+    [Theory]
+    [InlineData(0)]          // the old chat is still valid
+    [InlineData(25)]          // and one that ran out
+    public async Task An_initialize_that_carries_the_id_of_a_marked_chat_marks_the_new_chat(int hours)
     {
         await using var s = await StartAsync();
         var key = await NewAgent(s);
         var marked = await Initialize(s, key);
         await CallTool(s, key, marked, "mail_read_mail");
-        await s.Env.Exec("update mcp_chats set created_at = now() - interval '25 hours'");
-        Assert.Equal(HttpStatusCode.NotFound, (await Rpc(s, key, marked, """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""")).StatusCode);
+        await s.Env.Exec("update mcp_chats set created_at = now() - make_interval(hours => $1)", hours);
+        var next = await InitializeWith(s, key, marked);
+        await CallTool(s, key, next, "nas_add_item");
+        Assert.Single(s.World.Proposals);
+        Assert.Empty(s.World.Writes);
+    }
+
+    [Fact]
+    public async Task What_counts_on_the_agent_stays_for_the_whole_life_of_a_chat_that_begins_with_it()
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        await CallTool(s, key, null, "mail_read_mail");          // read without a session: on the agent
+        var second = await Initialize(s, key);
+        await s.Env.Exec("update mcp_clients set foreign_at = now() - interval '25 hours', read_at = now() - interval '25 hours'");
+        await CallTool(s, key, second, "nas_add_item");
+        Assert.Single(s.World.Proposals);
+    }
+
+    [Fact]
+    public async Task A_closed_marked_chat_marks_the_agent_for_five_minutes_only_and_never_shortens_a_longer_mark()
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        var marked = await Initialize(s, key);
+        await CallTool(s, key, marked, "mail_read_mail");
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete(s, key, marked)).StatusCode);
+        await CallTool(s, key, await Initialize(s, key), "nas_add_item");          // a program that reconnects
+        Assert.Single(s.World.Proposals);
+
+        // six minutes later a chat of that agent is clean again, also a second DELETE of the closed one marked nothing
+        await s.Env.Exec("delete from mcp_chats where ended_at is null");
+        Assert.Equal(HttpStatusCode.NotFound, (await Delete(s, key, marked)).StatusCode);
+        await s.Env.Exec("update mcp_clients set foreign_at = foreign_at - interval '6 minutes', read_at = read_at - interval '6 minutes'");
         await CallTool(s, key, await Initialize(s, key), "nas_add_item");
+        Assert.Single(s.World.Proposals);
+        Assert.Single(s.World.Writes);
+
+        // a mark that counts longer stays as long
+        await CallTool(s, key, null, "mail_read_mail");
+        var other = await Initialize(s, key);
+        await CallTool(s, key, other, "mail_read_mail");
+        await Delete(s, key, other);
+        Assert.Equal(1L, await s.Env.Scalar("select count(*) from mcp_clients where foreign_at > now() - interval '1 minute'"));
+    }
+
+    [Fact]
+    public async Task A_read_that_ends_after_its_chat_ran_out_marks_the_agent_too()
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        var session = await Initialize(s, key);
+        s.World.Hold = async tool => { if (tool == "mail/read_mail") await s.Env.Exec("update mcp_chats set created_at = now() - interval '25 hours'"); };
+        await CallTool(s, key, session, "mail_read_mail");
+        s.World.Hold = null;
+        await s.Env.Exec("delete from mcp_chats");
+        await CallTool(s, key, null, "nas_add_item");
         Assert.Single(s.World.Proposals);
     }
 
@@ -736,6 +801,14 @@ public sealed partial class OutsideTextTests
 
     private static async Task<string> Initialize(Setup s, string key) =>
         (await Rpc(s, key, null, """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""")).Headers.GetValues("Mcp-Session-Id").Single();
+
+    private static Task<HttpResponseMessage> Delete(Setup s, string key, string session)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Delete, "/api/agents/v1");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        req.Headers.TryAddWithoutValidation("Mcp-Session-Id", session);
+        return s.Env.Http.SendAsync(req, TestContext.Current.CancellationToken);
+    }
 
     private static async Task<string> CallTool(Setup s, string key, string? session, string tool) =>
         await (await Rpc(s, key, session, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":{}}}")).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

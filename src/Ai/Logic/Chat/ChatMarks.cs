@@ -23,7 +23,7 @@ public sealed record ChatReading(IReadOnlyList<string> Foreign, IReadOnlyList<st
 
 /// <summary>
 /// The marks of the chats (docs/CHAT.md, "Text of strangers"; migration 027). A mark is written before the answer it stands for is handed out, and nothing in this app ever removes one: no service, no tool, no page. Only the
-/// mark of calls without a session runs out, 24 hours after the latest of them.
+/// mark of calls without a session runs out, 24 hours after the latest of them (that of a chat closed with DELETE after 5 minutes).
 /// </summary>
 public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider time)
 {
@@ -80,6 +80,9 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
     /// <summary>How long the marks of calls without a session count (they cannot be told apart by chat).</summary>
     public static readonly TimeSpan ClientLife = TimeSpan.FromHours(24);
 
+    /// <summary>How long the marks of a chat that was closed with <c>DELETE</c> count at its agent: long enough for a program that reconnects (its new chat takes them along), short enough that a chat really closed does not mark every later chat of the agent.</summary>
+    public static readonly TimeSpan AfterClose = TimeSpan.FromMinutes(5);
+
     private readonly Lock _gate = new();
     private readonly List<Flight> _flights = [];
 
@@ -132,28 +135,67 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
             return;
         }
         var now = time.GetUtcNow();
-        if (scope.Session is { } session && await data.Write.ExecAsync($"update mcp_chats set {Set()}, read_at = $5, foreign_at = case when $3 then $5 else foreign_at end where client_id = $1 and chat = $4", ct, scope.ClientId, source, foreign, session, now) > 0) return;
+        if (scope.Session is { } session)
+        {
+            var dead = await data.Write.QueryAsync($"update mcp_chats set {Set()}, read_at = $5, foreign_at = case when $3 then $5 else foreign_at end where client_id = $1 and chat = $4 returning ended_at is not null, created_at <= $6",
+                r => (Ended: r.GetBoolean(0), RanOut: r.GetBoolean(1)), ct, scope.ClientId, source, foreign, session, now, now - McpChatStore.Lifetime);
+            // the chat was closed or ran out while this was read: its row is never asked again, so the agent is marked as well
+            if (dead is [var row]) { if (row.Ended || row.RanOut) await AddToClientAsync(scope.ClientId, source, foreign, row.RanOut ? now : now - ClientLife + AfterClose, ct); return; }
+        }
+        await AddToClientAsync(scope.ClientId, source, foreign, now, ct);
+    }
+
+    /// <summary>A mark on the agent itself, counting <see cref="ClientLife"/> from <paramref name="at"/>. A mark that counts longer is never shortened.</summary>
+    private async Task AddToClientAsync(Guid clientId, string source, bool foreign, DateTimeOffset at, CancellationToken ct)
+    {
         var read = "(case when read_at > $5 then read_sources else '{}' end)";          // a list that ran out begins again
         var strange = "(case when foreign_at > $5 then foreign_sources else '{}' end)";
         await data.Write.ExecAsync(
-            $"update mcp_clients set read_sources = {Append(read, "$2::text")}, read_at = $4, foreign_sources = case when $3 then {Append(strange, "$2::text")} else foreign_sources end, foreign_at = case when $3 then $4 else foreign_at end where id = $1",
-            ct, scope.ClientId, source, foreign, now, now - ClientLife);
+            $"update mcp_clients set read_sources = {Append(read, "$2::text")}, read_at = greatest(read_at, $4), foreign_sources = case when $3 then {Append(strange, "$2::text")} else foreign_sources end, foreign_at = case when $3 then greatest(foreign_at, $4) else foreign_at end where id = $1",
+            ct, clientId, source, foreign, at, time.GetUtcNow() - ClientLife);
+    }
+
+    private sealed record Kept(string[] Foreign, string[] Read, DateTimeOffset? ForeignAt, DateTimeOffset? ReadAt);
+
+    private static Kept Row(Npgsql.NpgsqlDataReader r, bool times) =>
+        new(r.GetFieldValue<string[]>(0), r.GetFieldValue<string[]>(1), times && !r.IsDBNull(2) ? r.GetFieldValue<DateTimeOffset>(2) : null, times && !r.IsDBNull(3) ? r.GetFieldValue<DateTimeOffset>(3) : null);
+
+    /// <summary>
+    /// A new chat of an agent (<c>initialize</c>) begins with what still counts for its agent, so it stays for the whole life of the chat, and, when the request named the chat before (<paramref name="from"/>, valid or run out, of THIS client),
+    /// with what that chat read. The times stay those of the reading: nothing is made to count longer for calls without a session.
+    /// </summary>
+    public async Task InheritAsync(Guid clientId, string chat, string? from, CancellationToken ct)
+    {
+        var since = time.GetUtcNow() - ClientLife;
+        var rows = await data.Write.QueryAsync(
+            "select case when foreign_at > $2 then foreign_sources else '{}' end, case when read_at > $2 then read_sources else '{}' end, foreign_at, read_at from mcp_clients where id = $1 " +
+            "union all select foreign_sources, read_sources, foreign_at, read_at from mcp_chats where client_id = $1 and chat = $3", r => Row(r, true), ct, clientId, since, from ?? "");
+        foreach (var row in rows)
+            foreach (var (source, foreign) in row.Foreign.Select(s => (s, true)).Concat(row.Read.Except(row.Foreign).Select(s => (s, false))))
+                await data.Write.ExecAsync($"update mcp_chats set {Set()}, read_at = greatest(read_at, $5), foreign_at = case when $3 then greatest(foreign_at, $6) else foreign_at end where client_id = $1 and chat = $4",
+                    ct, clientId, source, foreign, chat, row.ReadAt ?? since, row.ForeignAt ?? row.ReadAt ?? since);
+    }
+
+    private async Task<IReadOnlyList<Kept>> MarkedAsync(Guid clientId, string chat, CancellationToken ct) =>
+        await data.Write.QueryAsync("select foreign_sources, read_sources from mcp_chats where client_id = $1 and chat = $2 and cardinality(foreign_sources) > 0", r => Row(r, false), ct, clientId, chat);
+
+    private async Task ToClientAsync(Guid clientId, IReadOnlyList<Kept> rows, DateTimeOffset at, CancellationToken ct)
+    {
+        foreach (var row in rows)
+        {
+            foreach (var source in row.Foreign) await AddToClientAsync(clientId, source, true, at, ct);
+            foreach (var source in row.Read.Except(row.Foreign)) await AddToClientAsync(clientId, source, false, at, ct);
+        }
     }
 
     /// <summary>
     /// The door answers a call with "this session does not exist (any more)": the program then begins a new chat while its model keeps the old conversation. So the marks of that chat of THIS client, when it was marked, are put on the client
     /// itself, where they count for all its chats for 24 hours. A chat that was not marked, or another client's, changes nothing.
     /// </summary>
-    public async Task CarryAsync(Guid clientId, string chat, CancellationToken ct)
-    {
-        var rows = await data.Write.QueryAsync("select foreign_sources, read_sources from mcp_chats where client_id = $1 and chat = $2 and cardinality(foreign_sources) > 0", r => (Foreign: r.GetFieldValue<string[]>(0), Read: r.GetFieldValue<string[]>(1)), ct, clientId, chat);
-        var client = new MarkScope(clientId, null, null);
-        foreach (var row in rows)
-        {
-            foreach (var source in row.Foreign) await AddAsync(client, source, true, ct);
-            foreach (var source in row.Read.Except(row.Foreign)) await AddAsync(client, source, false, ct);
-        }
-    }
+    public async Task CarryAsync(Guid clientId, string chat, CancellationToken ct) => await ToClientAsync(clientId, await MarkedAsync(clientId, chat, ct), time.GetUtcNow(), ct);
+
+    /// <summary>A chat was closed with <c>DELETE</c>: when it was marked, its marks go on to the client, for <see cref="AfterClose"/> only.</summary>
+    public async Task EndedAsync(Guid clientId, string chat, CancellationToken ct) => await ToClientAsync(clientId, await MarkedAsync(clientId, chat, ct), time.GetUtcNow() - ClientLife + AfterClose, ct);
 
     /// <summary>
     /// What this chat has read. An agent's chat also counts what its client read without a session; a call without a session counts everything its client read in the last 24 hours (it could belong to any of its chats: in doubt
@@ -161,17 +203,17 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
     /// </summary>
     public async Task<ChatReading> ReadingAsync(MarkScope scope, CancellationToken ct)
     {
-        static (string[] Foreign, string[] Read) Row(Npgsql.NpgsqlDataReader r) => (r.GetFieldValue<string[]>(0), r.GetFieldValue<string[]>(1));
+        static (string[] Foreign, string[] Read) Pair(Npgsql.NpgsqlDataReader r) => (r.GetFieldValue<string[]>(0), r.GetFieldValue<string[]>(1));
         IReadOnlyList<(string[] Foreign, string[] Read)> rows;
         if (scope.Conversation is { } conversation)
-            rows = await data.Write.QueryAsync("select foreign_sources, read_sources from chat_conversations where id = $1", r => Row(r), ct, conversation);
+            rows = await data.Write.QueryAsync("select foreign_sources, read_sources from chat_conversations where id = $1", r => Pair(r), ct, conversation);
         else
         {
             var since = time.GetUtcNow() - ClientLife;
             const string client = "select case when foreign_at > $2 then foreign_sources else '{}' end, case when read_at > $2 then read_sources else '{}' end from mcp_clients where id = $1";
             rows = scope.Session is { } session
-                ? await data.Write.QueryAsync($"select foreign_sources, read_sources from mcp_chats where client_id = $1 and chat = $3 union all {client}", r => Row(r), ct, scope.ClientId, since, session)
-                : await data.Write.QueryAsync($"select case when foreign_at > $2 then foreign_sources else '{{}}' end, case when read_at > $2 then read_sources else '{{}}' end from mcp_chats where client_id = $1 and read_at > $2 union all {client}", r => Row(r), ct, scope.ClientId, since);
+                ? await data.Write.QueryAsync($"select foreign_sources, read_sources from mcp_chats where client_id = $1 and chat = $3 union all {client}", r => Pair(r), ct, scope.ClientId, since, session)
+                : await data.Write.QueryAsync($"select case when foreign_at > $2 then foreign_sources else '{{}}' end, case when read_at > $2 then read_sources else '{{}}' end from mcp_chats where client_id = $1 and read_at > $2 union all {client}", r => Pair(r), ct, scope.ClientId, since);
         }
         return new ChatReading([.. rows.SelectMany(r => r.Foreign).Distinct()], [.. rows.SelectMany(r => r.Read).Distinct()]);
     }

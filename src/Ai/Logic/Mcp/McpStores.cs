@@ -104,6 +104,10 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
     public async Task<bool> ValidAsync(Guid clientId, string sessionId, CancellationToken ct) =>
         await data.Read.ScalarAsync<long>("select count(*) from mcp_chats where client_id = $1 and hash = $2 and ended_at is null and created_at > $3", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow() - Lifetime) == 1;
 
+    /// <summary>Is this id a chat of THIS client that is not ended, however old? What <c>initialize</c> may still name, to take its marks along.</summary>
+    public async Task<bool> OpenAsync(Guid clientId, string sessionId, CancellationToken ct) =>
+        await data.Read.ScalarAsync<long>("select count(*) from mcp_chats where client_id = $1 and hash = $2 and ended_at is null", ct, clientId, McpRules.SessionHash(sessionId)) == 1;
+
     /// <summary>Ends the chat of this client; false when there is none (unknown, another client's, or already ended).</summary>
     public async Task<bool> EndAsync(Guid clientId, string sessionId, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_chats set ended_at = $3 where client_id = $1 and hash = $2 and ended_at is null", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow()) == 1;

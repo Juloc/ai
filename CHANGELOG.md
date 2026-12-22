@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- An agent that starts a new session no longer loses that it read text from outside. Ein Agent verliert beim Neuverbinden nicht mehr, dass er fremden Text gelesen hat.
 - When a request cannot be put to you (too large, too many open), the agent hears why instead of "JulOS did not release the call". Der Agent erfährt den Grund.
 - Many calls in a row no longer run into the app's limit and turn a harmless read into a question to you: the app's tool list is kept for a minute. Viele Aufrufe hintereinander fragen nicht mehr unnötig.
 - Fewer answers count as your own state: tasks from to-do (only the list of areas is yours), what containers say about themselves, the Caddy shield and the NAS history now count as text of others, and only the exact app name counts. Aufgaben gelten jetzt als fremder Text, nur die Liste der Bereiche nicht.
