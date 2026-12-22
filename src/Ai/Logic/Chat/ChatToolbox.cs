@@ -36,11 +36,18 @@ public sealed class ChatAgentStore(DataSources data)
 }
 
 /// <summary>One tool the model may use: the name as the door shows it (<c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).
-/// <see cref="Transient"/> is the tool's own <c>_meta.transient</c> (its answer is only for the moment, TOOL-01).</summary>
-public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false);
+/// <see cref="Transient"/> is the tool's own <c>_meta.transient</c> (its answer is only for the moment, TOOL-01). <see cref="Destructive"/> is its <c>destructiveHint</c> (it deletes).</summary>
+public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false, bool Destructive = false);
+
+/// <summary>What <c>find_tools</c> keeps for the turn of one chat (never across turns): the list of ALL tools (asked once) and the names of the tools found so far, oldest first.</summary>
+public sealed class FindState
+{
+    public AppListing? Listing { get; set; }
+    public List<string> Found { get; } = [];
+}
 
 /// <summary>The tools of one turn: the agent (null when the tools are off), the tools with their provider-safe names, and why there are none (<see cref="Off"/>: a code with a text).</summary>
-public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tools, ToolNameMap Names, string? Off)
+public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tools, ToolNameMap Names, string? Off, FindState? Find = null)
 {
     public static ChatToolSet None(string? why, McpClient? client = null) => new(client, [], AiToolNames.Map([]), why);
 
@@ -48,7 +55,29 @@ public sealed record ChatToolSet(McpClient? Client, IReadOnlyList<ChatTool> Tool
     public ChatToolSet With(ChatTool own)
     {
         var tools = new List<ChatTool>(Tools.Where(t => t.Name != own.Name)) { own };
-        return new ChatToolSet(Client, tools, AiToolNames.Map(tools.Select(t => t.Name)), Off == "tools_none" ? null : Off);
+        return new ChatToolSet(Client, tools, AiToolNames.Map(tools.Select(t => t.Name)), Off == "tools_none" ? null : Off, Find);
+    }
+
+    /// <summary>
+    /// The set with the tools <c>find_tools</c> found added. At most <paramref name="max"/> tools go to the provider: the oldest found tools are dropped first, a tool that was in the set before (the main tools, the chat's own) never. A tool the set already holds is not added twice.
+    /// </summary>
+    public ChatToolSet WithFound(IEnumerable<ChatTool> add, int max)
+    {
+        var state = Find ?? new FindState();
+        var tools = new List<ChatTool>(Tools);
+        var older = state.Found.Count;          // the found tools of earlier calls come first in the list
+        foreach (var t in add)
+            if (tools.All(x => x.Name != t.Name)) { tools.Add(t); state.Found.Add(t.Name); }
+        while (tools.Count > max && state.Found.Count > 0)
+        {
+            // the oldest found tool goes first; when only the new hits are left, the last (the lowest ranked) one goes
+            var index = older > 0 ? 0 : state.Found.Count - 1;
+            var drop = state.Found[index];
+            state.Found.RemoveAt(index);
+            if (older > 0) older--;
+            tools.RemoveAll(x => x.Name == drop);
+        }
+        return new ChatToolSet(Client, tools, AiToolNames.Map(tools.Select(t => t.Name)), Off == "tools_none" ? null : Off, state);
     }
 }
 
@@ -100,13 +129,95 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         foreach (var t in listing.Tools)
         {
             if (tools.Count >= MaxTools) break;
-            if (t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() is not { Length: > 0 } name) continue;
-            var description = t.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "";
-            tools.Add(new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}",
-                t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object && an.TryGetProperty("readOnlyHint", out var ro) && ro.ValueKind == JsonValueKind.True,
-                IsTransient(t)));
+            if (ToChatTool(t) is { } tool) tools.Add(tool);
         }
         return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null);
+    }
+
+    /// <summary>One tool of a list as the model sees it; null for an entry without a name.</summary>
+    internal static ChatTool? ToChatTool(JsonElement t)
+    {
+        if (t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString() is not { Length: > 0 } name) return null;
+        var description = t.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "";
+        var hints = t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object ? an : default;
+        bool Hint(string key) => hints.ValueKind == JsonValueKind.Object && hints.TryGetProperty(key, out var h) && h.ValueKind == JsonValueKind.True;
+        return new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}",
+            Hint("readOnlyHint"), IsTransient(t), Hint("destructiveHint"));
+    }
+
+    // ---- find_tools ----
+
+    public const string FindToolName = "find_tools";
+    public const int MaxFound = 8;
+
+    /// <summary>The tool of the chat itself that loads further tools into the running turn (docs/CHAT.md). It reads the list of all tools, changes nothing and runs no tool.</summary>
+    public static readonly ChatTool FindTool = new(FindToolName,
+        "Search the tools of all apps by a few words of what you need and load the best matches (at most 8) so you can call them right after. Use it when no listed tool fits; found tools can be called right after. It only looks: it changes and runs nothing.",
+        """{"type":"object","properties":{"query":{"type":"string","maxLength":200,"description":"a few words of what you need, for example: delete a calendar entry"},"app":{"type":"string","description":"optional: only tools whose name starts with this app prefix, for example calendar"}},"required":["query"]}""",
+        ReadOnly: true);
+
+    /// <summary>The words of a text: lower case, letters and digits, at least three characters (shorter ones match everything).</summary>
+    internal static List<string> Words(string? text) =>
+        [.. System.Text.RegularExpressions.Regex.Split((text ?? "").ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(w => w.Length >= 3).Distinct()];
+
+    /// <summary>The score of a tool for the words of a query: a word in the name counts three, in the description one. The app's prefix is not part of the name here (it is in every name of the app; <c>app</c> of the call narrows to an app).</summary>
+    internal static int Score(IReadOnlyList<string> words, ChatTool tool)
+    {
+        var name = (McpRules.SplitAppTool(tool.Name)?.Tool ?? tool.Name).ToLowerInvariant().Replace('_', ' ');
+        var description = tool.Description.ToLowerInvariant();
+        return words.Sum(w => (name.Contains(w, StringComparison.Ordinal) ? 3 : 0) + (description.Contains(w, StringComparison.Ordinal) ? 1 : 0));
+    }
+
+    /// <summary>
+    /// The call of <c>find_tools</c>: the list of ALL tools is asked once per turn (kept in the set, never across turns), the best matches that the set does not hold yet are added to the set (the next round of the model gets their definitions and
+    /// <see cref="CallAsync"/> accepts them) and told to the model as data: name, text and whether the tool reads, changes or deletes. Nothing is run. One history line, as for a tool list.
+    /// </summary>
+    public async Task<(ChatToolResult Result, ChatToolSet Set)> FindAsync(ChatToolSet set, string argumentsJson, CancellationToken ct)
+    {
+        if (set.Client is not { } client) return (new ChatToolResult("blocked", "Tools are not available in this chat."), set);
+        string? query = null, app = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                query = doc.RootElement.TryGetProperty("query", out var q) && q.ValueKind == JsonValueKind.String ? q.GetString() : null;
+                app = doc.RootElement.TryGetProperty("app", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
+            }
+        }
+        catch (JsonException) { }
+        var words = Words(query is { Length: > 200 } ? query[..200] : query);
+        if (words.Count == 0) return (new ChatToolResult("error", "query is needed: a few words of what you need."), set);
+
+        var state = set.Find ?? new FindState();
+        if (state.Listing is null)
+        {
+            try { state.Listing = await apps.ListAsync(client, all: true, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { state.Listing = new AppListing([], [], null, AppSource.SourceUnavailable); }
+        }
+        var listing = state.Listing;
+        if (!await AuditAsync(client, "tools/list", listing.Tools.Count > 0 ? "ok" : listing.JulosCode ?? "ok")) return (new ChatToolResult("error", "The history could not be written; the search was held back."), set);
+
+        var prefix = string.IsNullOrWhiteSpace(app) ? null : app.Trim();
+        var candidates = new List<(ChatTool Tool, int Score)>();
+        foreach (var t in listing.Tools)
+        {
+            if (ToChatTool(t) is not { } tool || set.Tools.Any(x => x.Name == tool.Name) || McpRules.SplitAppTool(tool.Name) is null) continue;
+            if (prefix is not null && !tool.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Score(words, tool) is > 0 and var score) candidates.Add((tool, score));
+        }
+        var hits = candidates.OrderByDescending(c => c.Score).ThenBy(c => c.Tool.Name, StringComparer.Ordinal).Take(MaxFound).Select(c => c.Tool).ToList();
+        var next = set.WithFound(hits, MaxTools);
+        var kept = hits.Where(h => next.Tools.Any(x => x.Name == h.Name)).ToList();
+
+        string Effect(ChatTool t) => t.Destructive ? "deletes" : t.ReadOnly ? "reads" : "changes";
+        if (kept.Count == 0)
+            return (new ChatToolResult("ok", hits.Count == 0 ? "No further tool matches. Say so to the person or answer without a tool." : "Tools were found but there is no room for them in this chat."), next);
+        var sb = new StringBuilder();
+        foreach (var t in kept)
+            sb.Append("- ").Append(t.Name).Append(" (").Append(Effect(t)).Append("): ").Append(t.Description.Length > 300 ? t.Description[..300] : t.Description).Append('\n');
+        var text = ChatRules.OutsideData("find_tools", ChatRules.CapToolResult(sb.ToString().TrimEnd(), ChatRules.OutsideOverhead("find_tools"))) + "\nThese tools can be called now.";
+        return (new ChatToolResult("ok", text), next);
     }
 
     /// <summary>

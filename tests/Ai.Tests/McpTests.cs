@@ -38,6 +38,8 @@ public sealed class McpTests
         public int HandoverStatus = 204;
         /// <summary>When set, the tool list of the app Notes is this answer instead of the two tools below (a tool marked transient, TOOL-01).</summary>
         public string? ListJson;
+        /// <summary>When set, the tool list of the app Notes is this function of the request body (the params carry <c>all</c> and <c>cursor</c>); it wins over <see cref="ListJson"/>.</summary>
+        public Func<string, string>? ListFor;
 
         /// <summary>JulOS's list names the app Notes, which has no connection here: its tools come with the statement alone.</summary>
         public FakeJulos WithNotes() { AppsJson = """{"apps":[{"app":"notes","name":"Notes","origin":"https://notes.example"}]}"""; return this; }
@@ -57,7 +59,7 @@ public sealed class McpTests
                 return rpc.RootElement.GetProperty("method").GetString() switch
                 {
                     "initialize" => Json("""{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"notes","version":"1"}}}"""),
-                    "tools/list" => Json(ListJson ?? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}"""),
+                    "tools/list" => Json(ListFor?.Invoke(body) ?? ListJson ?? """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}}}]}}"""),
                     _ => Json(CallResult),
                 };
             }
@@ -98,7 +100,7 @@ public sealed class McpTests
         Assert.Equal(origin, hub.ActiveOrigin);
     }
 
-    private static async Task<(Env Env, FakeJulos Julos, Guid ClientId, string Key)> SetupAsync(bool enable = true, bool linked = true, string name = "Claude Code")
+    internal static async Task<(Env Env, FakeJulos Julos, Guid ClientId, string Key)> SetupAsync(bool enable = true, bool linked = true, string name = "Claude Code")
     {
         var env = await Start();
         var julos = new FakeJulos();
@@ -111,18 +113,18 @@ public sealed class McpTests
         return (env, julos, made.Value.Id, made.Value.Key);
     }
 
-    private static Task<HttpResponseMessage> Rpc(Env env, string? key, string json)
+    internal static Task<HttpResponseMessage> Rpc(Env env, string? key, string json)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/agents/v1") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         return env.Http.SendAsync(req, TestContext.Current.CancellationToken);
     }
 
-    private static async Task<JsonElement> J(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
+    internal static async Task<JsonElement> J(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
     private static async Task<string> RpcCode(HttpResponseMessage r) => (await J(r)).GetProperty("error").GetProperty("data").GetProperty("code").GetString()!;
     /// <summary>The tools of a list without the one this door has itself (ai.approval_wait).</summary>
     private static List<JsonElement> OwnTools(JsonElement list) => [.. list.GetProperty("result").GetProperty("tools").EnumerateArray().Where(t => t.GetProperty("name").GetString() != McpRules.ApprovalWaitTool)];
-    private const string List = """{"jsonrpc":"2.0","id":7,"method":"tools/list"}""";
+    internal const string List = """{"jsonrpc":"2.0","id":7,"method":"tools/list"}""";
 
     [Fact]
     public async Task The_door_is_off_at_the_start_and_answers_initialize_in_the_shape_of_JulOS_with_the_data_rule()

@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- The agents door now lists every tool of every app, not only the main ones. The built-in chat has a new tool `find_tools` that searches the tools it was not given at the start and loads the best matches into the running answer: Der Chat findet jetzt auch Werkzeuge, die nicht zu den wichtigsten einer App gehören.
+
 ## 0.6.0-dev.9 (2026-12-21, dev release)
 
 - The new look of the family: base 2.0.1-dev.67; the pages for agents, memory, chats and the overview use the base's parts, without styles of their own.
