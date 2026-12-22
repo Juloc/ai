@@ -100,7 +100,7 @@ public sealed class ImageTests
         await Refused(HttpStatusCode.BadRequest, "unknown_model", key, Body("openai/gpt-x"));          // on, but it cannot draw
         await Refused(HttpStatusCode.BadRequest, "unknown_model", key, Body("fake/gone"));
         await Refused(HttpStatusCode.Forbidden, "files_not_allowed", key, With(Reference()));
-        await Refused(HttpStatusCode.BadRequest, "bad_request", key, new { prompt = "a fox" });
+        await Refused(HttpStatusCode.BadRequest, "bad_request", key, new { model = "", prompt = "a fox" });
         await Refused(HttpStatusCode.BadRequest, "bad_request", key, Body("no-provider"));
         await Refused(HttpStatusCode.BadRequest, "bad_request", key, Body(prompt: ""));
         await Refused(HttpStatusCode.BadRequest, "bad_request", key, Body(prompt: "   "));

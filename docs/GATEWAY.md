@@ -70,7 +70,7 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 
 | Field | Meaning |
 |---|---|
-| `model` | required, `provider/model`; there is no default model |
+| `model` | `provider/model`; required unless a choice for the `purpose` gives one: there is no default model |
 | `text` | required, 1 to 4000 characters |
 | `voice` | optional, a name the model takes (at most 200 characters) |
 | `instructions` | optional, the mood in words, at most 1000 characters |
@@ -109,7 +109,7 @@ An addition of this app (not part of the JulOS contract). One picture per call, 
 
 | Field | Meaning |
 |---|---|
-| `model` | required, `provider/model` of a provider that can draw; there is no default model |
+| `model` | optional, `provider/model` of a provider that can draw; left out or `default`: the first model this app may use (`400 no_default_model` when there is none) |
 | `prompt` | required, 1 to 8000 characters, not only blanks. A wish for the size goes into the text |
 | `references` | optional, at most 4 pictures to follow: `image/png`, `image/jpeg` or `image/webp`, at most 8 MiB decoded together. Only for apps that may send files |
 
@@ -149,6 +149,10 @@ An addition of this app (not part of the JulOS contract): one model per task. An
 0 to 20 entries; `key` is `^[a-z][a-z0-9._-]{0,39}$` and stands once; `kind` is `text`, `speech` or `image`; `name.de` and `name.en` have 1 to 60 characters without control characters. Anything wrong is `400 bad_request` and nothing changes. Body at most 16 KiB (`413`). The same access as the POST calls (key, scope `ai`, rate per minute, AI on). Answer `204`.
 
 The list replaces what the app reported before. A task that is no longer reported is deleted when it has no chosen model, else it is kept unlisted (not shown, not applied), so the choice survives an old version of the app. A changed `kind` clears the choice. Sending the same list again writes nothing.
+
+## Purpose in a call
+
+`/chat`, `/speech` and `/images` take an optional `"purpose"`, the `key` of a task (below). A value that is not of that shape is `400 bad_request`; an unknown one, or one of another kind, is ignored as if not sent. The model is then: the administrator's choice for the purpose, else the `model` of the call, else the default (chat: the gateway's default model; pictures: the first model the app may use; speech: none). The choice widens nothing: allowed list, `sensitive`, listed model, reserve, limits and the paid switch are checked after it. A chosen speech model may not take the voice or format the app sends (`400 unsupported_input`). The effort is not chosen per task. Without `purpose` nothing changes and nothing extra is read.
 
 ## Security
 

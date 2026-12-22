@@ -15,7 +15,7 @@ public sealed record AiFail(int Status, string Code, string Message, string? Sco
 public sealed record AiErrorDto(string Code, string Message, string? Scope = null, DateTimeOffset? ResetsAt = null);
 public sealed record AiErrorBody(AiErrorDto Error);
 public sealed record ChatMessageDto(string? Role, JsonElement Content);
-public sealed record ChatRequestDto(string? Model, ChatMessageDto[]? Messages, string? Effort, int? MaxTokens, bool? Stream);
+public sealed record ChatRequestDto(string? Model, ChatMessageDto[]? Messages, string? Effort, int? MaxTokens, bool? Stream, string? Purpose = null);
 public sealed record UsageDto(long InputTokens, long OutputTokens);
 public sealed record BudgetPartDto(long Used, long? Limit);
 public sealed record BudgetDto(BudgetPartDto Day, BudgetPartDto Month);
@@ -30,7 +30,7 @@ public sealed record UsageResponseDto(string App, BudgetDto Budget, string? Warn
 
 // ---- speech: POST /speech and GET /models?kind=speech ----
 public sealed record SpeechReferenceDto(string? MediaType, string? Data, string? Text);
-public sealed record SpeechRequestDto(string? Model, string? Text, string? Voice, string? Instructions, double? Speed, string? Format, SpeechReferenceDto? Reference);
+public sealed record SpeechRequestDto(string? Model, string? Text, string? Voice, string? Instructions, double? Speed, string? Format, SpeechReferenceDto? Reference, string? Purpose = null);
 public sealed record SpeedRangeDto(double Min, double Max);
 /// <summary>voices: left out when the model takes no voice, empty when it takes any name.</summary>
 public sealed record ApiSpeechModelDto(string Id, string Provider, string Name, bool Free, string[] Formats, string[]? Voices, bool Clip, bool Instructions, SpeedRangeDto? Speed);
@@ -38,7 +38,7 @@ public sealed record SpeechModelsResponseDto(ApiSpeechModelDto[] Models, string[
 
 // ---- pictures: POST /images and GET /models?kind=image ----
 public sealed record ImageReferenceDto(string? MediaType, string? Data);
-public sealed record ImageRequestDto(string? Model, string? Prompt, ImageReferenceDto?[]? References);
+public sealed record ImageRequestDto(string? Model, string? Prompt, ImageReferenceDto?[]? References, string? Purpose = null);
 public sealed record ApiImageModelDto(string Id, string Provider, string Name);
 public sealed record ImageModelsResponseDto(ApiImageModelDto[] Models, string[] Unavailable);
 

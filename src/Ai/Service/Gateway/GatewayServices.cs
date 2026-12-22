@@ -70,7 +70,7 @@ public sealed record ChatOutcome(ChatResponseDto? Whole);
 /// is stored or logged; a refused request never reaches a provider; the booking is the larger of what the provider reports and the own estimate (an abort books at least maxTokens).
 /// </summary>
 [NoTool("a door for other apps, never a tool")]
-public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, BudgetReservations reservations, CodexReserve reserve, LimitNotices limits, FallbackNotices fallbackNotices, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
+public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, BudgetReservations reservations, CodexReserve reserve, LimitNotices limits, FallbackNotices fallbackNotices, PurposeStore purposes, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
 
@@ -85,8 +85,10 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         var (app, person, dto, sink) = c.In;
         var ct = c.Ct;
 
-        // ---- the input ----
-        var (request, providerId, parseFail) = Parse(app, dto, (await settings.ReadAsync(ct)).DefaultModel);
+        // ---- the input; the administrator's choice for the purpose goes before the model the call names ----
+        var (choice, badPurpose) = await purposes.ChoiceAsync(app.Id, dto.Purpose, PurposeRules.Text, ct);
+        if (badPurpose is not null) return Gw.Fail(badPurpose);
+        var (request, providerId, parseFail) = Parse(app, dto with { Model = choice ?? dto.Model }, (await settings.ReadAsync(ct)).DefaultModel);
         if (parseFail is not null || request is null) return Gw.Fail(parseFail!);
 
         // ---- the provider (and the fallback, when the first one is at its limit before the call) ----

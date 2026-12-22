@@ -61,6 +61,7 @@ public static class AiServices
         services.AddSingleton<GatewayAccess>();
         services.AddSingleton<AiUsageStore>();
         services.AddSingleton<AiAppStore>();
+        services.AddSingleton<PurposeStore>();
         services.AddSingleton<AdminNotices>();          // one notice to the admins per key, kept in the database (D-1, D-5, D-6)
         services.AddSingleton<LimitNotices>();
         services.AddSingleton<FallbackNotices>();

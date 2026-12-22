@@ -69,4 +69,51 @@ public sealed class PurposeTests
         await Put(env, key, Task_("chosen", "speech"));
         Assert.Equal("chosen:speech:-:1", await Rows(env, id));
     }
+
+    [Fact]
+    public async Task The_choice_goes_before_the_named_model_and_widens_nothing()
+    {
+        await using var env = await Start();
+        var (id, key) = await env.NewApp(allowed: ["fake", "openrouter"]);
+        await env.AllowImages(id, null, 10);
+        await env.AllowSpeech(id, null, 1000);
+        await Put(env, key, Task_("write"), Task_("draw", "image"), Task_("say", "speech"));
+        async Task Choose(string task, string model) => await env.Exec("update ai_app_purposes set model = $3 where app_id = $1 and key = $2", id, task, model);
+        async Task<string> Chat(string purpose) => (await Json(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", purpose, messages = new[] { new { role = "user", content = "hi" } } }))).GetProperty("model").GetString()!;
+
+        Assert.Equal("fake/echo", await Chat("write"));          // nothing chosen
+        await Choose("write", "fake/echo-big");
+        await Choose("draw", "fake/echo-big");
+        Assert.Equal("fake/echo-big", await Chat("write"));
+        Assert.Equal("fake/echo", await Chat("unknown"));
+        Assert.Equal("fake/echo", await Chat("draw"));          // a task of another kind
+        foreach (var wrong in new object[] { "No Key", "", 5 })
+            Assert.Equal("bad_request", await Code(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { purpose = wrong, messages = new[] { new { role = "user", content = "hi" } } })));
+
+        // a picture without a model: the choice, else the first model that may draw
+        async Task<string> Draw(object body) => (await env.Call(HttpMethod.Post, "/api/ai/v1/images", key, body)).Headers.GetValues("X-AI-Model").Single();
+        Assert.Equal("fake/echo-big", await Draw(new { prompt = "a fox", purpose = "draw" }));
+        Assert.Equal("fake/echo", await Draw(new { prompt = "a fox" }));
+        Assert.Equal("fake/echo", await Draw(new { model = "default", prompt = "a fox" }));
+        Assert.Equal("bad_request", await Code(await env.Call(HttpMethod.Post, "/api/ai/v1/speech", key, new { text = "hi", purpose = "write" })));
+        await Choose("say", "fake/voice:free");
+        Assert.Equal(HttpStatusCode.OK, (await env.Call(HttpMethod.Post, "/api/ai/v1/speech", key, new { text = "hi", purpose = "say" })).StatusCode);
+
+        // outside the allowed list, and not trusted for a sensitive app: refused, although the call names a good model
+        await env.Exec("update ai_apps set allowed = array['fake/echo','openrouter'] where id = $1", id);
+        Assert.Equal("model_not_allowed", await Code(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
+        await env.Exec("update ai_apps set sensitive = true where id = $1", id);
+        await Choose("write", "openrouter/a/b:free");
+        Assert.Equal("model_not_allowed", await Code(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { model = "fake/echo", purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
+    }
+
+    [Fact]
+    public async Task A_picture_without_a_model_is_refused_when_no_model_may_draw()
+    {
+        await using var env = await Start();
+        var (id, key) = await env.NewApp(allowed: ["openai"]);
+        await env.AllowImages(id, null, 10);
+        var r = await env.Call(HttpMethod.Post, "/api/ai/v1/images", key, new { prompt = "a fox" });
+        Assert.Equal((HttpStatusCode.BadRequest, "no_default_model"), (r.StatusCode, await Code(r)));
+    }
 }
