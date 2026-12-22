@@ -9,7 +9,11 @@ alter table mcp_clients add column read_sources text[] not null default '{}', ad
 alter table chat_messages add column outside_source text check (outside_source is null or length(outside_source) <= 100);
 -- what had been read when a suggestion card was made: the card says where the push came from
 alter table suggestions add column read_sources text[] not null default '{}', add column foreign_sources text[] not null default '{}';
--- A chat that already holds answers of apps (or goes on from a note: its first message is an answer) was read into before the marks existed. It counts as marked: in doubt the person is asked. Once, here; from now on a chat is marked as it reads.
+-- What happened before the marks existed is not known: in doubt the person is asked. Once, here; from now on a chat is marked as it reads.
+--   a conversation with any step of a tool, whatever its text (earlier versions stored answers and errors without a frame), except the steps of the chat's own tools; and one that goes on from a note (its first message is an answer)
 update chat_conversations c set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier']
-where exists (select 1 from chat_messages m where m.conversation_id = c.id and m.role = 'tool' and m.tool_name <> 'find_tools' and (m.text like '<outside-data %' or m.text like 'Result shown once, not kept %'))
+where exists (select 1 from chat_messages m where m.conversation_id = c.id and m.role = 'tool' and coalesce(m.tool_name, '') not in ('find_tools', 'suggest', 'memory_propose'))
    or (select m.role from chat_messages m where m.conversation_id = c.id order by m.seq limit 1) = 'assistant';
+--   the chats of agents that could be used in the last 24 hours (a chat lives 24 hours, so: made in the last 48) and the agents used in the last 24 hours (it counts 24 hours from now)
+update mcp_chats set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier'] where created_at > now() - interval '48 hours';
+update mcp_clients set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier'], read_at = now(), foreign_at = now() where kind = 'agent' and last_used_at > now() - interval '24 hours';
