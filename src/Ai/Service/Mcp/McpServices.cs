@@ -136,7 +136,7 @@ public sealed record McpEnded(ToolClient Client, IReadOnlyList<string> Chats);
 
 /// <summary>Blocks a client at once (narrowing: no proof), only the caller's own client; an administrator may block any client (as <see cref="CancelMcpApproval"/>). Unblocking is <see cref="UnblockMcpClient"/>. Returns the chats it ended. Permission <c>ai.write</c>.</summary>
 [Tool]
-public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, McpEnded>
+public sealed class BlockMcpClient(AuditStore audit, McpToolChatEnds toolEnds) : Service<Guid, McpEnded>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
@@ -147,6 +147,7 @@ public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, McpEnded>
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);          // what the client waits for at JulOS is ended after the commit (ApprovalWorker.CancelAsync)
         var ended = new McpEnded(new ToolClient(c.In, names[0]), await McpChatStore.EndOfClientAsync(c.Tx, c.In, c.Ct));          // the caller tells JulOS after the commit
         await audit.AddAsync(c.Caller.Name, "mcp.client.block", c.Client.Address, names[0], c.Ct);
+        toolEnds.Note(c.Caller, ended);          // told after the commit when the tool door asked
         return ended;
     }
 }
@@ -188,7 +189,7 @@ public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 
 /// <summary>Deletes a client (narrowing: no proof), only the caller's own; an administrator may delete any. Its lines stay in the history by name. Returns the chats it ended. Permission <c>ai.write</c>.</summary>
 [Tool]
-public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, McpEnded>
+public sealed class DeleteMcpClient(AuditStore audit, McpToolChatEnds toolEnds) : Service<Guid, McpEnded>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
@@ -201,7 +202,9 @@ public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, McpEnded>
         if (names.Count != 1) return Error.NotFound();
         await McpApprovalStore.CancelOfClientAsync(c.Tx, c.In, c.Ct);
         await audit.AddAsync(c.Caller.Name, "mcp.client.delete", c.Client.Address, names[0], c.Ct);
-        return new McpEnded(new ToolClient(c.In, names[0]), chats);          // the caller tells JulOS after the commit
+        var ended = new McpEnded(new ToolClient(c.In, names[0]), chats);          // the page tells JulOS after the commit
+        toolEnds.Note(c.Caller, ended);          // and so does the tool door
+        return ended;
     }
 }
 

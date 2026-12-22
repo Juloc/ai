@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using Ai.Integrations;
 using Base.Accounts;
+using Base.Service;
+using Microsoft.AspNetCore.Http;
 using Base.Data;
 using Microsoft.Extensions.DependencyInjection;
 using static Ai.Tests.AiGatewayTests;
@@ -1154,6 +1156,44 @@ public sealed class StatementTests
         Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/chats/end"));          // the service itself tells nobody
         await env.Svc<McpChatEnds>().TellAsync(done.Value);
         Assert.Equal(new[] { McpRules.ChatId(one), McpRules.ChatId(two) }.Order(), (await ChatEnds(world, 2)).Order());
+    }
+
+    /// <summary>A service run as the tool door runs it after the person's yes at JulOS (a caller of the hub, inside a request of the app): both tools are dangerous, so no token ever runs them.</summary>
+    private static async Task<Result<McpEnded>> AsToolDoor(Env env, Service<Guid, McpEnded> service, Guid client, string? session = null)
+    {
+        await using var scope = env.Kit.App.Services.CreateAsyncScope();
+        var rs = scope.ServiceProvider.GetRequiredService<RequestScope>();
+        rs.Enter();
+        rs.SetClient(new ClientInfo("192.0.2.7", "test", "192.0.2.7"));
+        var person = scope.ServiceProvider.GetRequiredService<ICallerReader>();
+        var caller = (await person.ReadAsync(rs.Sql, session ?? env.Admin, false, TestContext.Current.CancellationToken)).Caller!;
+        rs.UseCaller(caller with { Via = Via.Hub, Approved = true });
+        var accessor = env.Svc<IHttpContextAccessor>();
+        accessor.HttpContext = new DefaultHttpContext();
+        try { return await rs.Run(service, client, TestContext.Current.CancellationToken); }
+        finally { accessor.HttpContext = null; }
+    }
+
+    [Theory]
+    [InlineData("block")]
+    [InlineData("delete")]
+    public async Task Blocking_or_deleting_a_client_through_the_tool_door_tells_JulOS_every_open_chat_ended_once_and_only_after_a_commit(string what)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var one = await NewChat(s.S); var two = await NewChat(s.S);
+        var (_, bob) = await env.Kit.AddPersonAsync("bob", "owner");
+        Service<Guid, McpEnded> service = what == "block" ? env.Svc<BlockMcpClient>() : env.Svc<DeleteMcpClient>();
+
+        var refused = await AsToolDoor(env, service, s.S.Client.Id, bob);          // somebody else's agent: nothing committed, nothing told
+        Assert.Equal(ErrorKind.NotFound, refused.Error!.Kind);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/chats/end"));
+
+        var done = await AsToolDoor(env, service, s.S.Client.Id);
+        Assert.True(done.Ok, done.Error?.Code);
+        Assert.Equal(new[] { McpRules.ChatId(one), McpRules.ChatId(two) }.Order(), (await ChatEnds(world, 2)).Order());
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(2, world.Julos.Count(c => c.Path.EndsWith("/chats/end")));          // each chat once
     }
 
     [Fact]

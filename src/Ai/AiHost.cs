@@ -90,6 +90,11 @@ public static class AiHost
         });
         // a door that was shut (a client blocked, deleted or re-keyed, the MCP door switched off): what its client waits for is ended at JulOS at once (the worker does it again every turn)
         var approvals = app.Services.GetRequiredService<ApprovalWorker>();
+        var toolEnds = app.Services.GetRequiredService<McpToolChatEnds>();
+        app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
+        {
+            if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient)) toolEnds.TellCommitted();          // the chats a tool call ended (a page tells its own)
+        });
         app.Services.GetRequiredService<Base.Service.WriteNotifier>().Subscribe(done =>
         {
             if (done.Service == typeof(BlockMcpClient) || done.Service == typeof(DeleteMcpClient) || done.Service == typeof(RekeyMcpClient) || done.Service == typeof(CancelMcpApproval) || done.Service == typeof(DisableMcp)) _ = approvals.CancelAsync(CancellationToken.None);

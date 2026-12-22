@@ -51,6 +51,8 @@ public static class AiServices
         services.AddSingleton<SuggestionRunner>();
         services.AddSingleton<SuggestionApprovals>();
         services.AddSingleton<McpChatEnds>();
+        services.AddHttpContextAccessor();
+        services.AddSingleton<McpToolChatEnds>();
         services.AddSingleton<HubHandoverStore>();
         services.AddHostedService<HubHandoverWorker>();          // after a one-click install: hands JulOS a key for apps.manage (docs/MCP.md)
         services.AddSingleton<ApprovalWorker>();
