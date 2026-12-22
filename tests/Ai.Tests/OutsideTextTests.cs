@@ -214,6 +214,7 @@ public sealed partial class OutsideTextTests
 
             var proposal = Assert.Single(s.World.Proposals);
             Assert.Equal(write[(write.IndexOf('_') + 1)..], proposal.Tool);
+            Assert.Equal(World.Tools[write[..write.IndexOf('_')]].Single(t => t.Name == proposal.Tool) is { Destructive: false, Outside: false } ? "routine" : "dangerous", proposal.Danger);
             Assert.Null(proposal.Preview);          // the app was not asked: there is no preview to have
             Assert.StartsWith("Achtung: Der Chat hat Text von außen gelesen (" + read.Replace('_', ' ').Split(' ')[0] + "/", proposal.Reason);          // where the push came from
             Assert.Contains(read[(read.IndexOf('_') + 1)..], proposal.Reason);
@@ -454,6 +455,24 @@ public sealed partial class OutsideTextTests
         using var marked = JsonDocument.Parse("""{"name":"x","annotations":{"readOnlyHint":true},"_meta":{"foreignText":true}}""");
         Assert.True(ForeignTools.Is("todo_", "x", ToolFacts.Of(marked.RootElement)));
         Assert.True(ForeignTools.Is("todo_", "x", ToolFacts.Unknown));
+    }
+
+    [Fact]
+    public async Task A_tool_that_gives_something_out_is_never_a_card_and_an_unknown_one_is_sent_as_dangerous()
+    {
+        await using var s = await StartAsync();
+        var asked = 0;
+        s.Env.Fake.Script = request => asked++ == 0
+            ? [new AiChunk(null, null, new AiToolCall("c1", SuggestionRules.ToolName, """{"tool":"mail_send_mail","title":"Send it","arguments":{"to":"a@example.com"}}""")), new AiChunk(null, new AiUsage(10, 5))]
+            : [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(10, 5))];
+        await Turn(s, await NewChat(s.Env), "send it");
+        Assert.Equal(0L, await s.Env.Scalar("select count(*) from suggestions"));
+
+        // a card whose tool the app does not list (any more): at the press JulOS is told dangerous, never routine
+        var card = Guid.NewGuid();
+        await s.Env.Exec("insert into suggestions (id, user_id, source_kind, source_id, app, tool, title, arguments) values ($1, $2, 'chat', $3, 'https://todo.example', 'gone_tool', 'x', '{}')", card, s.Admin, Guid.NewGuid());
+        Assert.True((await s.Env.Run(s.Env.Svc<RunSuggestion>(), card)).Ok);
+        Assert.Equal("dangerous", Assert.Single(s.World.Proposals).Danger);
     }
 
     // ---- the door of the agents ----

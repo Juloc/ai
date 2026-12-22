@@ -48,7 +48,7 @@ public static class SuggestionRules
         "bad_arguments" => "The arguments are not a JSON object of at most 8 KB.",
         "too_long" => "The arguments are too long to show on a card in full. The person must see everything the press does: make them shorter, or ask in words.",
         "bad_title" => "The title is empty. Say in a few words what the card does.",
-        "dangerous" => "This tool is dangerous: it is not offered as a card. Ask the person in words, the normal approval protects it.",
+        "dangerous" => "This tool is dangerous (it deletes or gives something out): it is not offered as a card. Call the tool itself or ask the person in words, the normal approval protects it.",
         "danger_unknown" => "It could not be checked whether this tool is dangerous, so it is not offered as a card. Call the tool itself: the person is then asked to approve it.",
         "too_many" => "Too many suggestions in one answer. Ask the person in words instead.",
         "unavailable" => "The suggestion could not be kept.",

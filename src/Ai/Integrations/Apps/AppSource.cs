@@ -52,12 +52,12 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     private const int MaxPages = 10;
     /// <summary>The code of "no answer" in <see cref="AppListing.JulosCode"/> (the same word the door writes to the history).</summary>
     public const string SourceUnavailable = "source_unavailable";
-    /// <summary>The answer of <see cref="DangerOfAsync"/> when the danger of a tool could not be read. A card treats it like dangerous; the approval flow and the press of a card (where the app catches a wrong "routine" itself) fall back to <see cref="Routine"/> (<see cref="ForApproval"/>).</summary>
+    /// <summary>The answer of <see cref="DangerOfAsync"/> when the danger of a tool could not be read. No card is made for it, and JulOS is told <see cref="Dangerous"/>.</summary>
     public const string DangerUnknown = "unknown";
-    public const string Routine = "routine";
+    public const string Routine = "routine", Dangerous = "dangerous";
 
-    /// <summary>The danger as the approval flow sends it to JulOS: an unknown one counts as routine, as before (a wrong "routine" is caught by the app with <c>step_up_needed</c> and asked again as dangerous).</summary>
-    public static string ForApproval(string danger) => danger == DangerUnknown ? Routine : danger;
+    /// <summary>The danger as it is sent to JulOS with a proposal: <see cref="Routine"/> only for a tool known to be routine; unknown counts as <see cref="Dangerous"/>.</summary>
+    public static string ForApproval(string danger) => danger == Routine ? Routine : Dangerous;
 
     /// <summary>The origin of this app as a request reached it (noted by the door); the list of JulOS never names it (JulOS leaves this app out), a line that does is dropped all the same.</summary>
     public string? OwnOrigin { get; set; }
@@ -335,6 +335,6 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         return app is null ? DangerUnknown : Danger((await FactsAsync(client, sub, app, tool, ct)).Facts);
     }
 
-    /// <summary>The danger the list's facts mean: not known (a card is not made for it), dangerous (it deletes), else routine; a wrong "routine" is caught by the app (step_up_needed).</summary>
-    public static string Danger(ToolFacts facts) => !facts.Known ? DangerUnknown : facts.Destructive ? "dangerous" : Routine;
+    /// <summary>The danger the list's facts mean: not known, dangerous (it deletes, or gives something out: <c>_meta.outside</c>), else routine; a wrong "routine" is caught by the app (step_up_needed).</summary>
+    public static string Danger(ToolFacts facts) => !facts.Known ? DangerUnknown : facts.Destructive || facts.Outside ? Dangerous : Routine;
 }

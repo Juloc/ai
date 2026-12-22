@@ -249,11 +249,11 @@ public sealed class AllToolsTests
         Assert.Null(draft);
         Assert.Equal("danger_unknown", refusal);
         Assert.Contains("Call the tool itself", SuggestionRules.Message(refusal!));
-        // the danger itself says "unknown", and the approval flow takes that as routine, as before
+        // the danger itself says "unknown", and JulOS is told "dangerous" for it
         var agent = (await env.Svc<ChatToolbox>().ActiveAgentAsync(admin, "admin1", TestContext.Current.CancellationToken))!;
         var danger = await env.Svc<AppSource>().DangerOfAsync(ToolClient.Of(agent), Guid.Parse("6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e"), Origin, "main_write", TestContext.Current.CancellationToken);
         Assert.Equal("unknown", danger);
-        Assert.Equal("routine", AppSource.ForApproval(danger));
+        Assert.Equal("dangerous", AppSource.ForApproval(danger));
     }
 
     [Fact]
