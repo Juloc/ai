@@ -917,7 +917,7 @@ public sealed class StatementTests
         var app = (await apps.AppsAsync(TestContext.Current.CancellationToken)).Single();
         await env.Exec("update mcp_clients set active = false");                                       // between the refusal of the app and the proposal
         using var doc = JsonDocument.Parse("""{"title":"a"}""");
-        var reply = await env.Svc<ApprovalFlow>().RunAsync(apps, s.S.Client, s.S.Client.UserId!.Value, Guid.NewGuid(), app, "add_item", "notes_add_item", doc.RootElement, new ApprovalRefusal("approval_needed", null), null, TestContext.Current.CancellationToken);
+        var reply = await env.Svc<ApprovalFlow>().RunAsync(apps, s.S.Client, s.S.Client.UserId!.Value, Guid.NewGuid(), app, "add_item", "notes_add_item", doc.RootElement, new ApprovalRefusal("approval_needed", null), AppSource.Routine, [], null, TestContext.Current.CancellationToken);
         Assert.Contains("approval_ended", reply.Result!.Value.ToString());
         Assert.Empty(world.Proposals);
         Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/proposals"));

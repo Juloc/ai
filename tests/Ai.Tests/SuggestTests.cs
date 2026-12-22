@@ -415,7 +415,7 @@ public sealed partial class SuggestTests
         // the clock of this app runs two minutes behind JulOS's: the press is too old when it arrives
         env.Svc<ToolHttp>().Create = () => new HttpClient(world, disposeHandler: false);
         var clock = new SkewedClock(TimeSpan.FromMinutes(-2));
-        var runner = new SuggestionRunner(env.Svc<SuggestionStore>(), env.Svc<ChatToolbox>(), env.Svc<McpClientStore>(), env.Svc<JulosStatements>(), env.Svc<AppSource>(), env.Svc<ApprovedRun>(), clock, env.Svc<ILogger<SuggestionRunner>>());
+        var runner = new SuggestionRunner(env.Svc<SuggestionStore>(), env.Svc<ChatToolbox>(), env.Svc<McpClientStore>(), env.Svc<JulosStatements>(), env.Svc<AppSource>(), env.Svc<ApprovedRun>(), env.Svc<ChatMarks>(), clock, env.Svc<ILogger<SuggestionRunner>>());
         var card = await Seed(s.S);
         var answer = await runner.PressAsync(s.S.A, "sg-a", card, TestContext.Current.CancellationToken);
         Assert.Equal("failed", answer!.State);
