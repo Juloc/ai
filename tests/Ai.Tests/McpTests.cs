@@ -271,6 +271,8 @@ public sealed class McpTests
     {
         var (env, julos, id, key) = await SetupAsync(name: "Claude Code ü"); await using var _e = env;
         julos.WithNotes();
+        // both tools only read: after a first answer of this app a write would wait for the person (docs/CHAT.md, "Text of strangers")
+        julos.ListJson = """{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hosts_list","title":"Hosts","description":"List the hosts.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}},{"name":"host_status","title":"Status","description":"One host.","inputSchema":{"type":"object","properties":{"host":{"type":"string"}}},"annotations":{"readOnlyHint":true}}]}}""";
         var list = await J(await Rpc(env, key, List));
         var names = list.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
         Assert.Equal(["notes_hosts_list", "notes_host_status", McpRules.ApprovalWaitTool], names);          // the apps of JulOS's list, and the tool of this door itself

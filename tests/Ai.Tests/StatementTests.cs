@@ -175,7 +175,7 @@ public sealed class StatementTests
             {
                 if (stTool != method || stArgs != (ps.ValueKind == JsonValueKind.Object ? ps.GetRawText() : "{}")) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
                 if (method == "initialize") return Rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"notes\",\"version\":\"1\"}}}");
-                static string Tool(string name, bool destructive) => "{\"name\":\"" + name + "\",\"description\":\"d\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":" + (destructive ? "true" : "false") + "}}";
+                static string Tool(string name, bool destructive) => "{\"name\":\"" + name + "\",\"description\":\"d\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":" + (name == "read_items" ? "true" : "false") + ",\"destructiveHint\":" + (destructive ? "true" : "false") + "}}";
                 // a name too long to carry behind a prefix and one that is no name are in the list too: they must be left out
                 var tools = new[] { Tool("read_items", false), Tool("add_item", false), Tool("purge_items", false), Tool("delete_item", true), Tool(new string('x', 70), false), Tool("bad name!", false) };
                 return Rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + string.Join(",", tools) + "]}}");
