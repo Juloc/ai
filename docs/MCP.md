@@ -53,6 +53,8 @@ For every `initialize`, `tools/list` (every page of it) and `tools/call` this ap
 
 ## Approval of a write
 
+**After text of strangers every write asks** (docs/CHAT.md, "Text of strangers"): when the chat of the call is marked, or a call beside it (in the same answer of the model, or running at the same time) is reading such text, a tool that does not say `readOnlyHint: true` (unknown counts as a write), or that says `_meta.outside`, is **not sent to the app at all** before the person has allowed it. It goes straight to step 1 below and runs with the approved statement only. So a "yes for this chat", an automatic access or a freed tool at JulOS (which ignores `outside`) cannot run it. There is **no preview** on such a request: the preview is the app's answer to a call, and that call could run the write. JulOS has the tool and the arguments.
+
 The base's tool door answers a write with `approval_needed` (or `step_up_needed`) and what it would do (`preview`). Then, inside the same call:
 
 1. **Propose.** First the client, the person and the switch of the door are looked at (nothing is proposed for what cannot run). Then this app asks JulOS to propose the request to the person (`POST /api/tools/v1/proposals`: the arguments, the preview, the danger). JulOS hashes and seals the values; this app keeps none. The danger is `dangerous` when the app's list marks the tool `destructiveHint`, else `routine`; a wrong `routine` is caught by the app after the approval (`step_up_needed`) and the request is proposed again as dangerous, once. History: `approval_waiting`.

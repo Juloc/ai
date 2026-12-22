@@ -33,7 +33,7 @@ public sealed class ApprovalTiming
 public sealed record ApprovalRefusal(string Code, string? Preview);
 
 /// <summary>
-/// The approval of a write by a person (JulOS docs/TOOL-STATEMENTS.md, part 6; docs/MCP.md). The base's tool door refused a write with <c>approval_needed</c> (or <c>step_up_needed</c>); now this app
+/// The approval of a write by a person (JulOS docs/TOOL-STATEMENTS.md, part 6; docs/MCP.md). The base's tool door refused a write with <c>approval_needed</c> (or <c>step_up_needed</c>), or this app did not send it at all because the chat read text of strangers (<see cref="AppSource.CallAsync"/>); now this app
 /// <list type="number">
 /// <item>asks JulOS to propose the request to the person (<see cref="JulosStatements.ProposeAsync"/>: JulOS hashes and seals the values; this app keeps none) and writes <c>approval_waiting</c>;</item>
 /// <item>WAITS INSIDE THE CALL until the person answers (a long poll of at most 25 seconds at a time; the request expires <see cref="RequestLife"/> after it was made, decision D-2 of 15 Dec: it is then ended at JulOS and nothing runs), telling the agent with a progress notice at least every 60 seconds;</item>
@@ -102,10 +102,10 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
 
     // ---- inside the agent's call ----
 
-    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, IMcpProgress? progress, CancellationToken ct)
+    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IMcpProgress? progress, CancellationToken ct)
     {
         var who = ToolClient.Of(client);
-        var danger = refusal.Code == NeedsStepUp ? "dangerous" : AppSource.ForApproval(await app.DangerOfAsync(who, sub, target.Origin, tool, ct));
+        var danger = refusal.Code == NeedsStepUp ? "dangerous" : listed;          // what the app's list says (the caller read it), and the app's own word on top
         for (var attempt = 0; attempt < 2; attempt++)
         {
             // nothing is proposed for a client that was blocked, expired or switched off meanwhile, or whose person changed (the person would be asked for what cannot run)

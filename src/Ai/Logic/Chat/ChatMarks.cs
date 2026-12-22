@@ -28,6 +28,43 @@ public sealed class ChatMarks(DataSources data, TimeProvider time)
     /// <summary>How long the marks of calls without a session count (they cannot be told apart by chat).</summary>
     public static readonly TimeSpan ClientLife = TimeSpan.FromHours(24);
 
+    private readonly Lock _gate = new();
+    private readonly List<Flight> _flights = [];
+
+    /// <summary>
+    /// A call of this chat begins (registered at once, before anything is awaited). It says with <see cref="Flight.Reads"/> what text of strangers it is about to read, and a write that runs beside it waits for that word
+    /// (<see cref="Flight.BesideAsync"/>): so a read and a write of one batch never race past each other. Kept in memory only; the mark itself is written before the answer is handed out, and only then is the call gone.
+    /// </summary>
+    public Flight Enter(MarkScope scope)
+    {
+        var flight = new Flight(this, scope.Conversation ?? scope.ClientId);
+        lock (_gate) _flights.Add(flight);
+        return flight;
+    }
+
+    public sealed class Flight(ChatMarks owner, Guid chat) : IDisposable
+    {
+        private readonly TaskCompletionSource<string?> _reads = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Guid Chat => chat;
+
+        /// <summary>What this call reads of strangers ("app/tool"), or null. Said once, before the call waits for others.</summary>
+        public void Reads(string? foreignSource) => _reads.TrySetResult(foreignSource);
+
+        /// <summary>The text of strangers the calls beside this one are reading now.</summary>
+        public async Task<IReadOnlyList<string>> BesideAsync(CancellationToken ct)
+        {
+            Flight[] others;
+            lock (owner._gate) others = [.. owner._flights.Where(f => f != this && f.Chat == chat)];
+            return [.. (await Task.WhenAll(others.Select(f => f._reads.Task)).WaitAsync(ct)).OfType<string>().Distinct()];
+        }
+
+        public void Dispose()
+        {
+            _reads.TrySetResult(null);
+            lock (owner._gate) owner._flights.Remove(this);
+        }
+    }
+
     /// <summary>A source list keeps the first three and the latest three.</summary>
     private static string Append(string list, string value) =>
         $"case when {value} = any({list}) then {list} when cardinality({list}) < 6 then {list} || {value} else ({list})[1:3] || ({list})[5:6] || {value} end";

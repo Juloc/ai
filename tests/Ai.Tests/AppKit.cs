@@ -46,7 +46,24 @@ internal sealed class AppKit : IAsyncDisposable
         await using (var source = NpgsqlDataSource.Create(admin)) await using (var cmd = source.CreateCommand($"create schema {kit._schema}")) await cmd.ExecuteNonQueryAsync();
         var connection = new NpgsqlConnectionStringBuilder(admin) { SearchPath = kit._schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
         kit._data = NpgsqlDataSource.Create(connection);
-        kit.App = AiHost.Build([], b =>
+        kit._start = () => kit.BuildAsync(connection, background, more, replace);
+        await kit._start();
+        return kit;
+    }
+
+    private Func<Task> _start = null!;
+
+    /// <summary>The app stops and starts again on the same database: nothing it held in memory is left.</summary>
+    public async Task RestartAsync()
+    {
+        Client.Dispose();
+        await App.DisposeAsync();
+        await _start();
+    }
+
+    private async Task BuildAsync(string connection, bool background, Action<WebApplicationBuilder>? more, Action<IServiceCollection>? replace)
+    {
+        App = AiHost.Build([], b =>
         {
             b.Configuration["BASE_DB"] = connection;
             b.Configuration["BASE_SECRET_KEY"] = Key;
@@ -57,9 +74,8 @@ internal sealed class AppKit : IAsyncDisposable
             b.Services.AddTransient<IStartupFilter, ClientFilter>();
             if (!background && BackgroundWork.Length > 0 || replace is not null) b.Host.UseServiceProviderFactory(new WithoutBackgroundWork(background ? [] : BackgroundWork, replace));
         });
-        await AiHost.StartAsync(kit.App);
-        kit.Client = kit.App.GetTestClient();
-        return kit;
+        await AiHost.StartAsync(App);
+        Client = App.GetTestClient();
     }
 
     /// <summary>Takes the listed hosted services out of the registrations at the moment the container is made, after the app has registered everything (so the app's own Build need not know).</summary>

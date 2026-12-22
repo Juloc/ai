@@ -227,7 +227,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     /// Runs one tool the model asked for. <paramref name="name"/> is the original name (the engine mapped it back; a name that is not in the list of this turn is <c>unknown_tool</c> and its text never reaches the history). A write waits for the
     /// person inside this call (<paramref name="progress"/> hears the request id at once). Nothing is ever thrown for a source that fails: the model is told.
     /// </summary>
-    public async Task<ChatToolResult> CallAsync(ChatToolSet set, string? name, string argumentsJson, IMcpProgress progress, CancellationToken ct)
+    public async Task<ChatToolResult> CallAsync(ChatToolSet set, string? name, string argumentsJson, IMcpProgress progress, CancellationToken ct, IReadOnlyList<string>? batch = null)
     {
         if (set.Client is not { } client) return new ChatToolResult("blocked", "Tools are not available in this chat.");
         if (name is null || set.Tools.All(t => t.Name != name))
@@ -243,7 +243,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         SourceReply reply;
         try
         {
-            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct, set.Tools.First(t => t.Name == name).Facts);
+            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct, set.Tools.First(t => t.Name == name).Facts, batch);
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }
@@ -254,6 +254,10 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var described = Describe(reply, name);
         return described.State is "ok" or "error" && set.Tools.First(t => t.Name == name).Transient ? described with { Transient = true } : described;
     }
+
+    /// <summary>The source of a call that reads text of strangers ("mail/read_mail"), or null: what a write of the same answer of the model has to know before either runs.</summary>
+    public static string? ForeignRead(ChatToolSet set, string? name) =>
+        set.Tools.FirstOrDefault(t => t.Name == name) is { Facts: { ReadOnly: not false } facts } && McpRules.SplitAppTool(name) is { } split && ForeignTools.Is(split.Prefix, split.Tool, facts) ? ChatRules.Source(name) : null;
 
     /// <summary>True when an object carries <c>"_meta": {"transient": true}</c> (a list entry or a result, TOOL-01).</summary>
     internal static bool IsTransient(JsonElement e) =>

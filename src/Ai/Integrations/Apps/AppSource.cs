@@ -33,8 +33,6 @@ public interface IAppCaller
     /// <summary>One call of the tool <paramref name="tool"/> with a fresh statement for exactly these arguments (<paramref name="proposal"/>: the approved request to use up), and the call of the app with it. Nothing is repeated.</summary>
     Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct);
 
-    /// <summary>What the app says about the tool in its full list: <c>dangerous</c> when it marks it destructive, <c>routine</c> when it lists it without, and <see cref="AppSource.DangerUnknown"/> when that could not be read (the app or the tool is not there, a page failed, too many pages).</summary>
-    Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct);
 }
 
 /// <summary>
@@ -261,9 +259,13 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     /// <summary>
     /// The call of an agent: one call with a fresh statement. When the app asks for the person's approval (<c>approval_needed</c>, <c>step_up_needed</c>) the call goes on in <see cref="ApprovalFlow"/>: the request waits for the person INSIDE this call.
     /// <paramref name="known"/> is what the chat's own tool list says about the tool; without it (the door of the agents) the app's full list is read first. An answer of the app marks the chat (<see cref="ChatMarks"/>) BEFORE it is given back.
+    /// <para><b>The wall:</b> a write (a tool that does not say <c>readOnlyHint: true</c>, or that gives something out) of a chat that read text of strangers is NOT sent to the app first: it goes straight to the approval of the person,
+    /// so no "yes for this chat", no automatic access and no freed tool at JulOS can run it. <paramref name="batch"/> names the text of strangers the other calls of the model's same answer are about to read.</para>
     /// </summary>
-    public async Task<SourceReply> CallAsync(McpClient client, AppRef app, string tool, string shownName, JsonElement arguments, IMcpProgress? progress, CancellationToken ct, ToolFacts? known = null)
+    public async Task<SourceReply> CallAsync(McpClient client, AppRef app, string tool, string shownName, JsonElement arguments, IMcpProgress? progress, CancellationToken ct, ToolFacts? known = null, IReadOnlyList<string>? batch = null)
     {
+        var scope = MarkScope.Of(client);
+        using var flight = marks.Enter(scope);
         if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return SourceReply.Refusal(JulosCodes.NotPermitted);
         var who = ToolClient.Of(client);
         var facts = known;
@@ -272,11 +274,26 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             (facts, var refused) = await FactsAsync(who, sub, app, tool, ct);
             if (refused is not null) return SourceReply.Refusal(refused);          // JulOS releases nothing for this app: the call would be refused too
         }
-        var scope = MarkScope.Of(client);
-        var reply = await CallOnceAsync(who, sub, app, tool, arguments, null, ct);
-        if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, progress, ct);
+        var source = ChatRules.Source(shownName);
+        var foreign = ForeignTools.Is(app.Prefix, tool, facts);
+        flight.Reads(foreign && facts.ReadOnly != false ? source : null);
+
+        IReadOnlyList<string> pushed = [];          // the text of strangers this write could come from
+        if (facts.ReadOnly != true || facts.Outside)
+        {
+            var beside = await flight.BesideAsync(ct);          // the calls beside first, the marks after: a read that ends in between has written its mark before it left
+            pushed = [.. (await marks.ReadingAsync(scope, ct)).Foreign.Union(beside).Union(batch ?? [])];
+        }
+
+        SourceReply reply;
+        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), progress, ct);
+        else
+        {
+            reply = await CallOnceAsync(who, sub, app, tool, arguments, null, ct);
+            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), progress, ct);
+        }
         if (!FromApp(reply)) return reply;
-        try { await marks.AddAsync(scope, ChatRules.Source(shownName), ForeignTools.Is(app.Prefix, tool, facts), CancellationToken.None); }
+        try { await marks.AddAsync(scope, source, foreign, CancellationToken.None); }
         catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException)
         {
             log.LogError(e, "Apps: the mark of a chat could not be written; the answer is held back");

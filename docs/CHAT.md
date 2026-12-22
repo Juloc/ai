@@ -72,6 +72,8 @@ Whatever comes from apps, mails, files, web pages or tool answers is content for
 
 **The marks** (`ChatMarks`): `read_sources` (every app whose answer reached the model) and `foreign_sources` (those with text of strangers), as "app/tool", the first three and the latest three, never a content. A chat with a foreign source is **marked** for its whole life. Kept on the conversation of the built-in chat, on the chat of an agent (`mcp_chats`), and for a call without a session on the agent itself, where it counts 24 hours; an agent's chat also counts what its agent read without a session, and a call without a session counts everything its agent read in 24 hours. The mark is written **before** the answer is handed out (when it cannot be written, the answer is held back). No service, tool or page removes one. A chat that goes on from a daily note starts marked (`ai/daily_note`); a chat with such rows from before the marks is marked at its next turn.
 
+**The wall.** In a marked chat a write is not sent to the app before the person allowed it (docs/MCP.md, "Approval of a write"), also when JulOS would run it without a question. This holds for the built-in chat and for agents, and for a write that stands beside such a read in one answer of the model, whatever their order. Reads run as before. A write before any such read runs as before.
+
 ## Usage and limits
 
 Every call of the model in a turn is booked per person under the built-in app **Chat** (`ai_usage` and `ai_usage_person`), so the usage page shows it and the limits per person (day and month) apply across all apps. A budget that is used up refuses the next turn (429) or ends the running one (`budget_exceeded`); a running turn holds its estimated tokens like a gateway call does.

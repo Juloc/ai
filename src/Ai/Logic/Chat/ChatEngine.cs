@@ -245,8 +245,11 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
 
             // ---- the tools the model called ----
             messages.Add(new AiMessage("assistant", ChatRules.Clean(text.ToString()), ToolCalls: [.. calls]));
-            foreach (var call in calls)
+            // the calls of one answer that read text of strangers: a write beside them asks the person, whatever their order
+            var reads = calls.Select(c => ChatToolbox.ForeignRead(tools, tools.Names.Original(c.Name))).ToList();
+            for (var index = 0; index < calls.Count; index++)
             {
+                var call = calls[index];
                 var original = tools.Names.Original(call.Name);
                 var shown = original ?? (call.Name.Length > 100 ? call.Name[..100] : call.Name);
                 if (memoryTool && original == MemoryRules.ToolName)
@@ -287,7 +290,7 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
                 }
                 w.TryWrite(new ChatToolStep(shown, "running"));
                 ChatToolResult outcome;
-                try { outcome = await toolbox.CallAsync(tools, original, call.ArgumentsJson, new ToolProgress(w, shown), ct); }
+                try { outcome = await toolbox.CallAsync(tools, original, call.ArgumentsJson, new ToolProgress(w, shown), ct, [.. reads.Where((read, i) => read is not null && i != index).OfType<string>()]); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     // the person left (or the turn ran too long): the step is kept as ended, so the history stays whole; a request that waits is the worker's now
