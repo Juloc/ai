@@ -221,6 +221,41 @@ public sealed class AllToolsTests
         Assert.Contains("no room", ToolTexts(env.Fake.Requests[1]));
     }
 
+    [Theory]
+    [InlineData("missing")]          // the full list does not hold the tool
+    [InlineData("fails")]          // a page of the full list fails
+    [InlineData("endless")]          // the cursor never ends: more pages than are read
+    [InlineData("ok")]          // the full list holds it, routine: a card is made
+    public async Task A_card_is_made_only_for_a_tool_the_app_says_is_routine(string mode)
+    {
+        var (env, julos, admin) = await ChatSetup(); await using var _e = env;
+        var write = Tool("main_write", "Write something.");
+        julos.ListFor = body =>
+        {
+            using var doc = JsonDocument.Parse(body);
+            var all = doc.RootElement.GetProperty("params").TryGetProperty("all", out var a) && a.ValueKind == JsonValueKind.True;
+            if (!all || mode == "ok") return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + write + "]}}";
+            return mode switch
+            {
+                "fails" => "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"boom\"}}",
+                "endless" => "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + Tool("other", "Other.") + "],\"nextCursor\":\"more\"}}",
+                _ => "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + Tool("other", "Other.") + "]}}",
+            };
+        };
+        var set = await env.Svc<ChatToolbox>().OpenAsync(admin, "admin1", TestContext.Current.CancellationToken);
+        Assert.Contains(set.Tools, t => t.Name == "notes_main_write");
+        var (draft, refusal) = await env.Svc<SuggestionIntake>().PrepareAsync(admin, set, """{"tool":"notes_main_write","title":"Write it","arguments":{}}""", TestContext.Current.CancellationToken);
+        if (mode == "ok") { Assert.NotNull(draft); Assert.Null(refusal); return; }
+        Assert.Null(draft);
+        Assert.Equal("danger_unknown", refusal);
+        Assert.Contains("Call the tool itself", SuggestionRules.Message(refusal!));
+        // the danger itself says "unknown", and the approval flow takes that as routine, as before
+        var agent = (await env.Svc<ChatToolbox>().ActiveAgentAsync(admin, "admin1", TestContext.Current.CancellationToken))!;
+        var danger = await env.Svc<AppSource>().DangerOfAsync(ToolClient.Of(agent), Guid.Parse("6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e"), Origin, "main_write", TestContext.Current.CancellationToken);
+        Assert.Equal("unknown", danger);
+        Assert.Equal("routine", AppSource.ForApproval(danger));
+    }
+
     [Fact]
     public async Task find_tools_called_twice_in_one_turn_lists_the_apps_once()
     {
