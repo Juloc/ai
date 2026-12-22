@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.11 (2026-12-22, dev release)
+
+- Base 2.0.1-dev.71. Database: the addition 011 of the base (large AI orders) besides 026 below; dump first. Update both images together (`ai` and its Codex container).
 - Database: two small additions (026: the switch "only free models" at a provider and each person's starred models); nothing is changed or removed. Dump first.
 - **Connecting a provider takes one button.** Paste the key and press "Verbinden": the app tests the key, stores it only when the test is good and turns the provider on. A wrong key stays in the dialog with a plain sentence. A link leads to the page where the key is made. Anbieter verbinden: Schlüssel einfügen, ein Knopf, fertig.
 - **Choosing a model is quick with hundreds of models:** search, groups by provider (OpenRouter by vendor), a badge "Gratis", your starred and last used models and a few suggestions at the top; the same for the default model and the daily note, and search on the models page. Modellwahl mit Suche, Gruppen, Sternen und Vorschlägen.
