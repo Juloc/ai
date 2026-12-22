@@ -20,3 +20,6 @@ Every tool has an English line in `src/Ai/Texts/tools.en.txt` (one line per argu
 | `clear_memory` | write (to the bin) | dangerous | `restore_all_memory` with the number it answers |
 | `read_daily_note_today` (main), `read_daily_note_settings` | read | | |
 | `save_daily_note` | write | routine | |
+| `read_mcp`, `read_mcp_client` | read, the key only as its last four characters | | |
+| `block_mcp_client`, `delete_mcp_client`, `disable_mcp` | write, takes rights away | dangerous | only the person lets an agent in or switches it on again |
+| `cancel_mcp_approval` | write, ends a request that waits | routine | |
