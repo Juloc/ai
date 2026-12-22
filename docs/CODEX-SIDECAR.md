@@ -86,6 +86,16 @@ Codex serves apps only while its self-test is green, for the pinned version and 
 
 The manual check button stays for the local mode only.
 
+## The picture call (`CodexBridge.DrawAsync`)
+
+One picture from a text and at most 4 reference pictures (png, jpeg, webp; 8 MiB decoded together). Same sign-in check, connection, read-only thread without approvals and fail-closed check as a text call (docs/MEDIA-PLAN.md section 2 has the proof with the real program).
+
+- **Only this call** switches `image_generation` on and offers the tool directly (`features.code_mode.direct_only_tool_namespaces = ["image_gen"]`); `code_mode_host`, the shell, files, search and every other feature stay off, also here. A text call is unchanged, and an `imageGeneration` item there still ends the turn.
+- The references go into the message as `data:` addresses, so no file is written. The picture comes back as Base64 in the item.
+- **No files of the container:** the model could name a local file as a reference; the finished item lists such files (`inputImages`), and a picture made from one is refused.
+- Refused too: a second picture, any other tool, a failed or empty result, more than 20 MiB, bytes that are not PNG, JPEG or WebP (the media type comes from these first bytes, never from the program). The plan's limit is `plan_limit`.
+- The longest line the bridge reads is 28 MiB (a picture of 20 MiB is about 27 MiB of Base64).
+
 ## Image `ghcr.io/juloc/julos-codex:X.Y.Z` (`deploy/codex/Dockerfile`)
 
 - Base `debian:13-slim` with `python3-minimal` and `ca-certificates`.
