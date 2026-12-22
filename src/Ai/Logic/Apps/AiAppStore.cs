@@ -9,16 +9,17 @@ namespace Ai;
 /// </summary>
 public sealed class AiAppStore(DataSources data, TimeProvider time)
 {
-    public const string Columns = "id, name, key_hint, active, allowed, daily_tokens, monthly_tokens, rate_per_minute, allow_files, created_at, last_used_at, scopes, sensitive, fallback_model, speech_day_chars, speech_month_chars";
+    public const string Columns = "id, name, key_hint, active, allowed, daily_tokens, monthly_tokens, rate_per_minute, allow_files, created_at, last_used_at, scopes, sensitive, fallback_model, speech_day_chars, speech_month_chars, image_day, image_month";
 
     /// <summary>How many columns <see cref="Columns"/> has: a statement that adds its own reads them from this position.</summary>
-    public const int ColumnCount = 16;
+    public const int ColumnCount = 18;
 
     /// <summary>Reads the columns of <see cref="Columns"/> from the position <paramref name="o"/>.</summary>
     public static AiApp Read(NpgsqlDataReader r, int o = 0) => new(r.GetGuid(o), r.GetString(o + 1), r.GetString(o + 2), r.GetBoolean(o + 3), r.GetFieldValue<string[]>(o + 4),
         r.IsDBNull(o + 5) ? null : r.GetInt64(o + 5), r.IsDBNull(o + 6) ? null : r.GetInt64(o + 6), r.GetInt32(o + 7), r.GetBoolean(o + 8), r.GetFieldValue<DateTimeOffset>(o + 9),
         r.IsDBNull(o + 10) ? null : r.GetFieldValue<DateTimeOffset>(o + 10), r.GetFieldValue<string[]>(o + 11), r.GetBoolean(o + 12), r.IsDBNull(o + 13) ? null : r.GetString(o + 13),
-        r.IsDBNull(o + 14) ? null : r.GetInt64(o + 14), r.IsDBNull(o + 15) ? null : r.GetInt64(o + 15));
+        r.IsDBNull(o + 14) ? null : r.GetInt64(o + 14), r.IsDBNull(o + 15) ? null : r.GetInt64(o + 15),
+        r.IsDBNull(o + 16) ? null : r.GetInt64(o + 16), r.IsDBNull(o + 17) ? null : r.GetInt64(o + 17));
 
     /// <summary>The app of a key, or null. Every stored hash is compared (the same time for a hit and a miss); a blocked app is an app too.</summary>
     public async Task<AiApp?> FindByKeyAsync(string key, CancellationToken ct = default)

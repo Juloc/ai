@@ -6,7 +6,7 @@ namespace Ai.Integrations;
 /// Ein Anbieter ohne Netz und ohne Konto: antwortet mit dem Echo der letzten Nachricht, in Stuecken, und nennt einen Verbrauch. Er ist fuer Tests und fuer das Ausprobieren auf einem
 /// Entwicklungs-Stack da und wird nur mit JULOS_AI_FAKE=on eingetragen (sonst gibt es ihn nicht). Besondere Woerter in der Nachricht: "FAIL" (Fehler), "SLOW" (wartet, bis abgebrochen wird).
 /// </summary>
-public sealed class FakeAiProvider : IAiProvider, ISpeechProvider
+public sealed class FakeAiProvider : IAiProvider, ISpeechProvider, IPictureProvider
 {
     public string Id => "fake";
     /// <summary>Tests switch it off to see a provider that takes no PDFs (unsupported_input).</summary>
@@ -53,15 +53,34 @@ public sealed class FakeAiProvider : IAiProvider, ISpeechProvider
     public async Task<AiSound> SpeakAsync(AiSpeechRequest request, CancellationToken ct)
     {
         lock (Spoken) Spoken.Add(request);
-        if (request.Text.Contains("FAIL", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Der Anbieter meldet einen Fehler.");
-        if (request.Text.Contains("BROKEN", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Die Antwort des Anbieters ist kein Ton.") { Answered = true };
-        if (request.Text.Contains("TIMEOUT", StringComparison.Ordinal)) throw new AiProviderException("timeout", "Zeit");
-        if (request.Text.Contains("SLOW", StringComparison.Ordinal))
+        await Misbehave(request.Text, "Die Antwort des Anbieters ist kein Ton.", ct);
+        return new AiSound([1, 2, 3, 4], request.Format == "mp3" ? "audio/mpeg" : "audio/pcm");
+    }
+
+    // ---- pictures: the chat models draw; a few bytes that begin like a PNG ----
+    public static readonly byte[] Picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    /// <summary>The picture requests that reached DrawAsync, newest last.</summary>
+    public List<AiPictureRequest> Drawn { get; } = [];
+
+    /// <summary>Words in the prompt as for speech. The answer names a token use, which a picture call must not book.</summary>
+    public async Task<AiPicture> DrawAsync(AiPictureRequest request, CancellationToken ct)
+    {
+        lock (Drawn) Drawn.Add(request);
+        await Misbehave(request.Prompt, "Die Antwort des Anbieters ist kein Bild.", ct);
+        return new AiPicture("image/png", Picture, new AiUsage(100, 200));
+    }
+
+    private async Task Misbehave(string words, string unusable, CancellationToken ct)
+    {
+        if (words.Contains("FAIL", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Der Anbieter meldet einen Fehler.");
+        if (words.Contains("BROKEN", StringComparison.Ordinal)) throw new AiProviderException("provider_error", unusable) { Answered = true };
+        if (words.Contains("TIMEOUT", StringComparison.Ordinal)) throw new AiProviderException("timeout", "Zeit");
+        if (words.Contains("SLOW", StringComparison.Ordinal))
         {
             try { await Task.Delay(Timeout.Infinite, ct); }
             catch (OperationCanceledException) { Interlocked.Increment(ref Aborted); throw; }
         }
-        return new AiSound([1, 2, 3, 4], request.Format == "mp3" ? "audio/mpeg" : "audio/pcm");
     }
 
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)

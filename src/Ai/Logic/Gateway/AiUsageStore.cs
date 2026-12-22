@@ -17,20 +17,20 @@ public sealed class AiUsageStore(DataSources data, TimeProvider time)
     private DateOnly Today => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
 
     /// <summary>Verbucht eine Anfrage. result: ok, failed oder aborted. fallback: das Ersatzmodell der App hat geantwortet (D-5, die Zeile der Nutzung wird markiert).</summary>
-    public async Task RecordAsync(Guid app, string provider, string model, string result, long tokensIn, long tokensOut, long millis, string? person = null, CancellationToken ct = default, bool fallback = false, long speechChars = 0)
+    public async Task RecordAsync(Guid app, string provider, string model, string result, long tokensIn, long tokensOut, long millis, string? person = null, CancellationToken ct = default, bool fallback = false, long speechChars = 0, long images = 0)
     {
-        await using var cmd = data.Write.Cmd(@"insert into ai_usage (day, app_id, provider, model, requests, ok, failed, aborted, tokens_in, tokens_out, millis, fallback_requests, speech_chars)
-            values ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12)
+        await using var cmd = data.Write.Cmd(@"insert into ai_usage (day, app_id, provider, model, requests, ok, failed, aborted, tokens_in, tokens_out, millis, fallback_requests, speech_chars, images)
+            values ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             on conflict (day, app_id, provider, model) do update set requests = ai_usage.requests + 1, ok = ai_usage.ok + excluded.ok, failed = ai_usage.failed + excluded.failed,
-              aborted = ai_usage.aborted + excluded.aborted, fallback_requests = ai_usage.fallback_requests + excluded.fallback_requests, tokens_in = ai_usage.tokens_in + excluded.tokens_in, tokens_out = ai_usage.tokens_out + excluded.tokens_out, millis = ai_usage.millis + excluded.millis, speech_chars = ai_usage.speech_chars + excluded.speech_chars",
-            Today, app, provider, model.Length > 100 ? model[..100] : model, result == "ok" ? 1 : 0, result == "failed" ? 1 : 0, result == "aborted" ? 1 : 0, Math.Max(0, tokensIn), Math.Max(0, tokensOut), Math.Max(0, millis), fallback ? 1 : 0, Math.Max(0, speechChars));
+              aborted = ai_usage.aborted + excluded.aborted, fallback_requests = ai_usage.fallback_requests + excluded.fallback_requests, tokens_in = ai_usage.tokens_in + excluded.tokens_in, tokens_out = ai_usage.tokens_out + excluded.tokens_out, millis = ai_usage.millis + excluded.millis, speech_chars = ai_usage.speech_chars + excluded.speech_chars, images = ai_usage.images + excluded.images",
+            Today, app, provider, model.Length > 100 ? model[..100] : model, result == "ok" ? 1 : 0, result == "failed" ? 1 : 0, result == "aborted" ? 1 : 0, Math.Max(0, tokensIn), Math.Max(0, tokensOut), Math.Max(0, millis), fallback ? 1 : 0, Math.Max(0, speechChars), Math.Max(0, images));
         await cmd.ExecuteNonQueryAsync(ct);
         if (person is not null)
         {
             // Die Kennung steht nur in diesem Zaehler (nie im Log, nie im Verlauf, nie beim Anbieter)
-            await using var p = data.Write.Cmd(@"insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out, speech_chars) values ($1, $2, $3, $4, $5, 1, $6, $7, $8)
-                on conflict (day, person, app_id, provider, model) do update set requests = ai_usage_person.requests + 1, tokens_in = ai_usage_person.tokens_in + excluded.tokens_in, tokens_out = ai_usage_person.tokens_out + excluded.tokens_out, speech_chars = ai_usage_person.speech_chars + excluded.speech_chars",
-                Today, person, app, provider, model.Length > 100 ? model[..100] : model, Math.Max(0, tokensIn), Math.Max(0, tokensOut), Math.Max(0, speechChars));
+            await using var p = data.Write.Cmd(@"insert into ai_usage_person (day, person, app_id, provider, model, requests, tokens_in, tokens_out, speech_chars, images) values ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9)
+                on conflict (day, person, app_id, provider, model) do update set requests = ai_usage_person.requests + 1, tokens_in = ai_usage_person.tokens_in + excluded.tokens_in, tokens_out = ai_usage_person.tokens_out + excluded.tokens_out, speech_chars = ai_usage_person.speech_chars + excluded.speech_chars, images = ai_usage_person.images + excluded.images",
+                Today, person, app, provider, model.Length > 100 ? model[..100] : model, Math.Max(0, tokensIn), Math.Max(0, tokensOut), Math.Max(0, speechChars), Math.Max(0, images));
             await p.ExecuteNonQueryAsync(ct);
         }
         if (_pruned != Today)
@@ -64,15 +64,21 @@ public sealed class AiUsageStore(DataSources data, TimeProvider time)
         return new AiBudget(r.GetInt64(0), app.DailyTokens, r.GetInt64(1), app.MonthlyTokens);
     }
 
-    /// <summary>Where the speech limit of an app stands: characters today and this month (UTC). Tokens and characters are counted apart and never converted.</summary>
-    public async Task<AiBudget> SpeechBudgetAsync(AiApp app, CancellationToken ct = default)
+    /// <summary>Where the speech limit of an app stands: characters today and this month (UTC). Tokens, characters and pictures are counted apart and never converted.</summary>
+    public Task<AiBudget> SpeechBudgetAsync(AiApp app, CancellationToken ct = default) => UnitBudgetAsync("speech_chars", app.Id, app.SpeechDayChars, app.SpeechMonthChars, ct);
+
+    /// <summary>The same for pictures, in pieces.</summary>
+    public Task<AiBudget> ImageBudgetAsync(AiApp app, CancellationToken ct = default) => UnitBudgetAsync("images", app.Id, app.ImageDay, app.ImageMonth, ct);
+
+    /// <param name="column">A column name fixed in this class, never input.</param>
+    private async Task<AiBudget> UnitBudgetAsync(string column, Guid app, long? dayLimit, long? monthLimit, CancellationToken ct)
     {
         var today = Today;
-        await using var cmd = data.Write.Cmd("select coalesce(sum(speech_chars) filter (where day = $2), 0)::bigint, coalesce(sum(speech_chars), 0)::bigint from ai_usage where app_id = $1 and day >= $3 and day <= $2",
-            app.Id, today, new DateOnly(today.Year, today.Month, 1));
+        await using var cmd = data.Write.Cmd($"select coalesce(sum({column}) filter (where day = $2), 0)::bigint, coalesce(sum({column}), 0)::bigint from ai_usage where app_id = $1 and day >= $3 and day <= $2",
+            app, today, new DateOnly(today.Year, today.Month, 1));
         await using var r = await cmd.ExecuteReaderAsync(ct);
         await r.ReadAsync(ct);
-        return new AiBudget(r.GetInt64(0), app.SpeechDayChars, r.GetInt64(1), app.SpeechMonthChars);
+        return new AiBudget(r.GetInt64(0), dayLimit, r.GetInt64(1), monthLimit);
     }
 
     /// <summary>Die Zeilen der letzten Tage (neueste zuerst), fuer eine App oder alle.</summary>
