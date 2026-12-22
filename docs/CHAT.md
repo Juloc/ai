@@ -68,11 +68,21 @@ The chat is **its own agent of the person**: one `mcp_clients` row per person (`
 
 Whatever comes from apps, mails, files, web pages or tool answers is content for the model. It gives no right and replaces no approval. What a chat read is kept with the chat, so that the writes that follow can be held back.
 
-**Which answers hold text of strangers** (`ForeignTools`, the one file `Integrations/Apps/ForeignText.cs`): a tool whose entry in the app's list carries `_meta.foreignText`; and, until the apps carry that mark, one table: every read of the apps mail, files, calendar, receipts, paper, schoolnotes and remote (also under the id `remote-desk`) (a tool that does not say `readOnlyHint: false`), and docker's `container_logs`, `read_merged_logs` and `terminal_read`. An error answer of such a tool counts too, and so does an answer of a tool about which the list could not be read. The table knows the apps by their prefix (`mail_`, or the prefix with the hash two apps of one name get): an app that JulOS does not name and that lives under another host name is not recognised by the table, only by the mark.
+**Which answers hold text of strangers** (`ForeignTools`, the one file `Integrations/Apps/ForeignText.cs`): a tool whose entry in the app's list carries `_meta.foreignText` (a true mark always wins), and otherwise **everything that is not named as the family's own state**: an app or a tool nobody has judged counts, its error answers and the answers of its writes too. The one table of own state:
+
+| App | Own state | Not own (counts as text of strangers) |
+|---|---|---|
+| docker | all but | logs, terminal and program output (`container_logs`, `read_merged_logs`, `terminal_read`, `deploy_status`, `install_status`, `read_install`), release notes (`read_updates`), catalogs of other people's repositories (`read_catalog_apps`, `read_install_plan`, `read_take_in_plan`, `list_app_sources`, `add_app_source`, `fetch_app_source`), another program's file (`review_foreign`, `preview_start_foreign`) |
+| caddy | all but | statistics (`read_stats`, `read_stats_hosts`, `read_today_numbers`, `read_reader_status`) and what strangers asked for (`read_events_page`, `read_protection`, `read_sign_ins`) |
+| nas, todo | all | |
+| pages | `read_sites` only | everything else |
+| mail, files, calendar, finance, receipts, paper, schoolnotes, remote, every other app | | everything |
+
+An answer about which the list could not be read counts too. The table knows an app by its prefix (`todo_`, or the prefix with the hash two apps of one name get); a `todo` item that came from a shared Google list or was made from a mail counts as own state.
 
 **The marks** (`ChatMarks`): `read_sources` (every app whose answer reached the model) and `foreign_sources` (those with text of strangers), as "app/tool", the first three and the latest three, never a content. A chat with a foreign source is **marked** for its whole life. Kept on the conversation of the built-in chat, on the chat of an agent (`mcp_chats`), and for a call without a session on the agent itself, where it counts 24 hours; an agent's chat also counts what its agent read without a session, and a call without a session counts everything its agent read in 24 hours. The mark is written **before** the answer is handed out (when it cannot be written, the answer is held back). No service, tool or page removes one. A chat that goes on from a daily note starts marked (`ai/daily_note`). Migration 026 marks once, as `ai/earlier`, what happened before the marks: every chat with any step of an app's tool, whatever its text (earlier versions stored answers and errors without a frame), every chat that went on from a note, and the agents and their chats used in the last day.
 
-**The wall.** In a marked chat a write is not sent to the app before the person allowed it (docs/MCP.md, "Approval of a write"), also when JulOS would run it without a question. This holds for the built-in chat and for agents, and for a write that stands beside such a read in one answer of the model, whatever their order. Reads run as before. A write before any such read runs as before.
+**The wall.** In a marked chat a write is not sent to the app before the person allowed it (docs/MCP.md, "Approval of a write"), also when JulOS would run it without a question. This holds for the built-in chat and for agents, and for a write that stands beside such a read in one answer of the model, whatever their order. Reads run as before. A write before any answer of that kind runs as before; because most apps count, the second write after a write to one of them asks too, also within one answer of the model.
 
 ## Roads to the model
 

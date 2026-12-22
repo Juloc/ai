@@ -13,7 +13,7 @@
 - **No frame makes a model immune.** A model can still do what a mail, a file name or a web page tells it, however the text is marked. The frame only helps it to tell content from the person's words.
 - **The wall is the approval.** A write reaches an app only through the app's own gate (base) and, where the gate asks, through the person's yes at JulOS. This app adds: after text of strangers a write is not sent before the person allowed it, and the card says where the push came from. The person still has to read the card.
 - **What an agent reads outside this app we cannot see.** An agent's own web tools, its own files or another MCP server leave no mark here: a chat that was pushed from there looks clean, and its writes follow the rules of JulOS alone.
-- **What counts as text of strangers** is the app's mark `_meta.foreignText`, and until the apps carry it a table by app name (docs/CHAT.md). An app or a tool in neither is taken for the family's own text.
+- **What counts as text of strangers:** everything, except what one table names as the family's own state (docs/CHAT.md); the app's mark `_meta.foreignText` wins over the table. The table is a judgement by tool name: a tool judged own that later answers with a stranger's text is missed until the app marks it.
 - **A new chat of an agent starts clean.** The mark belongs to the MCP session; an agent program that starts a new session while its model keeps the old conversation is not seen.
 
 ## Chats

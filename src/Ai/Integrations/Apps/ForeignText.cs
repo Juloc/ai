@@ -24,21 +24,37 @@ public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, 
 }
 
 /// <summary>
-/// Which tool answers hold text of strangers (docs/CHAT.md, "Text of strangers"). The app says it with <c>_meta.foreignText</c> in its tool list. Until the apps carry that mark, the ONE table below says it for them, and only here:
-/// every read of the apps mail, files, calendar, receipts, paper, schoolnotes and remote (also as <c>remote-desk</c>), and the logs and the terminal of docker. An error answer of such a tool counts like any answer.
+/// Which tool answers hold text of strangers (docs/CHAT.md, "Text of strangers"). An app says it with <c>_meta.foreignText</c> in its tool list, and a true mark always counts. Without the mark the default is YES: an app or a tool nobody has
+/// judged counts as text of strangers, its errors and the answers of its writes too. The ONE table below, and only it, names what is the family's OWN state.
 /// </summary>
 public static class ForeignTools
 {
-    private static readonly string[] EveryRead = ["mail", "files", "calendar", "receipts", "paper", "schoolnotes", "remote", "remotedesk"];
-    private static readonly string[] DockerLogs = ["container_logs", "read_merged_logs", "terminal_read"];
-    private const string Docker = "docker";
+    /// <summary>Apps whose answers are the family's own state, all but these tools: program output, logs, what was asked from outside, and texts that others wrote (release notes, catalogs of other people's repositories, their files).</summary>
+    private static readonly Dictionary<string, string[]> OwnAllBut = new()
+    {
+        ["docker"] = ["container_logs", "read_merged_logs", "terminal_read", "deploy_status", "install_status", "read_install",          // program output
+                      "read_updates",          // release notes of images
+                      "read_catalog_apps", "read_install_plan", "read_take_in_plan", "list_app_sources", "add_app_source", "fetch_app_source",          // names, texts and errors from other people's catalogs
+                      "review_foreign", "preview_start_foreign"],          // the file of another program
+        ["caddy"] = ["read_stats", "read_stats_hosts", "read_today_numbers", "read_reader_status",          // statistics
+                     "read_events_page", "read_protection", "read_sign_ins"],          // hosts and paths as strangers asked for them
+        ["nas"] = [],
+        ["todo"] = [],
+    };
+
+    /// <summary>Apps of which only these tools answer with the family's own state.</summary>
+    private static readonly Dictionary<string, string[]> OwnOnly = new()
+    {
+        ["pages"] = ["read_sites"],
+    };
 
     /// <summary>Whether an answer of the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/> (<c>mail_</c>) holds text of strangers. What could not be read about a tool counts as yes.</summary>
     public static bool Is(string prefix, string tool, ToolFacts facts)
     {
         if (!facts.Known || facts.ForeignText) return true;
-        if (IsApp(prefix, Docker) && DockerLogs.Contains(tool)) return true;
-        return facts.ReadOnly != false && EveryRead.Any(app => IsApp(prefix, app));
+        foreach (var (app, but) in OwnAllBut)
+            if (IsApp(prefix, app)) return but.Contains(tool);
+        return !OwnOnly.Any(o => IsApp(prefix, o.Key) && o.Value.Contains(tool));
     }
 
     /// <summary>The prefix of this app: its id, or its id and the hash two apps of one name get (<see cref="McpRules.Prefixes(IEnumerable{string})"/>).</summary>
