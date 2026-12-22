@@ -113,6 +113,20 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException) { log.LogError(e, "Approvals: the history could not be written"); }
     }
 
+    /// <summary>The outcome that stands for a state of JulOS that ended a request, or null when the state says nothing about it (<c>used</c>: somebody is running it). Pure.</summary>
+    public static string? OutcomeOf(string? state) => state switch { "denied" => "denied", "expired" => "expired", "done" => "done", "failed" => "unclear", "used" or "waiting" or "approved" => null, _ => "ended" };
+
+    /// <summary>The outcome of a run by the short end code JulOS was told. Pure.</summary>
+    public static string OutcomeOfRun(string endCode) => endCode switch { "ok" => "done", "unclear" => "unclear", _ => "ended" };
+
+    /// <summary>Keeps how a request ended. A failure to write it never changes what happened or what the agent is told.</summary>
+    private async Task Ended(Guid id, McpClient client, string tool, string? outcome)
+    {
+        if (outcome is null) return;
+        try { await store.RecordOutcomeAsync(id, client.Id, tool, outcome, CancellationToken.None); }
+        catch (Npgsql.NpgsqlException e) { log.LogError(e, "Approvals: the outcome could not be written"); }
+    }
+
     // ---- inside the agent's call ----
 
     public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IReadOnlyList<string> pushed, IMcpProgress? progress, CancellationToken ct)
@@ -157,12 +171,14 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 var ended = false;
                 try { var answer = await julos.EndAsync(who, id, ExpiredCode, CancellationToken.None); ended = answer.Ok || answer.Status == 404; }
                 catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: the end of an expired request could not be told ({Type})", e.GetType().Name); }
+                await Ended(id, client, shownName, "expired");
                 if (ended) await store.RemoveAsync(id, CancellationToken.None); else await store.MarkExpiringAsync(id, CancellationToken.None);
                 await Line(client.Name, shownName, "approval_expired");
                 return Said("approval_expired", "The request expired: nobody answered within 24 hours. Nothing was done; ask again if it is still needed.", "approval_expired");
             }
             if (state.State != "approved")
             {
+                await Ended(id, client, shownName, OutcomeOf(state.State));
                 await store.RemoveAsync(id, CancellationToken.None);
                 var denied = state.State == "denied";
                 await Line(client.Name, shownName, denied ? "approval_denied" : "approval_ended");
@@ -175,6 +191,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (await gate.CheckAsync(client.Id, user, CancellationToken.None) is not { } now)
             {
                 await julos.EndAsync(who, id, "client_blocked", CancellationToken.None);
+                await Ended(id, client, shownName, "ended");
                 await store.RemoveAsync(id, CancellationToken.None);
                 await Line(client.Name, shownName, "approval_ended");
                 return Said("approval_ended", "This access may not run it any more. Nothing was done.", "approval_ended");
@@ -195,6 +212,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             try
             {
                 await julos.EndAsync(who, id, again is not null ? "step_up_needed" : ApprovedRun.EndCode(reply), CancellationToken.None);
+                if (again is null) await Ended(id, client, shownName, OutcomeOfRun(unclear ? "unclear" : ApprovedRun.EndCode(reply)));
                 await store.RemoveAsync(id, CancellationToken.None);
                 if (again is null) await Line(client.Name, shownName, unclear ? "approval_unclear" : "approval_done");
             }
@@ -262,14 +280,20 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     // ---- ai.approval_wait ----
 
     /// <summary>
-    /// The tool of this door for an agent that cannot hold a call open: waits up to <paramref name="minutes"/> (1 to 10) for the request and says its state. <paramref name="id"/> is a request of this client (JulOS answers for the own client only; another
-    /// one is "unknown"); without an id the newest open request of the client. The answer never holds a value or the app's answer: only the state.
+    /// The tool of this door for an agent that cannot hold a call open: waits up to <paramref name="minutes"/> (1 to 10) for the request and says how it stands. <paramref name="id"/> is a request of this client (another one is "unknown"); without an id the newest of the client,
+    /// open or ended. A request that ended is said with its outcome and one plain sentence (kept 24 hours, <c>mcp_outcomes</c>). The answer never holds a value or the app's answer.
     /// </summary>
     public async Task<SourceReply> WaitToolAsync(McpClient client, string? id, int minutes, IMcpProgress? progress, CancellationToken ct)
     {
         var who = ToolClient.Of(client);
         Guid request;
-        if (id is null) { if (await store.NewestOfClientAsync(client.Id, ct) is not { } newest) return Said("unknown_request", "This client has no open request.", "ok"); request = newest.Id; }
+        if (id is null)
+        {
+            var open = await store.NewestOfClientAsync(client.Id, ct);
+            var ended = await store.NewestOutcomeAsync(client.Id, ct);
+            if (open is null && ended is null) return Said("unknown_request", "This client has no request.", "ok");
+            request = ended is null || open is not null && open.CreatedAt > ended.At ? open!.Id : ended.Id;
+        }
         else if (!Guid.TryParse(id, out request)) return Said("invalid_arguments", "id is not a request id.", "ok");
         var until = time.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, McpRules.MaxWaitMinutes));
         if (progress is null && until > time.GetUtcNow() + timing.ShortCall) until = time.GetUtcNow() + timing.ShortCall;          // answered with the state before its connection is cut
@@ -282,12 +306,17 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             while (true)
             {
                 var started = time.GetUtcNow();
+                if (await store.OutcomeAsync(client.Id, request, leave.Token) is { } outcome) return Outcome(outcome);
+                var row = await store.GetAsync(request, leave.Token);
+                if (row is not null && row.ClientId != client.Id) return Said("unknown_request", "This client has no such request.", "ok");
                 var left = (int)Math.Clamp((until - started).TotalSeconds, 0, timing.PollSeconds);
                 var answer = await julos.StateAsync(who, request, left, leave.Token);
-                known |= answer.Ok;
-                if (!answer.Ok && answer.Status == 404) return Said("unknown_request", "JulOS does not know this request for this client.", "ok");
-                if (answer.Ok && (answer.Value!.State != "waiting" || time.GetUtcNow() >= until))
-                    return Text($$"""{"id":"{{request}}","state":"{{Safe(answer.Value.State)}}","gone":{{(answer.Value.Gone ? "true" : "false")}}}""");
+                known |= answer.Ok || row is not null;
+                if (!answer.Ok && answer.Status == 404)
+                    return await store.OutcomeAsync(client.Id, request, leave.Token) is { } late ? Outcome(late) : Said("unknown_request", "JulOS does not know this request for this client.", "ok");
+                // while this app still carries the request (it waits, its caller left, or it is being run) the answer waits for how it ends, not only for JulOS's yes
+                var carried = row is { State: "waiting" or "gone" or "taking" };
+                if (answer.Ok && (answer.Value!.State != "waiting" && !carried || time.GetUtcNow() >= until)) return State(request, answer.Value);
                 if (!answer.Ok && time.GetUtcNow() >= until) return Said("source_unavailable", "JulOS could not be reached.", "source_unavailable");
                 if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery) { lastReport = time.GetUtcNow(); await progress.ReportAsync($"Waiting for the person to answer request {request} ({++turn})", ct); }
                 if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, leave.Token);
@@ -297,9 +326,39 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && host.ApplicationStopping.IsCancellationRequested)
         {
             // an unknown id is never called open: without an answer of JulOS only a row of this client counts
+            if (await store.OutcomeAsync(client.Id, request, CancellationToken.None) is { } done) return Outcome(done);
             return known || await store.GetAsync(request, CancellationToken.None) is { } row && row.ClientId == client.Id
                 ? StillOpen(request) : Said("source_unavailable", "The app is stopping. Ask again in a moment.", "source_unavailable");
         }
+    }
+
+    /// <summary>The answer for a request that is not finished: its state at JulOS and one plain sentence.</summary>
+    private static SourceReply State(Guid request, ProposalState state)
+    {
+        var safe = Safe(state.State);
+        var said = safe switch
+        {
+            "waiting" => "The request is still open: the person can still allow it and it then runs by itself.",
+            "approved" or "used" => "The person allowed it; it is not finished yet.",
+            "denied" => "The person did not allow it. Nothing was done.",
+            "done" => "It was done.",
+            _ => "The request ended.",
+        };
+        return Text($$"""{"id":"{{request}}","state":"{{safe}}","gone":{{(state.Gone ? "true" : "false")}},"message":"{{said}}"}""");
+    }
+
+    private static SourceReply Outcome(McpOutcome o)
+    {
+        var said = o.Outcome switch
+        {
+            "done" => "It was done.",
+            "denied" => "The person did not allow it. Nothing was done.",
+            "expired" => "It expired before it was run. Nothing was done.",
+            "unclear" => "It is not known whether it was done: look at the app before trying again.",
+            _ => "The request ended without being carried out.",
+        };
+        var name = new string([.. o.Tool.Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-').Take(128)]);
+        return Text($$"""{"id":"{{o.Id}}","state":"{{o.Outcome}}","tool":"{{name}}","message":"{{said}}"}""");
     }
 
     private static string Safe(string state) => new([.. state.Where(c => char.IsAsciiLetterOrDigit(c) || c == '_').Take(32)]);

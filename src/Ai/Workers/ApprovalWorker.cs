@@ -49,6 +49,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             ct.ThrowIfCancellationRequested();
             await LookAsync(row, ct);
         }
+        await store.PurgeOutcomesAsync(ct);
         if (!ct.IsCancellationRequested) await cards.RunOnceAsync(Abandoned(SuggestionRules.RunningStale), ct);          // the suggestion cards JulOS holds for a person's approval go the same steps (docs/SUGGEST-PLAN.md); not when the app is stopping: the begun run above was finished, a turn that has not begun is left for the next start
     }
 
@@ -76,8 +77,11 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
     {
         foreach (var row in await store.CancelledAsync(PerTurn, ct))
         {
-            var ended = await julos.EndAsync(new ToolClient(row.ClientId, row.ClientName), row.Id, "client_blocked", ct);
-            if (ended.Ok || ended.Status == 404) await store.RemoveAsync(row.Id, ct);
+            var who = new ToolClient(row.ClientId, row.ClientName);
+            var ended = await julos.EndAsync(who, row.Id, "client_blocked", ct);
+            if (!ended.Ok && ended.Status != 404) continue;
+            await store.RecordOutcomeAsync(row.Id, row.ClientId, await ShownAsync(row, who), "ended", ct);
+            await store.RemoveAsync(row.Id, ct);
         }
     }
 
@@ -100,6 +104,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         {
             // D-2: too old (the person never answered, or answered after the life): ended at JulOS like a cancelled one and forgotten; the values are never asked for, nothing runs. JulOS not reached: the row stays for the next turn.
             var shown = await ShownAsync(row, who);
+            await store.RecordOutcomeAsync(row.Id, row.ClientId, shown, "expired", ct);
             await audit.AddAsync(row.ClientName, shown, "approval_expired", ct);          // the one line of this request (a "gone" row is seen as expired here for the first time; the end below may be tried many times)
             await EndExpiredAsync(row, who, ct);
             return;
@@ -108,7 +113,10 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         switch (look.Look)
         {
             case GoneLook.Run: await RunAsync(row, who, ct); return;
-            case GoneLook.Forget: await store.RemoveAsync(row.Id, ct); return;          // JulOS does not know it, or it ended (denied, expired, cancelled, used, failed): nothing more to do
+            case GoneLook.Forget:          // JulOS does not know it, or it ended (denied, expired, cancelled, used, failed): nothing more to do
+                if (ApprovalFlow.OutcomeOf(look.State) is { } outcome) await store.RecordOutcomeAsync(row.Id, row.ClientId, await ShownAsync(row, who), outcome, ct);
+                await store.RemoveAsync(row.Id, ct);
+                return;
         }
     }
 
@@ -120,14 +128,21 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
         if (await gate.CheckAsync(row.ClientId, row.UserId, none) is not { } now)
         {
             await julos.EndAsync(who, row.Id, "client_blocked", none);          // the switch is off, or the client or the person is no longer allowed: nothing is run
+            await store.RecordOutcomeAsync(row.Id, row.ClientId, await ShownAsync(row, who), "ended", none);
             await store.RemoveAsync(row.Id, none);
             return;
         }
         var shown = await ShownAsync(row, who);
         var end = await run.RunGoneAsync(who, row.Id, now.Sub, row.AppOrigin, row.Tool, none);
-        if (end.NotUsable || !end.Ran) { await store.RemoveAsync(row.Id, none); return; }          // not usable: someone else used it, not ours to end or to report; not run: JulOS was told why
+        if (end.NotUsable || !end.Ran)          // not usable: someone else used it, not ours to end or to report; not run: JulOS was told why
+        {
+            if (!end.NotUsable) await store.RecordOutcomeAsync(row.Id, row.ClientId, shown, "ended", none);
+            await store.RemoveAsync(row.Id, none);
+            return;
+        }
         try
         {
+            await store.RecordOutcomeAsync(row.Id, row.ClientId, shown, ApprovalFlow.OutcomeOfRun(end.Code), none);
             await store.RemoveAsync(row.Id, none);
             await audit.AddAsync(row.ClientName, shown, end.Unclear ? "approval_unclear" : "approval_done", none);
         }

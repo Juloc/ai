@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- `ai.approval_wait` says how a request ended (done, denied, expired, ended, unclear), for 24 hours, also without an id. ai.approval_wait sagt, wie eine Anfrage ausging.
 - After a restart, open requests are settled at once: a waiting one stays open for your yes, one that was running is not run again and is written as unclear. Database (migration 028): one new table. Nach einem Neustart: Wartendes bleibt offen, Laufendes gilt als unklar und wird nie wiederholt.
 - An agent that cannot show progress is told after 50 seconds that the request is still open, instead of a cut connection. Ohne Fortschrittsanzeige kommt nach 50 Sekunden die Antwort "noch offen".
 - A waiting request is answered when the app stops (an update, a restart): the agent hears that it is still open and runs after your yes, instead of a cut connection. Eine wartende Anfrage wird beim Neustart beantwortet: sie bleibt offen.

@@ -2,6 +2,9 @@ using Base.Data;
 
 namespace Ai;
 
+/// <summary>How a request of a client ended (table <c>mcp_outcomes</c>, kept 24 hours): never a value or an answer.</summary>
+public sealed record McpOutcome(Guid Id, string Tool, string Outcome, DateTimeOffset At);
+
 /// <summary>One request an agent waits for, as this app remembers it (table <c>mcp_approvals</c>): never a value. <see cref="Id"/> is the id JulOS gave the request.</summary>
 public sealed record McpApproval(Guid Id, Guid ClientId, string ClientName, Guid UserId, string AppOrigin, string Tool, string State, bool ToldGone, DateTimeOffset HeartbeatAt, DateTimeOffset CreatedAt);
 
@@ -27,9 +30,9 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     public async Task<McpApproval?> GetAsync(Guid id, CancellationToken ct) =>
         (await data.Write.QueryAsync($"select {Columns} from mcp_approvals where id = $1", Read, ct, id)).FirstOrDefault();
 
-    /// <summary>The newest open request of a client (the agent that never saw an id asks for it).</summary>
+    /// <summary>The newest open request of a client (the agent that never saw an id asks for it); the marks of expired or cancelled ones are not open.</summary>
     public async Task<McpApproval?> NewestOfClientAsync(Guid clientId, CancellationToken ct) =>
-        (await data.Write.QueryAsync($"select {Columns} from mcp_approvals where client_id = $1 order by created_at desc limit 1", Read, ct, clientId)).FirstOrDefault();
+        (await data.Write.QueryAsync($"select {Columns} from mcp_approvals where client_id = $1 and state in ('waiting', 'gone', 'taking') order by created_at desc limit 1", Read, ct, clientId)).FirstOrDefault();
 
     /// <summary>The call is alive: its heartbeat moves (only while the request waits).</summary>
     public async Task BeatAsync(Guid id, CancellationToken ct) =>
@@ -92,6 +95,20 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     public async Task RecordOutcomeAsync(Guid id, Guid clientId, string tool, string outcome, CancellationToken ct) =>
         await data.Write.ExecAsync("insert into mcp_outcomes (id, client_id, tool, outcome, at) select $1, $2, $3, $4, $5 where exists (select 1 from mcp_clients where id = $2) " +
             "on conflict (id) do update set outcome = $4, at = $5 where mcp_outcomes.client_id = $2", ct, id, clientId, tool, outcome, time.GetUtcNow());
+
+    public static readonly TimeSpan OutcomeLife = TimeSpan.FromHours(24);
+
+    private static McpOutcome ReadOutcome(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetFieldValue<DateTimeOffset>(3));
+
+    /// <summary>The end of one request of this client, or null (not ended, older than 24 hours, or somebody else's).</summary>
+    public async Task<McpOutcome?> OutcomeAsync(Guid clientId, Guid id, CancellationToken ct) =>
+        (await data.Write.QueryAsync("select id, tool, outcome, at from mcp_outcomes where client_id = $1 and id = $2 and at > $3", ReadOutcome, ct, clientId, id, time.GetUtcNow() - OutcomeLife)).FirstOrDefault();
+
+    public async Task<McpOutcome?> NewestOutcomeAsync(Guid clientId, CancellationToken ct) =>
+        (await data.Write.QueryAsync("select id, tool, outcome, at from mcp_outcomes where client_id = $1 and at > $2 order by at desc limit 1", ReadOutcome, ct, clientId, time.GetUtcNow() - OutcomeLife)).FirstOrDefault();
+
+    /// <summary>Removes the ends older than 24 hours (the worker, every turn).</summary>
+    public async Task PurgeOutcomesAsync(CancellationToken ct) => await data.Write.ExecAsync("delete from mcp_outcomes where at <= $1", ct, time.GetUtcNow() - OutcomeLife);
 
     public async Task RemoveAsync(Guid id, CancellationToken ct) => await data.Write.ExecAsync("delete from mcp_approvals where id = $1", ct, id);
 }

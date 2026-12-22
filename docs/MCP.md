@@ -79,7 +79,7 @@ The table `mcp_approvals` holds only the request's id, the client, the app, the 
 
 ### `ai.approval_wait {id, minutes ≤ 10}`
 
-For a client that gives up on a long call: waits up to `minutes` (1 to 10, 5 when left out) for the request and says `{"id", "state", "gone"}` and nothing else. `id` is a request of this client (the progress notices name it; JulOS answers for the own client only, another is `unknown_request`); without an id it takes the newest open request of this client. It changes nothing and returns no values. The answer of a call that ran after the agent left is not kept: the person sees it at JulOS.
+For a client that gives up on a long call: waits up to `minutes` (1 to 10, 5 when left out; without a progress channel at most 50 seconds) for the request and says how it stands. While this app carries it: `{"id", "state", "gone", "message"}` (the state is JulOS's). Once it ended: `{"id", "state", "tool", "message"}` with the outcome `done`, `denied`, `expired`, `ended` or `unclear` and one plain sentence; `unclear` says that it is not known whether it was done and to look at the app before trying again. `id` is a request of this client (the progress notices name it; another client's is `unknown_request`); without an id it takes the newest request of this client, open or ended. It changes nothing and returns no values. **The outcome is kept 24 hours** (`mcp_outcomes`, migration 028: id, client, tool name, outcome, time; never a value or an answer) and then removed by the worker; after that only JulOS's state of an id is known. The answer of a call that ran after the agent left is not kept: the person sees it at JulOS.
 
 ## Handover to JulOS (one-click install)
 

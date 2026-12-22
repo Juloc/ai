@@ -34,6 +34,7 @@ public sealed class StatementTests
         public Guid Id = Guid.NewGuid();
         public int Seq = Interlocked.Increment(ref _seq);
         public string Tool = "", Args = "", Danger = "", State = "waiting", Preview = "";
+        public string? Owner;          // the X-Tool-Client that proposed it: JulOS answers another one "not found"
         public bool Gone, Used, ValuesTaken;
         public string? EndCode;
         public int Ends, ValueTakes;
@@ -122,13 +123,13 @@ public sealed class StatementTests
                 var tool = Text("tool")!; var arguments = Raw("arguments");
                 var have = Proposals.Values.FirstOrDefault(x => x.Tool == tool && x.Args == arguments && (x.State == "waiting" || x.State == "approved"));
                 if (have is not null) { have.Gone = false; return Json(HttpStatusCode.OK, $$"""{"proposal":"{{have.Id}}","state":"{{have.State}}","notified":"none"}"""); }
-                var p = new Proposal { Tool = tool, Args = arguments, Danger = Text("danger")!, Preview = Text("preview") ?? "" };
+                var p = new Proposal { Tool = tool, Args = arguments, Danger = Text("danger")!, Preview = Text("preview") ?? "", Owner = req.Headers.TryGetValues("X-Tool-Client", out var by) ? by.Single() : null };
                 Proposals[p.Id] = p;
                 return Json(HttpStatusCode.Created, $$"""{"proposal":"{{p.Id}}","state":"waiting","notified":"none"}""");
             }
             if (path == "/chats/end") return ChatEndFails ? Fail(500, "boom") : new HttpResponseMessage(HttpStatusCode.NoContent);
             var parts = path["/proposals/".Length..].Split('/');
-            if (!Proposals.TryGetValue(Guid.Parse(parts[0]), out var one)) return Fail(404, "not_found");
+            if (!Proposals.TryGetValue(Guid.Parse(parts[0]), out var one) || one.Owner is { } owner && (!req.Headers.TryGetValues("X-Tool-Client", out var asks) || asks.Single() != owner)) return Fail(404, "not_found");
             if (parts.Length == 1)
             {
                 if (int.TryParse(System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query)["wait"], out var wait) && wait > 0 && one.State == "waiting")
@@ -588,7 +589,7 @@ public sealed class StatementTests
         world.Decide(p.Id, "denied");
         var state = JsonDocument.Parse(ResultText(await J(await wait))).RootElement;
         Assert.Equal("denied", state.GetProperty("state").GetString()); Assert.Equal(p.Id.ToString(), state.GetProperty("id").GetString());
-        Assert.Equal(new[] { "gone", "id", "state" }, state.EnumerateObject().Select(x => x.Name).Order().ToArray());          // the state and nothing else
+        Assert.Equal(new[] { "id", "message", "state", "tool" }, state.EnumerateObject().Select(x => x.Name).Order().ToArray());          // the outcome and nothing else
         await first;
         Assert.Equal("unknown_request", JsonDocument.Parse(ResultText(await J(await Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, $$"""{"id":"{{Guid.NewGuid()}}"}"""))))).RootElement.GetProperty("error").GetString());
         Assert.Equal("invalid_arguments", JsonDocument.Parse(ResultText(await J(await Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, """{"id":"not-an-id"}"""))))).RootElement.GetProperty("error").GetString());
@@ -698,6 +699,50 @@ public sealed class StatementTests
         Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
         Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_unclear'"));
         Assert.Equal(1L, await env.Scalar("select count(*) from mcp_outcomes where id = $1 and outcome = 'unclear'", p.Id));
+    }
+
+    private static async Task<JsonElement> Waited(Setup s, string args, string? key = null) =>
+        JsonDocument.Parse(ResultText(await J(await Rpc(key is null ? s : s with { Key = key }, CallJson(McpRules.ApprovalWaitTool, args))))).RootElement.Clone();
+
+    [Fact]
+    public async Task After_a_restart_ai_approval_wait_says_that_it_is_not_known_whether_it_was_done_and_only_to_its_own_client()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var p = await LeftBehindAsync(s.S, "taking");
+        p.State = "used";
+        await RestartAsync(s.S);
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        foreach (var args in new[] { $$"""{"id":"{{p.Id}}"}""", "{}" })
+        {
+            var said = await Waited(s.S, args);
+            Assert.Equal(("unclear", p.Id.ToString(), "notes_add_item"), (said.GetProperty("state").GetString(), said.GetProperty("id").GetString(), said.GetProperty("tool").GetString()));
+            Assert.Contains("look at the app before trying again", said.GetProperty("message").GetString());
+        }
+        var other = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Other", null));
+        Assert.True(other.Ok);
+        Assert.Equal("unknown_request", (await Waited(s.S, $$"""{"id":"{{p.Id}}"}""", other.Value.Key)).GetProperty("error").GetString());
+        Assert.Equal("unknown_request", (await Waited(s.S, "{}", other.Value.Key)).GetProperty("error").GetString());
+        // 24 hours later the outcome is gone (the worker removes it)
+        await env.Exec("update mcp_outcomes set at = now() - interval '25 hours'");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_outcomes"));
+        Assert.Equal("unknown_request", (await Waited(s.S, "{}")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task The_outcome_of_a_request_that_ran_after_its_call_left_is_said_and_another_clients_open_one_is_unknown()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.ShortCall = TimeSpan.FromMilliseconds(300))); var (env, world) = (s.S.Env, s.S.World);
+        await Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}"""));
+        var p = world.Proposals.Values.Single();
+        var open = await Waited(s.S, "{}");
+        Assert.Equal("waiting", open.GetProperty("state").GetString());
+        var other = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Other", null));
+        Assert.Equal("unknown_request", (await Waited(s.S, $$"""{"id":"{{p.Id}}"}""", other.Value.Key)).GetProperty("error").GetString());
+        world.Decide(p.Id, "approved");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        var done = await Waited(s.S, "{}");
+        Assert.Equal(("done", "It was done."), (done.GetProperty("state").GetString(), done.GetProperty("message").GetString()));
     }
 
     // ---------------------------------------------------------------- hidden, no person, names

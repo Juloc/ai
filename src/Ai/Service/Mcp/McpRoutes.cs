@@ -64,8 +64,8 @@ public static class McpRoutes
     {
         w.WriteStartObject();
         w.WriteString("name", McpRules.ApprovalWaitTool);
-        w.WriteString("description", "Waits for the person to answer a request for approval of a write that this client started (a progress notice or an earlier answer named its id), up to 'minutes' (1 to 10), and says its state: waiting, approved, denied or ended. " +
-            "Without an id it takes the newest open request of this client. It never changes anything and never returns values.");
+        w.WriteString("description", "Waits for a request for approval of a write that this client started (a progress notice or an earlier answer named its id), up to 'minutes' (1 to 10), and says how it stands: its state while it is open, or how it ended (done, denied, expired, ended, unclear) with one sentence, kept for 24 hours. " +
+            "Without an id it takes the newest request of this client, open or ended. It never changes anything and never returns values.");
         w.WriteStartObject("inputSchema"); w.WriteString("type", "object");
         w.WriteStartObject("properties");
         w.WriteStartObject("id"); w.WriteString("type", "string"); w.WriteString("description", "The id of the request."); w.WriteEndObject();
