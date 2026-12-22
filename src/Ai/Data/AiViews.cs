@@ -15,7 +15,7 @@ public sealed record AiOverview(AiSettingsRow Settings, IReadOnlyList<ProviderVi
 public sealed record ProviderTest(bool Ok, int Models, string? Code);
 
 /// <summary>A model of the list as the app shows it: "provider/model", its name and the efforts it knows.</summary>
-public sealed record ModelView(string Id, string Provider, string Name, string[] Efforts, bool Default, bool Free = false, decimal? Price = null, int? Context = null, decimal? OutputPrice = null);
+public sealed record ModelView(string Id, string Provider, string Name, string[] Efforts, bool Default, bool Free = false, decimal? Price = null, int? Context = null, decimal? OutputPrice = null, bool TextOnly = true);
 
 /// <summary>The models page: the models of every provider that is on, and the providers that did not answer.</summary>
 public sealed record ModelList(IReadOnlyList<ModelView> Models, IReadOnlyList<string> Unavailable, string? DefaultModel, bool AiOn = true)

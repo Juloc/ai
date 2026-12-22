@@ -3,8 +3,9 @@ using System.Text.RegularExpressions;
 namespace Ai.Integrations;
 
 /// <summary>Ein Modell eines Anbieters. Efforts: die Denkstufen, die es kennt (leer: keine).
-/// Price and OutputPrice: US dollars per million input and output tokens (only where the provider tells it, OpenRouter). Context: the context window in tokens (the same).</summary>
-public sealed record AiModel(string Id, string Name, string[] Efforts, string? DefaultEffort, bool Free = false, decimal? Price = null, int? Context = null, decimal? OutputPrice = null);
+/// Price and OutputPrice: US dollars per million input and output tokens (only where the provider tells it, OpenRouter). Context: the context window in tokens (the same).
+/// TextOnly: false for a model that answers with more than text; the chat does not offer it.</summary>
+public sealed record AiModel(string Id, string Name, string[] Efforts, string? DefaultEffort, bool Free = false, decimal? Price = null, int? Context = null, decimal? OutputPrice = null, bool TextOnly = true);
 
 public sealed record AiImage(string MediaType, string Base64);
 

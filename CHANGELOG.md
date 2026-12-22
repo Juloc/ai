@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **"Gratis" means nothing costs money.** Music models with a price per request were shown as free and passed "Nur Gratis-Modelle". Now every price of a model must be 0. Gratis heißt: kostet wirklich nichts.
+- The chat, the default model and the daily note no longer offer models that answer with music, pictures, sound or video.
+- An empty chat starts with your default, your last used or a starred model, else with one that costs nothing per message. The suggestion "lowest price" is gone.
+
 ## 0.6.0-dev.11 (2026-12-22, dev release)
 
 - Base 2.0.1-dev.71. Database: the addition 011 of the base (large AI orders) besides 026 below; dump first. Update both images together (`ai` and its Codex container).

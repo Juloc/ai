@@ -8,15 +8,16 @@ namespace Ai;
 /// </summary>
 public static class ModelChoices
 {
-    /// <summary>The choices. <paramref name="emptyKey"/>: the entry with the value "" ("Default model", "None"); null: none. A <paramref name="chosen"/> model that is not offered now stays in the list, so saving never drops it silently.</summary>
+    /// <summary>The choices. <paramref name="emptyKey"/>: the entry with the value "" ("Default model", "None"); null: none. Models that answer with more than text are not offered. A <paramref name="chosen"/> model that is not offered stays in the list of a form, so saving never drops it silently.</summary>
     public static Choice[] Build(ref Html h, ModelList models, string chosen, string? emptyKey)
     {
         var list = new List<Choice>();
-        var none = models.Models.Count == 0;
+        var offered = models.Models.Where(static m => m.TextOnly).ToList();
+        var none = offered.Count == 0;
         if (emptyKey is not null) list.Add(new Choice("", emptyKey));
         else if (none) list.Add(new Choice("", "chat.model_default"));
-        if (chosen.Length > 0 && models.Models.All(m => m.Id != chosen) && (emptyKey is not null || none)) list.Add(new Choice(chosen, "", Text: chosen));
-        foreach (var section in ModelPicker.Sections(models.Models, models.Favorites, models.Recent))
+        if (chosen.Length > 0 && offered.All(m => m.Id != chosen) && (emptyKey is not null || none)) list.Add(new Choice(chosen, "", Text: chosen));
+        foreach (var section in ModelPicker.Sections(offered, models.Favorites, models.Recent))
         {
             var group = Title(ref h, section);
             foreach (var picked in section.Models)
@@ -44,7 +45,7 @@ public static class ModelChoices
     {
         var parts = new List<string>(4);
         var m = picked.Model;
-        if (picked.Suggestion is { } why) parts.Add(h.Plain(why switch { SuggestionKind.Free => "models.why.free", SuggestionKind.Cheap => "models.why.cheap", _ => "models.why.thinking" }));
+        if (picked.Suggestion is { } why) parts.Add(h.Plain(why == SuggestionKind.Free ? "models.why.free" : "models.why.thinking"));
         if (m.Price is { } price && m.OutputPrice is { } output && (price > 0 || output > 0)) parts.Add(h.Plain("models.price").Replace("{in}", Fmt.Number(ref h, (double)price, 2)).Replace("{out}", Fmt.Number(ref h, (double)output, 2)));
         if (section.Kind != "provider") parts.Add(Provider(ref h, m.Provider));
         if (m.Context is { } context) parts.Add(h.Plain("models.context").Replace("{n}", (context >= 1000 ? (context / 1000) + "k" : context.ToString()).ToString()));

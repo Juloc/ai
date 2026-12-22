@@ -113,10 +113,10 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             h.Close(Tag.BDropdown);
         }
 
-        /// <summary>The model and the effort. The model the chat used last is chosen (else the default of the settings); the efforts a model knows are in its option, so the script can show the right ones; without script all that the models know are offered.</summary>
+        /// <summary>The model and the effort. Which model is chosen: <see cref="ModelPicker.Preselect"/>; the efforts a model knows are in its option, so the script can show the right ones; without script all that the models know are offered.</summary>
         private void Choices(ref Html h)
         {
-            var chosen = chat.Model.Length > 0 ? chat.Model : models.DefaultModel ?? "";
+            var chosen = ModelPicker.Preselect(models.Models, chat.Model, models.DefaultModel, models.Recent, models.Favorites);
             var efforts = models.Models.SelectMany(m => m.Efforts).Distinct().ToArray();
             h.Open(Tag.Div); h.Class("composer-choices"u8);
             h.Open(Tag.Label); h.Class("sr-only"u8); h.Set(Attr.For, "f-model"); h.T("chat.model"); h.Close(Tag.Label);
