@@ -593,6 +593,18 @@ public sealed partial class SuggestTests
         Assert.DoesNotContain(world.Calls, c => c.Path.EndsWith("/proposals"));
     }
 
+    [Fact]
+    public async Task After_a_restart_a_card_that_was_running_fails_as_unclear_at_once_and_is_never_run()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var card = await Seed(s.S, state: "running");
+        await env.Kit.RestartAsync();
+        env.Svc<ToolHttp>().Create = () => new HttpClient(world, disposeHandler: false);
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(("failed", "unclear"), (await StateOf(env, card), await CodeOf(env, card)));
+        Assert.Empty(world.Written);
+    }
+
     // ---------------------------------------------------------------- what becomes a card
 
     [Fact]

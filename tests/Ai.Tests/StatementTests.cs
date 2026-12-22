@@ -645,6 +645,61 @@ public sealed class StatementTests
         Assert.Single(world.Written);
     }
 
+    /// <summary>The app starts again on the same database, and the fakes of JulOS and the app are put back (nothing in memory is left).</summary>
+    private static async Task RestartAsync(Setup s)
+    {
+        await s.Env.Kit.RestartAsync();
+        s.Env.Svc<ToolHttp>().Create = () => new HttpClient(s.World, disposeHandler: false);
+        var t = s.Env.Svc<ApprovalTiming>();
+        t.PollSeconds = 1; t.Gap = TimeSpan.FromMilliseconds(5);          // Silent and TakingStale stay as long as in real life: a restart must not wait for them
+    }
+
+    /// <summary>A request as a process that died left it: the row of this app and the request at JulOS.</summary>
+    private static async Task<Proposal> LeftBehindAsync(Setup s, string state)
+    {
+        var p = new Proposal { Tool = "add_item", Args = """{"title":"left"}""", Danger = "routine" };
+        s.World.Proposals[p.Id] = p;
+        await s.Env.Svc<McpApprovalStore>().AddAsync(p.Id, s.Client, s.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+        await s.Env.Exec("update mcp_approvals set state = $2 where id = $1", p.Id, state);
+        return p;
+    }
+
+    [Fact]
+    public async Task After_a_restart_a_waiting_request_is_gone_at_once_and_a_later_allow_runs_it_exactly_once()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var p = await LeftBehindAsync(s.S, "waiting");
+        await RestartAsync(s.S);
+        var worker = env.Svc<ApprovalWorker>();
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.True(p.Gone);
+        Assert.Equal("gone", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        world.Decide(p.Id, "approved");
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => worker.RunOnceAsync(TestContext.Current.CancellationToken)));
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+        Assert.Equal((1, "ok"), (p.ValueTakes, p.EndCode));
+    }
+
+    [Theory]
+    [InlineData("approved")]          // taken, the call not yet sent: still not run
+    [InlineData("used")]              // the statement was taken: the app may have done it
+    public async Task After_a_restart_a_request_that_was_running_is_never_run_again_and_is_written_as_unclear_once(string atJulos)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var p = await LeftBehindAsync(s.S, "taking");
+        p.State = atJulos; p.Gone = true;
+        await RestartAsync(s.S);
+        var worker = env.Svc<ApprovalWorker>();
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => worker.RunOnceAsync(TestContext.Current.CancellationToken)));
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(world.Written);
+        Assert.Equal((1, "unclear", 0), (p.Ends, p.EndCode, p.ValueTakes));
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_unclear'"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_outcomes where id = $1 and outcome = 'unclear'", p.Id));
+    }
+
     // ---------------------------------------------------------------- hidden, no person, names
 
     [Fact]

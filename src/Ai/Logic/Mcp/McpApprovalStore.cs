@@ -42,9 +42,9 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     public async Task ToldGoneAsync(Guid id, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_approvals set told_gone = true where id = $1", ct, id);
 
-    /// <summary>Requests whose call is no longer there (the app restarted, the process died): no heartbeat for <paramref name="silent"/>. They become "gone". Returns how many.</summary>
-    public async Task<int> GoneWhenSilentAsync(TimeSpan silent, CancellationToken ct) =>
-        await data.Write.ExecAsync("update mcp_approvals set state = 'gone', updated_at = $2 where state = 'waiting' and heartbeat_at < $1", ct, time.GetUtcNow() - silent, time.GetUtcNow());
+    /// <summary>Requests whose call is no longer there (the app restarted, the process died): no heartbeat since <paramref name="before"/>. They become "gone". Returns how many.</summary>
+    public async Task<int> GoneWhenSilentAsync(DateTimeOffset before, CancellationToken ct) =>
+        await data.Write.ExecAsync("update mcp_approvals set state = 'gone', updated_at = $2 where state = 'waiting' and heartbeat_at < $1", ct, before, time.GetUtcNow());
 
     public async Task<IReadOnlyList<McpApproval>> GoneAsync(int limit, CancellationToken ct) =>
         await data.Write.QueryAsync($"select {Columns} from mcp_approvals where state = 'gone' order by created_at limit $1", Read, ct, limit);
@@ -64,9 +64,9 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     public async Task<bool> TakeAsync(Guid id, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_approvals set state = 'taking', updated_at = $2 where id = $1 and state = 'gone'", ct, id, time.GetUtcNow()) == 1;
 
-    /// <summary>Requests the worker took and never finished (it stopped in the middle): no retry, they go. Returns them, so JulOS can be told the end.</summary>
-    public async Task<IReadOnlyList<McpApproval>> TakeStaleAsync(TimeSpan older, CancellationToken ct) =>
-        await data.Write.QueryAsync($"delete from mcp_approvals where state = 'taking' and updated_at < $1 returning {Columns}", Read, ct, time.GetUtcNow() - older);
+    /// <summary>Requests taken (by a call or the worker) before <paramref name="before"/> and never finished (the process stopped in the middle): no retry, they go. ONE delete, so each is handled once. Returns them, so their end can be told.</summary>
+    public async Task<IReadOnlyList<McpApproval>> TakeStaleAsync(DateTimeOffset before, CancellationToken ct) =>
+        await data.Write.QueryAsync($"delete from mcp_approvals where state = 'taking' and updated_at < $1 returning {Columns}", Read, ct, before);
 
     // ---- the mark of an expired request (D-2): an id that expired here never runs here again ----
 
@@ -85,6 +85,13 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     /// <summary>Whether this id carries the mark (expiring or expired).</summary>
     public async Task<bool> IsExpiredAsync(Guid id, CancellationToken ct) =>
         await data.Write.ScalarAsync<long>("select count(*) from mcp_approvals where id = $1 and state in ('expiring', 'expired')", ct, id) > 0;
+
+    // ---- how a request ended (ai.approval_wait), kept for 24 hours ----
+
+    /// <summary>Keeps how a request of a client ended: never a value or an answer. Nothing for a client that was deleted meanwhile.</summary>
+    public async Task RecordOutcomeAsync(Guid id, Guid clientId, string tool, string outcome, CancellationToken ct) =>
+        await data.Write.ExecAsync("insert into mcp_outcomes (id, client_id, tool, outcome, at) select $1, $2, $3, $4, $5 where exists (select 1 from mcp_clients where id = $2) " +
+            "on conflict (id) do update set outcome = $4, at = $5 where mcp_outcomes.client_id = $2", ct, id, clientId, tool, outcome, time.GetUtcNow());
 
     public async Task RemoveAsync(Guid id, CancellationToken ct) => await data.Write.ExecAsync("delete from mcp_approvals where id = $1", ct, id);
 }

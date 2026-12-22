@@ -55,9 +55,9 @@ public sealed class SuggestionStore(DataSources data, TimeProvider time)
     public async Task ToldGoneAsync(Guid userId, Guid id, CancellationToken ct) =>
         await data.Write.ExecAsync("update suggestions set told_gone = true where id = $1 and user_id = $2 and state = 'waiting'", ct, id, userId);
 
-    /// <summary>Cards a press or the worker took and never finished (the process stopped in the middle) are given up: failed with the code "unclear", never run again. Returns how many.</summary>
-    public async Task<int> GiveUpRunningAsync(TimeSpan older, CancellationToken ct) =>
-        await data.Write.ExecAsync("update suggestions set state = 'failed', result_code = 'unclear', updated_at = $2 where state = 'running' and updated_at < $1", ct, time.GetUtcNow() - older, time.GetUtcNow());
+    /// <summary>Cards a press or the worker took before <paramref name="before"/> and never finished (the process stopped in the middle) are given up: failed with the code "unclear", never run again. ONE update; returns the requests at JulOS they had.</summary>
+    public async Task<IReadOnlyList<Guid>> GiveUpRunningAsync(DateTimeOffset before, CancellationToken ct) =>
+        [.. (await data.Write.QueryAsync("update suggestions set state = 'failed', result_code = 'unclear', updated_at = $2 where state = 'running' and updated_at < $1 returning proposal", r => r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), ct, before, time.GetUtcNow())).OfType<Guid>()];
 
     /// <summary>Removes the cards older than <see cref="SuggestionRules.KeepDays"/> days (the housekeeping of the worker).</summary>
     public async Task<int> PurgeAsync(CancellationToken ct) =>
