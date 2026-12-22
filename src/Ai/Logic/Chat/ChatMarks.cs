@@ -101,8 +101,8 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
             await data.Write.ExecAsync($"update chat_conversations set {Set()} where id = $1", ct, conversation, source, foreign);
             return;
         }
-        if (scope.Session is { } session && await data.Write.ExecAsync($"update mcp_chats set {Set()} where client_id = $1 and chat = $4", ct, scope.ClientId, source, foreign, session) > 0) return;
         var now = time.GetUtcNow();
+        if (scope.Session is { } session && await data.Write.ExecAsync($"update mcp_chats set {Set()}, read_at = $5, foreign_at = case when $3 then $5 else foreign_at end where client_id = $1 and chat = $4", ct, scope.ClientId, source, foreign, session, now) > 0) return;
         var read = "(case when read_at > $5 then read_sources else '{}' end)";          // a list that ran out begins again
         var strange = "(case when foreign_at > $5 then foreign_sources else '{}' end)";
         await data.Write.ExecAsync(
@@ -126,7 +126,7 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
             const string client = "select case when foreign_at > $2 then foreign_sources else '{}' end, case when read_at > $2 then read_sources else '{}' end from mcp_clients where id = $1";
             rows = scope.Session is { } session
                 ? await data.Write.QueryAsync($"select foreign_sources, read_sources from mcp_chats where client_id = $1 and chat = $3 union all {client}", r => Row(r), ct, scope.ClientId, since, session)
-                : await data.Write.QueryAsync($"select foreign_sources, read_sources from mcp_chats where client_id = $1 and created_at > $2 union all {client}", r => Row(r), ct, scope.ClientId, since);
+                : await data.Write.QueryAsync($"select case when foreign_at > $2 then foreign_sources else '{{}}' end, case when read_at > $2 then read_sources else '{{}}' end from mcp_chats where client_id = $1 and read_at > $2 union all {client}", r => Row(r), ct, scope.ClientId, since);
         }
         return new ChatReading([.. rows.SelectMany(r => r.Foreign).Distinct()], [.. rows.SelectMany(r => r.Read).Distinct()]);
     }

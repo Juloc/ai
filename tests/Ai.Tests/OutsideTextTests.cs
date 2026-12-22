@@ -406,6 +406,23 @@ public sealed partial class OutsideTextTests
     }
 
     [Fact]
+    public async Task Without_a_session_it_counts_when_the_text_was_read_not_when_the_chat_began()
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        var session = await Initialize(s, key);
+        await s.Env.Exec("update mcp_chats set created_at = now() - interval '23 hours'");
+        await CallTool(s, key, session, "mail_read_mail");          // read now, in a chat that is 23 hours old
+        await s.Env.Exec("update mcp_chats set created_at = now() - interval '30 hours'");
+        await CallTool(s, key, null, "todo_add_item");
+        Assert.Single(s.World.Proposals);
+        await s.Env.Exec("update mcp_chats set created_at = now(), read_at = now() - interval '25 hours', foreign_at = now() - interval '25 hours'");          // read too long ago, in a chat that is new
+        await CallTool(s, key, null, "todo_add_item");
+        Assert.Single(s.World.Proposals);
+        Assert.Single(s.World.Writes);
+    }
+
+    [Fact]
     public async Task An_error_of_such_a_tool_marks_too()
     {
         await using var s = await StartAsync();
