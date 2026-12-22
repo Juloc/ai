@@ -40,7 +40,8 @@ public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore sett
 [Tool(Main = true)]
 public sealed class ReadModels(ModelCatalog catalog, ModelMarkStore marks) : Service<None, ModelList>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // the names of the models are written by the providers
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
     protected override async ValueTask<Result<ModelList>> Run(Call<None> c)
     {

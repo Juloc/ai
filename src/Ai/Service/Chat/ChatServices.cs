@@ -151,8 +151,8 @@ public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
 [Tool]
 public sealed class ReadChatModels(ModelCatalog catalog, ModelMarkStore marks) : Service<None, ModelList>
 {
-    // asks the providers the owner set up for their lists; nothing of the caller goes with it
-    public override ServiceInfo Info => new(Op.Execute, "ai.chat") { GoesOut = false };
+    // asks the providers the owner set up for their lists; nothing of the caller goes with it, and the names in the answer are the providers' own
+    public override ServiceInfo Info => new(Op.Execute, "ai.chat") { GoesOut = false, ForeignText = true };
 
     protected override async ValueTask<Result<ModelList>> Run(Call<None> c)
     {

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The AI's own tools: model lists count as text of others, and saving the AI settings (it picks the default provider) counts as giving something out. Modelllisten gelten als fremder Text, das Speichern der KI-Einstellungen als nach außen.
 - The chat shows a step that was waiting when the app stopped as still waiting, not as done or failed. Der Chat zeigt so einen Schritt als noch wartend.
 - `ai.approval_wait` says how a request ended (done, denied, expired, ended, unclear), for 24 hours, also without an id. ai.approval_wait sagt, wie eine Anfrage ausging.
 - After a restart, open requests are settled at once: a waiting one stays open for your yes, one that was running is not run again and is written as unclear. Database (migration 028): one new table. Nach einem Neustart: Wartendes bleibt offen, Laufendes gilt als unklar und wird nie wiederholt.

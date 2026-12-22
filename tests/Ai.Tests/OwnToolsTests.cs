@@ -270,9 +270,9 @@ public sealed class OwnToolsTests
         var (_, token) = await Person(env, "tools-out");
         var tools = await ListAll(env, token);
         bool Meta(string tool, string mark) => tools[tool].TryGetProperty("_meta", out var m) && m.TryGetProperty(mark, out var v) && v.ValueKind == JsonValueKind.True;
-        foreach (var read in new[] { "read_chats", "read_chat", "read_daily_note_today", "read_memory", "read_mcp", "read_mcp_client", "read_apps", "read_app", "read_usage", "delete_memory" }) Assert.True(Meta(read, "foreignText"), read);
+        foreach (var read in new[] { "read_chats", "read_chat", "read_daily_note_today", "read_memory", "read_mcp", "read_mcp_client", "read_apps", "read_app", "read_usage", "delete_memory", "read_models", "read_chat_models" }) Assert.True(Meta(read, "foreignText"), read);
         Assert.True(Meta("save_daily_note", "outside"));
-        Assert.Equal(["save_daily_note"], tools.Keys.Where(t => Meta(t, "outside")));
+        Assert.Equal(["save_ai_settings", "save_daily_note"], tools.Keys.Where(t => Meta(t, "outside")).Order());
     }
 
     [Fact]
