@@ -54,6 +54,7 @@ public sealed class StatementTests
         private int _n;
 
         public bool ChatEndFails;
+        public (int Status, string Code)? ProposalRefusal;            // JulOS refuses the next proposals with this
         public bool ListLimited;                                       // the app's door takes no more calls for now: 429 for its tool list
         public int Lists => App.Count(c => c.Body.Contains("\"tools/list\""));
         public int EndStatus;                                          // not 0: JulOS answers the end of a request with this status and does not take it
@@ -121,6 +122,7 @@ public sealed class StatementTests
             }
             if (path == "/proposals")
             {
+                if (ProposalRefusal is { } no) return Fail(no.Status, no.Code);
                 // like JulOS (ExistingAsync): the same values of the same client asked again while the request is waiting or approved give the SAME request and clear its "gone"
                 var tool = Text("tool")!; var arguments = Raw("arguments");
                 var have = Proposals.Values.FirstOrDefault(x => x.Tool == tool && x.Args == arguments && (x.State == "waiting" || x.State == "approved"));
@@ -746,6 +748,21 @@ public sealed class StatementTests
         await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
         var done = await Waited(s.S, "{}");
         Assert.Equal(("done", "It was done."), (done.GetProperty("state").GetString(), done.GetProperty("message").GetString()));
+    }
+
+    [Theory]
+    [InlineData(429, "too_many_waiting", 10, "ask the person")]
+    [InlineData(400, "bad_args", 9000, "too large to be approved")]
+    [InlineData(413, "request_too_large", 10, "too large to be approved")]
+    public async Task A_proposal_JulOS_refuses_is_said_in_a_plain_sentence(int status, string code, int size, string says)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.ProposalRefusal = (status, code);
+        var answer = await J(await Rpc(s.S, CallJson("notes_add_item", $$"""{"title":"{{new string('x', size)}}"}""")));
+        Assert.Equal(code, Refused(answer).GetProperty("error").GetString());
+        Assert.Contains(says, Refused(answer).GetProperty("message").GetString());
+        Assert.Empty(world.Written);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_ended'"));
     }
 
     // ---------------------------------------------------------------- the facts of a list

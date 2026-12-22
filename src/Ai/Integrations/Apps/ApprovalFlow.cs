@@ -51,7 +51,7 @@ public sealed record ApprovalRefusal(string Code, string? Preview);
 public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ChatMarks marks, ApprovalTiming timing, TimeProvider time, IHostApplicationLifetime host, ILogger<ApprovalFlow> log)
 {
     public const string NeedsApproval = "approval_needed", NeedsStepUp = "step_up_needed";
-    private const int MaxPreview = 4000;
+    private const int MaxPreview = 4000, MaxProposedBytes = 8 * 1024;
 
     /// <summary>
     /// How long a request for the person's yes may wait (D-2, the owner's choice of 15 Dec): 24 hours after it was made. A yes given later would run the values of back then on a mail or a booking that may no longer fit. An expired request is ended at JulOS
@@ -127,6 +127,16 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         catch (Npgsql.NpgsqlException e) { log.LogError(e, "Approvals: the outcome could not be written"); }
     }
 
+    /// <summary>A plain sentence for the refusals of a proposal the caller can do something about (JulOS docs/TOOL-STATEMENTS.md, part 3), or null. JulOS takes at most 8 KB of arguments, 5 open requests of a client and 10 new ones in an hour.</summary>
+    private static string? WhyNotProposed(string code, JsonElement arguments) => code switch
+    {
+        "bad_args" when arguments.ValueKind != JsonValueKind.Undefined && System.Text.Encoding.UTF8.GetByteCount(arguments.GetRawText()) > MaxProposedBytes => "This call is too large to be approved: the person can approve at most 8 KB of values. Make it smaller.",
+        "request_too_large" => "This call is too large to be approved: the person can approve at most 8 KB of values. Make it smaller.",
+        "too_many_waiting" => "Too many requests of this client are open, or too many new ones were made in the last hour. Wait, or ask the person to answer the open ones.",
+        "rate_limited" => "Too many calls at once: try again in a minute.",
+        _ => null,
+    };
+
     // ---- inside the agent's call ----
 
     public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IReadOnlyList<string> pushed, IMcpProgress? progress, CancellationToken ct)
@@ -144,7 +154,13 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             }
             var reason = await marks.ReasonAsync(user, (await marks.ReadingAsync(MarkScope.Of(client), CancellationToken.None)).With(pushed), CancellationToken.None);          // where the push came from
             var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None, reason: reason);          // once started it is finished: the request is then known here, whatever the agent does
-            if (!proposed.Ok) return proposed.Code == JulosCodes.Unavailable ? SourceReply.Unavailable : SourceReply.Refusal(proposed.Code!);
+            if (!proposed.Ok)
+            {
+                if (proposed.Code == JulosCodes.Unavailable) return SourceReply.Unavailable;
+                if (WhyNotProposed(proposed.Code!, arguments) is not { } why) return SourceReply.Refusal(proposed.Code!);
+                await Line(client.Name, shownName, "approval_ended");
+                return Said(proposed.Code!, why + " Nothing was done.", "approval_ended");
+            }
             var id = proposed.Value!.Id;
             await store.AddAsync(id, client, user, target.Origin, tool, CancellationToken.None);
             var row = await store.GetAsync(id, CancellationToken.None);
