@@ -24,7 +24,7 @@ public sealed record SourceReply(JsonElement? Result, JsonElement? Error, string
     /// The result code of the history line of a call (the door and the chat write the same words): <c>ok</c>, <c>is_error</c> (the tool result is marked as an error), <c>source_error</c> (a JSON-RPC error), <c>source_unavailable</c> (not reached), or what the source or the approval
     /// flow said (<c>not_permitted</c>, <c>approval_done</c>, <c>approval_denied</c>, <c>approval_ended</c>, <c>approval_unclear</c>).
     /// </summary>
-    public string ResultCode => Code.StartsWith("approval_", StringComparison.Ordinal) || Refused is not null ? Code
+    public string ResultCode => Code.StartsWith("approval_", StringComparison.Ordinal) || Code == "rate_limited" || Refused is not null ? Code
         : !Reached ? "source_unavailable" : Error is not null ? "source_error" : Result is { } rr && rr.ValueKind == JsonValueKind.Object && rr.TryGetProperty("isError", out var ie) && ie.ValueKind == JsonValueKind.True ? "is_error" : "ok";
 
     public static SourceReply Unavailable => new(null, null, "source_unavailable", false);

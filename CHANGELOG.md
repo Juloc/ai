@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Many calls in a row no longer run into the app's limit and turn a harmless read into a question to you: the app's tool list is kept for a minute. Viele Aufrufe hintereinander fragen nicht mehr unnötig.
 - Fewer answers count as your own state: tasks from to-do (only the list of areas is yours), what containers say about themselves, the Caddy shield and the NAS history now count as text of others, and only the exact app name counts. Aufgaben gelten jetzt als fremder Text, nur die Liste der Bereiche nicht.
 - The AI's own tools: model lists count as text of others, and saving the AI settings (it picks the default provider) counts as giving something out. Modelllisten gelten als fremder Text, das Speichern der KI-Einstellungen als nach außen.
 - The chat shows a step that was waiting when the app stopped as still waiting, not as done or failed. Der Chat zeigt so einen Schritt als noch wartend.

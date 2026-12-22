@@ -54,6 +54,8 @@ public sealed class StatementTests
         private int _n;
 
         public bool ChatEndFails;
+        public bool ListLimited;                                       // the app's door takes no more calls for now: 429 for its tool list
+        public int Lists => App.Count(c => c.Body.Contains("\"tools/list\""));
         public int EndStatus;                                          // not 0: JulOS answers the end of a request with this status and does not take it
         public string? AppsList;                                       // the body JulOS answers GET apps with; null: JulOS has no such door (it fails)
         public List<Req> Julos => [.. Calls.Where(c => c.Host == "julos.example")];
@@ -172,6 +174,7 @@ public sealed class StatementTests
             var mode = st.RootElement.GetProperty("mode").GetString();
             if (st.RootElement.GetProperty("aud").GetString() != (statementOnly ? Docs : Notes)) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
 
+            if (method == "tools/list" && ListLimited) return Json(HttpStatusCode.TooManyRequests, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"More than 60 requests a minute.\",\"data\":{\"code\":\"rate_limited\"}}}");
             if (method is "initialize" or "tools/list")
             {
                 if (stTool != method || stArgs != (ps.ValueKind == JsonValueKind.Object ? ps.GetRawText() : "{}")) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
@@ -743,6 +746,34 @@ public sealed class StatementTests
         await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
         var done = await Waited(s.S, "{}");
         Assert.Equal(("done", "It was done."), (done.GetProperty("state").GetString(), done.GetProperty("message").GetString()));
+    }
+
+    // ---------------------------------------------------------------- the facts of a list
+
+    [Fact]
+    public async Task The_tool_list_of_an_app_is_read_once_for_many_calls_and_a_list_that_failed_is_not_kept()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        world.ListLimited = true;
+        var busy = await J(await Rpc(s.S, CallJson("notes_read_items", "{}")));
+        Assert.Equal("rate_limited", Refused(busy).GetProperty("error").GetString());
+        Assert.Contains("try again in a minute", Refused(busy).GetProperty("message").GetString());
+        Assert.Empty(world.Proposals);          // a harmless read never becomes a question to the person
+        Assert.Equal(1, world.Lists);
+        world.ListLimited = false;
+        for (var i = 0; i < 3; i++) Assert.Contains("items", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.Equal(2, world.Lists);
+        Assert.Equal(1L, await s.S.Env.Scalar("select count(*) from mcp_calls where result = 'rate_limited'"));
+    }
+
+    [Fact]
+    public async Task The_tool_list_the_agent_asked_for_serves_its_calls()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        await Rpc(s.S, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        var lists = world.Lists;
+        await Rpc(s.S, CallJson("notes_read_items", "{}"));
+        Assert.Equal(lists, world.Lists);
     }
 
     // ---------------------------------------------------------------- hidden, no person, names

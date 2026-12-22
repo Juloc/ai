@@ -42,13 +42,20 @@ public interface IAppCaller
 /// <list type="bullet">
 /// <item><b>Names:</b> <c>&lt;app&gt;_&lt;tool&gt;</c>, at most 64 characters (<see cref="McpRules.Prefixes"/>); a tool name that does not fit is left out.</item>
 /// <item><b>Hidden:</b> an app JulOS answers <c>not_permitted</c> for (the person's client has level none there) does not appear in <c>tools/list</c>, and a call to it is refused <c>not_permitted</c>.</item>
-/// <item><b>Never cached, never repeated:</b> no statement, no list, no answer is kept; a call is sent once, also after an unclear failure.</item>
+/// <item><b>Never cached, never repeated:</b> no statement and no answer is kept; of a whole tool list only the facts of each tool (read only, destructive, gives out, foreign text) stay in memory for <see cref="FactsLife"/>; a call is sent once, also after an unclear failure.</item>
 /// </list>
 /// The refusals of the base's tool door (<c>approval_needed</c>, <c>step_up_needed</c>) start the approval flow (<see cref="ApprovalFlow"/>).
 /// </summary>
-public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpClientStore clients, ToolHttp http, ApprovalFlow flow, ChatMarks marks, ILogger<AppSource> log) : IAppCaller
+public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpClientStore clients, ToolHttp http, ApprovalFlow flow, ChatMarks marks, TimeProvider time, ILogger<AppSource> log) : IAppCaller
 {
     public const string DoorPath = "/api/mcp/v1";
+
+    /// <summary>The code of the answer to a call whose tool could not be looked up because the app's door takes no more calls for now (it takes 60 a minute).</summary>
+    public const string TooManyCalls = "rate_limited";
+
+    /// <summary>How long the facts of an app's whole tool list are kept in memory, per client and app: every call of an agent needs them, and reading the list each time used up the app's calls a minute.</summary>
+    public static readonly TimeSpan FactsLife = TimeSpan.FromSeconds(60);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid Client, string Origin), (DateTimeOffset At, IReadOnlyDictionary<string, ToolFacts> Tools)> _facts = new();
     private const int MaxPages = 10;
     /// <summary>The code of "no answer" in <see cref="AppListing.JulosCode"/> (the same word the door writes to the history).</summary>
     public const string SourceUnavailable = "source_unavailable";
@@ -176,6 +183,19 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         return await MethodAsync(ToolClient.Of(client), sub, app, "initialize", p.RootElement.Clone(), ct);
     }
 
+    /// <summary>Keeps the facts of a list that was read to its end (never of one that failed); old entries go.</summary>
+    private void Keep(ToolClient client, AppRef app, IReadOnlyDictionary<string, ToolFacts> tools)
+    {
+        var now = time.GetUtcNow();
+        foreach (var old in _facts.Where(f => now - f.Value.At >= FactsLife)) _facts.TryRemove(old.Key, out _);
+        _facts[(client.Id, app.Origin)] = (now, tools);
+    }
+
+    private static void Note(Dictionary<string, ToolFacts> facts, JsonElement tool)
+    {
+        if (tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String) facts.TryAdd(n.GetString()!, ToolFacts.Of(tool));
+    }
+
     // ---- tools/list ----
 
     /// <summary>
@@ -199,6 +219,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     private async Task<(string App, List<JsonElement> Tools, string? Code)> ListOneAsync(ToolClient client, Guid sub, AppRef app, bool all, CancellationToken ct)
     {
         var tools = new List<JsonElement>();
+        var facts = new Dictionary<string, ToolFacts>(StringComparer.Ordinal);
         string? cursor = null;
         for (var page = 0; page < MaxPages; page++)
         {
@@ -207,9 +228,12 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             if (reply.Refused is not null) return (app.Origin, [], reply.Refused);
             if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (app.Origin, tools, reply.Reached ? "source_error" : reply.Code);
             foreach (var t in list.EnumerateArray())
+            {
+                Note(facts, t);
                 if (Prefixed(t, app.Prefix) is { } shown) tools.Add(shown);
+            }
             cursor = result.TryGetProperty("nextCursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-            if (cursor is null) break;
+            if (cursor is null) { if (all) Keep(client, app, facts); break; }
         }
         return (app.Origin, tools, null);
     }
@@ -272,6 +296,8 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         if (facts is null)
         {
             (facts, var refused) = await FactsAsync(who, sub, app, tool, ct);
+            // not known only because the app takes no more calls for now: nothing is proposed to the person for that
+            if (refused == TooManyCalls) return ApprovalFlow.Said(TooManyCalls, "Too many calls to this app: try again in a minute. Nothing was done.", TooManyCalls);
             if (refused is not null) return SourceReply.Refusal(refused);          // JulOS releases nothing for this app: the call would be refused too
         }
         var source = ChatMarks.Entry(ChatRules.Source(shownName), app.Name);
@@ -304,30 +330,38 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
 
     /// <summary>Whether the reply holds words of the app (its result or its error): everything else is a line of this app.</summary>
     public static bool FromApp(SourceReply reply) =>
-        reply.Reached && reply.Refused is null && (!reply.Code.StartsWith("approval_", StringComparison.Ordinal) || reply.Code == "approval_done");
+        reply.Reached && reply.Refused is null && reply.Code != TooManyCalls && (!reply.Code.StartsWith("approval_", StringComparison.Ordinal) || reply.Code == "approval_done");
 
     /// <summary>What the app's full list says about the tool; <see cref="ToolFacts.Unknown"/> when it could not be read (the app or the tool is not there, a page failed, too many pages). <c>Refused</c>: JulOS releases no statement for this app.</summary>
     private async Task<(ToolFacts Facts, string? Refused)> FactsAsync(ToolClient client, Guid sub, AppRef app, string tool, CancellationToken ct)
     {
+        if (_facts.TryGetValue((client.Id, app.Origin), out var kept) && time.GetUtcNow() - kept.At < FactsLife)
+            return (kept.Tools.GetValueOrDefault(tool) ?? ToolFacts.Unknown, null);
         try
         {
+            var facts = new Dictionary<string, ToolFacts>(StringComparer.Ordinal);
             string? cursor = null;
             for (var page = 0; page < MaxPages; page++)
             {
                 using var p = CursorParams(cursor, all: true);          // a dangerous tool that is not a main tool must not be read as "routine"
                 var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
                 if (reply.Refused is not null) return (ToolFacts.Unknown, reply.Refused);
-                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (ToolFacts.Unknown, null);
-                foreach (var t in list.EnumerateArray())
-                    if (t.ValueKind == JsonValueKind.Object && t.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == tool)
-                        return (ToolFacts.Of(t), null);
+                if (TooMany(reply)) return (facts.GetValueOrDefault(tool) ?? ToolFacts.Unknown, facts.ContainsKey(tool) ? null : TooManyCalls);
+                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (facts.GetValueOrDefault(tool) ?? ToolFacts.Unknown, null);
+                foreach (var t in list.EnumerateArray()) Note(facts, t);
                 cursor = result.TryGetProperty("nextCursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-                if (cursor is null) break;
+                if (cursor is null) { Keep(client, app, facts); break; }
             }
+            return (facts.GetValueOrDefault(tool) ?? ToolFacts.Unknown, null);
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Apps: the list of an app could not be read ({Type})", e.GetType().Name); }
         return (ToolFacts.Unknown, null);
     }
+
+    /// <summary>Whether the app's door refused because it takes no more calls for now (the base's door: HTTP 429, <c>data.code</c> rate_limited or busy).</summary>
+    private static bool TooMany(SourceReply reply) =>
+        reply.Error is { ValueKind: JsonValueKind.Object } error && error.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+        && data.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString() is "rate_limited" or "busy";
 
     public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
     {
