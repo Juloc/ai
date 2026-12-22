@@ -10,7 +10,7 @@ public class CodexPictureTests
 {
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
 
-    private sealed class FakeRunner(Script server) : ICodexRunner
+    private sealed class FakeRunner(Script server, Func<CodexCommand, ICodexProcess>? clear = null) : ICodexRunner
     {
         public bool Available => true;
         public string? Version => "0";
@@ -19,6 +19,7 @@ public class CodexPictureTests
         public ICodexProcess Start(CodexCommand command, CodexSelfTestArgs? selfTest = null) => command switch
         {
             CodexCommand.AppServer => server,
+            CodexCommand.ClearPictures when clear is not null => clear(command),
             _ => new OneShot("Logged in"),
         };
     }
@@ -289,6 +290,23 @@ public class CodexPictureTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => drawing);
         await server.Interrupted.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_copies_are_cleared_after_a_picture_call_and_a_failure_of_that_is_ignored(bool succeeds)
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new Script(succeeds ? [Picture(), Done()] : [Done()]);
+        using var bridge = new CodexBridge(new FakeRunner(server, _ => { asked.TrySetResult(); throw new AiProviderException("provider_unavailable", "old gate"); }), TimeProvider.System);
+        if (succeeds) Assert.Equal(Png, (await bridge.DrawAsync(Request(), default)).Data);
+        else await Assert.ThrowsAsync<AiProviderException>(() => bridge.DrawAsync(Request(), default));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await bridge.ClearPicturesAsync();          // does not throw either
+    }
+
+    [Fact]
+    public void The_gate_is_asked_to_clear_by_its_fixed_name() => Assert.Equal("clear-pictures", CodexSocketRunner.CommandName(CodexCommand.ClearPictures));
 
     [Fact]
     public async Task No_turn_without_the_confirmed_lock_down()

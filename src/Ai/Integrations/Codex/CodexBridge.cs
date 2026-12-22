@@ -218,6 +218,20 @@ public sealed class CodexBridge : IAiProvider, IPictureProvider, IDisposable
 
     public async Task<AiPicture> DrawAsync(AiPictureRequest request, CancellationToken ct)
     {
+        try { return await MakeAsync(request, ct); }
+        // The program keeps a copy of every picture: ask the gate to remove the old ones, without making the caller wait
+        finally { _ = Task.Run(ClearPicturesAsync, CancellationToken.None); }
+    }
+
+    /// <summary>Removes the old copies of made pictures in the container. Never fails: an old gate does not know the command.</summary>
+    public async Task ClearPicturesAsync()
+    {
+        try { await RunAsync(CodexCommand.ClearPictures, CancellationToken.None); }
+        catch (Exception) { }          // it must never spoil a picture
+    }
+
+    private async Task<AiPicture> MakeAsync(AiPictureRequest request, CancellationToken ct)
+    {
         Check(request);
         var (c, threadId) = await StartThreadAsync(request.Model, PictureInstructions, picture: true, ct);
         var effort = await LowEffortAsync(request.Model, ct);

@@ -61,6 +61,7 @@ Python 3 standard library only, one file, about 150 lines, plus a test with a fa
   - `logout` → `codex logout`
   - `version` → `codex --version`
   - `selftest` with `{"canary": "<path>", "word": "<16 hex>"}` → no Codex at all, see below
+  - `clear-pictures`, with no argument → no Codex at all: deletes the files older than 10 minutes in `/home/codex/generated_images` (and the emptied old folders), never follows a symbolic link (the folder or anything inside), answers `{"ok":true,"removed":N}` and the usual exit line
   Anything else: write `{"error":"unknown_command"}` and close.
 - Environment of the child: only `PATH`, `HOME=/home/codex`, `CODEX_HOME=/home/codex`, `NO_COLOR=1`, `LANG=C.UTF-8`; work folder `/home/codex/work` (0700).
 - Framing: stdout bytes go to the socket as they come; stdin bytes from the socket go to the child; for `app-server` stderr is read and dropped (it can name the account), for the others stderr is merged into stdout. When the child exits the gate sends one final line `\u001e{"exit":N}\n` (record separator first, so it cannot be confused with a JSON line of `app-server`) and closes.
@@ -95,6 +96,7 @@ One picture from a text and at most 4 reference pictures (png, jpeg, webp; 8 MiB
 - **No files of the container:** the model could name a local file as a reference; the finished item lists such files (`inputImages`), and a picture made from one is refused.
 - Refused too: a second picture, any other tool, a failed or empty result, more than 20 MiB, bytes that are not PNG, JPEG or WebP (the media type comes from these first bytes, never from the program). The plan's limit is `plan_limit`.
 - The longest line the bridge reads is 28 MiB (a picture of 20 MiB is about 27 MiB of Base64).
+- **The copies:** the program leaves every picture in `<home>/generated_images/<thread>/<call>.png`. The gate command `clear-pictures` removes them (see the gate below). The bridge asks for it after every picture call, in the background, and once an hour while it runs; a failure is ignored (an old gate answers `unknown_command`). A copy younger than 10 minutes stays, so the last one goes with a later call or the hourly run.
 
 ## Image `ghcr.io/juloc/julos-codex:X.Y.Z` (`deploy/codex/Dockerfile`)
 
