@@ -66,9 +66,11 @@ public sealed class SetAppModels(AuditStore audit) : Service<AppModels, None>
         {
             var model = string.IsNullOrWhiteSpace(choice.Model) ? null : choice.Model.Trim();
             if (!now.TryGetValue(choice.Key, out var was)) v.Fail("p_" + choice.Key, Validator.NotValid);
+            // the page sends every task back: one that keeps its choice passes, also when the app may no longer use it (each call checks it again)
+            else if (model == was) continue;
             else if (model is not null && (model.Length > MaxModelLength || model.Any(char.IsControl) || !AiRules.TrySplitModel(model, out var provider, out _)
                 || !AiRules.Allows(app.Allowed, model) || app.Sensitive && !AiRules.IsTrusted(provider))) v.Fail("p_" + choice.Key, Validator.NotValid);
-            else if (model != was) changes.Add((choice.Key, model));
+            else changes.Add((choice.Key, model));
         }
         if (v.Error is { } bad) return bad;
         foreach (var (key, model) in changes) await c.Tx.ExecAsync("update ai_app_purposes set model = $3 where app_id = $1 and key = $2", c.Ct, app.Id, key, model);

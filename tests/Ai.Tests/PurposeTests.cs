@@ -129,6 +129,16 @@ public sealed class PurposeTests
         Assert.Contains("&lt;script&gt;x&lt;/script&gt;", html);
         Assert.Contains("name=\"p_draw\"", html);
         Assert.Contains("fake/echo-big", html);
+        await Put(env, key, Task_("write", name: "<script>x</script>"), Task_("draw", "image", "Portrait"), Task_("say", "speech"));
+        await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch("codex", true));
+        await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch("openrouter", true)); foreach (var more in new[] { "openai", "anthropic" }) await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch(more, true));
+        await env.Exec("update ai_apps set allowed = array['fake/echo','fake/echo-big','codex','openrouter','openai','anthropic'] where id = $1", id);
+        var measured = await env.Kit.Client.SendAsync(env.Kit.Get("/apps/" + id, token), TestContext.Current.CancellationToken);
+        // every provider on and a task of each kind: the page stays within the trips it declares
+        static int Trips(HttpResponseMessage r, string header) => int.Parse(System.Text.RegularExpressions.Regex.Match(r.Headers.GetValues(header).Single(), "(?<![a-z])trips=([0-9]+)").Groups[1].Value);
+        Assert.True(Trips(measured, "X-Base-Counts") <= Trips(measured, "X-Base-Budget"), measured.Headers.GetValues("X-Base-Counts").Single());
+        await env.Exec("update ai_apps set allowed = array['fake/echo','fake/echo-big'] where id = $1", id);
+        await Put(env, key, Task_("write"), Task_("draw", "image"));
 
         async Task<string?> Choose(params PurposeChoice[] choices) => (await env.Run(env.Svc<SetAppModels>(), new AppModels(id, choices))).Error?.Code;
         Assert.Equal("invalid", await Choose(new PurposeChoice("write", "openai/gpt")));
@@ -138,6 +148,11 @@ public sealed class PurposeTests
         Assert.Equal("draw:image:-:1;write:text:fake/echo:1", await Rows(env, id));
         await env.Exec("update ai_apps set sensitive = true, allowed = array['fake','openrouter'] where id = $1", id);
         Assert.Equal("invalid", await Choose(new PurposeChoice("write", "openrouter/a/b:free")));
+
+        // an old choice the app may no longer use goes back unchanged: it stays, the other task is saved
+        await env.Exec("update ai_apps set sensitive = false, allowed = array['fake/echo-big'] where id = $1", id);
+        Assert.Null(await Choose(new PurposeChoice("write", "fake/echo"), new PurposeChoice("draw", "fake/echo-big")));
+        Assert.Equal("draw:image:fake/echo-big:1;write:text:fake/echo:1", await Rows(env, id));
     }
 }
 

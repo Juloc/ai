@@ -90,9 +90,9 @@ Tokens do not fit a voice or a picture, so each has its own number and is never 
 
 | | What | Where | Waits for |
 |---|---|---|---|
-| S1 | Speech: provider, way, limits per app, counting, tests; no page: **built**, not tried with a real key | `ai` | - |
+| S1 | Speech: provider, way, limits per app (set on the app page), counting, tests: **built**, not tried with a real key | `ai` | - |
 | S2 | Proof of the pictures: **done, yes** | - | - |
-| S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits, tests; no page: **built**, tested with the fake provider, the way as a whole not tried with the real program | `ai` | - |
+| S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits (set on the app page), tests: **built**, tested with the fake provider, the way as a whole not tried with the real program | `ai` | - |
 | S4 | Pages: limits of an app (**built**: the app page, card "Bilder und Stimmen"), usage, models, paid switch | `ai` | the owner's yes to the pictures of the pages |
 | S5 | One model per task: purposes, choice, page: **built** (tested with the fake provider; no app sends purposes yet) | `ai` | - |
 | S6 | `SpeakAsync`, `DrawAsync`, purposes, orders | base | the base chief; the owner for new settings |

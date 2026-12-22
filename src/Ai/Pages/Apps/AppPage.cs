@@ -7,8 +7,9 @@ namespace Ai.Apps;
 /// <summary>
 /// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
-// Budget: a failed post reads the app and the model offer again on top of its own two calls; the offer asks the providers that are on (their lists are cached), each provider's state is a read of its settings (PERF-02).
-[Budget(Calls = 4, Trips = 8)]
+// Budget: with a task of each kind and every provider on, a visit reads the app and then asks each provider for its models (the lists are cached, the switches and keys are read per kind): 17 trips measured.
+// A failed post adds its own read and write on top, and reads the app and the offer again (4 calls, PERF-02).
+[Budget(Calls = 4, Trips = 22)]
 [Page("/apps/{id:guid}", "ai.read", MaxBody = 8192)]
 public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppMedia setMedia, WidenAppMedia widenMedia, ReadAppModels readModels, SetAppModels setModels, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
 {
