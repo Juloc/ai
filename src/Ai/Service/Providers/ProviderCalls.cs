@@ -13,7 +13,8 @@ namespace Ai;
 [Tool]
 public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore settings, RateLimit limit) : Service<string, ProviderTest>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.write");
+    // lists the models of a provider the owner set up, with the stored key; nothing of the caller goes with it
+    public override ServiceInfo Info => new(Op.Execute, "ai.write") { GoesOut = false };
 
     protected override Error? Validate(string input) => registry.Get(input) is null ? Error.NotFound() : null;
 
@@ -96,7 +97,8 @@ public sealed class CodexLogout(ProviderRegistry registry, AuditStore audit) : S
 [Tool]
 public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore audit, RateLimit limit) : Service<None, CodexSelfTestResult>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.write");
+    // checks the separation of the Codex container with a word of our own; no model, nothing of the caller
+    public override ServiceInfo Info => new(Op.Execute, "ai.write") { GoesOut = false };
 
     protected override async ValueTask<Result<CodexSelfTestResult>> Run(Call<None> c)
     {
@@ -111,7 +113,8 @@ public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore 
 [Tool]
 public sealed class ReadCodexReserve(CodexReserve reserve) : Service<None, ReserveState>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.read");
+    // asks the owner's ChatGPT plan how much is left; nothing of the caller goes with it
+    public override ServiceInfo Info => new(Op.Execute, "ai.read") { GoesOut = false };
 
     protected override async ValueTask<Result<ReserveState>> Run(Call<None> c) => await reserve.StateAsync(c.Ct);
 }

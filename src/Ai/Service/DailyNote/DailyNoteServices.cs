@@ -34,7 +34,8 @@ public sealed class ReadDailyNoteSettings(Zones zones) : Service<None, DailyNote
 [Tool]
 public sealed class SaveDailyNote(Zones zones, TimeProvider time) : Service<DailyNoteSave, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    // it chooses which outside provider gets the person's appointments, tasks and mail digest, every day from then on
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = true };
 
     public static bool TryTime(string? text, out TimeOnly time) => TimeOnly.TryParseExact(text?.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
 
@@ -61,7 +62,8 @@ public sealed class SaveDailyNote(Zones zones, TimeProvider time) : Service<Dail
 [Tool(Main = true)]
 public sealed class ReadDailyNoteToday(Zones zones, TimeProvider time) : Service<None, DailyNoteToday>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+    // the note is a model's text made from what apps answered
+    public override ServiceInfo Info => new(Op.Read, "ai.chat") { ForeignText = true };
 
     protected override async ValueTask<Result<DailyNoteToday>> Run(Call<None> c)
     {

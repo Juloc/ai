@@ -16,7 +16,8 @@ public sealed record PersonLimits(long? DayTokens, long? MonthTokens);
 [Tool(Main = true)]
 public sealed class ReadUsage(TimeProvider time) : Service<int, UsageView>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // names of apps and of other people
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
     protected override async ValueTask<Result<UsageView>> Run(Call<int> c)
     {

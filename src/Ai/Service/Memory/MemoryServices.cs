@@ -44,7 +44,8 @@ internal static class MemorySql
 [Tool(Main = true)]
 public sealed class ReadMemory : Service<None, MemoryView>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+    // a line may have been proposed by a model that had read text of strangers
+    public override ServiceInfo Info => new(Op.Read, "ai.chat") { ForeignText = true };
 
     protected override async ValueTask<Result<MemoryView>> Run(Call<None> c)
     {
@@ -103,7 +104,8 @@ public sealed class RevertMemory : Service<Guid, None>
 [Tool]
 public sealed class DeleteMemory(TimeProvider clock) : Service<Guid, string>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
+    // the answer is the text of the line that went
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous, ForeignText = true };
 
     /// <summary>The text of the line that went (for the toast: "Zeile gelöscht: ...").</summary>
     protected override async ValueTask<Result<string>> Run(Call<Guid> c)

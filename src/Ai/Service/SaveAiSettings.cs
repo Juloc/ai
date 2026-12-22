@@ -40,7 +40,8 @@ internal static class AiSettingsWrite
 [Tool]
 public sealed class SaveAiSettings(AuditStore audit, ProviderRegistry registry) : Service<AiSettingsInput, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    // sends nothing: it picks among the providers the owner set up, and it is dangerous, so it asks every time
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = false };
     protected override Error? Validate(AiSettingsInput input) => AiSettingsWrite.Check(input, registry);
     protected override ValueTask<Result<None>> Run(Call<AiSettingsInput> c) => AiSettingsWrite.Run(c, audit, refuseWidening: true);
 }

@@ -23,7 +23,8 @@ public sealed record ChatRename(Guid Id, string Title);
 [Tool(Main = true)]
 public sealed class ReadChats : Service<ChatListRequest, ChatListView>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+    // the titles are first messages, which may quote anything
+    public override ServiceInfo Info => new(Op.Read, "ai.chat") { ForeignText = true };
 
     protected override async ValueTask<Result<ChatListView>> Run(Call<ChatListRequest> c)
     {
@@ -38,7 +39,8 @@ public sealed class ReadChats : Service<ChatListRequest, ChatListView>
 [Tool]
 public sealed class ReadChat : Service<Guid, ChatView>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.chat");
+    // the messages hold what apps answered and what a model made of it
+    public override ServiceInfo Info => new(Op.Read, "ai.chat") { ForeignText = true };
     public const int Shown = 200;
 
     protected override async ValueTask<Result<ChatView>> Run(Call<Guid> c)
@@ -149,7 +151,8 @@ public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
 [Tool]
 public sealed class ReadChatModels(ModelCatalog catalog) : Service<None, ModelList>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.chat");
+    // asks the providers the owner set up for their lists; nothing of the caller goes with it
+    public override ServiceInfo Info => new(Op.Execute, "ai.chat") { GoesOut = false };
 
     protected override async ValueTask<Result<ModelList>> Run(Call<None> c) => await catalog.ListAsync(null, c.Ct);
 }

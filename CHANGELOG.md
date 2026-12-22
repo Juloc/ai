@@ -7,6 +7,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - **Text from apps is only content.** After a chat read text that is not the family's own state (a mail, a file, a calendar entry, a booking, a web page, a log, a daily note; every app nobody judged) every write in it asks you, also with "yes for this chat" or automatic access, and the request says where the push came from. Nach Text von außen fragt der Chat vor jeder Änderung und nennt, woher der Anstoß kam.
 - A tool that gives something out, or whose danger is not known, is sent to JulOS as dangerous and never becomes a suggestion card. Werkzeuge, die etwas nach außen geben, fragen als gefährlich.
 - For agents: the text an app answers with comes inside `<outside-data>` tags, and a tool call reads the app's tool list first. Für Agenten steht der Text einer App gekennzeichnet in der Antwort.
+- Base 2.0.1-dev.70. The AI's own reads that can hold app text say so to every client, and saving the daily note asks every time (it chooses which provider gets your day). Die Tagesnotiz zu speichern fragt jedes Mal.
 - The suggestion card and the memory card say where the push came from. Die Karten nennen, woher der Anstoß kam.
 - Database (migration 026): only new columns; chats that already hold a step of an app, and the agents used in the last day, count as having read text from outside. Not tried against the real JulOS or a real model.
 
