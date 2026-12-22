@@ -579,7 +579,6 @@ models.favorites = Favourites
 models.recent = Used last
 models.suggestions = Suggestions
 models.why.free = Free with the largest context
-models.why.cheap = Lowest price
 models.why.thinking = Has thinking levels
 models.context = {n} context
 models.price = input ${in} · output ${out} per million

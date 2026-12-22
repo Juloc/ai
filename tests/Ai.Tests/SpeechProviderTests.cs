@@ -92,6 +92,38 @@ public class SpeechProviderTests
         Assert.Equal(1, stub.Calls);
     }
 
+    [Theory]
+    [InlineData("a/m", "{\"prompt\":\"0\",\"completion\":\"0\"}", true)]
+    [InlineData("a/m", "{\"prompt\":\"0\",\"completion\":\"0\",\"request\":\"0\",\"web_search\":\"0\"}", true)]
+    [InlineData("a/m", "{\"prompt\":\"0\",\"completion\":\"0\",\"request\":\"0.04\"}", false)]          // a price per request
+    [InlineData("a/m:free", "{\"prompt\":\"0\",\"completion\":\"0\",\"request\":\"0.04\"}", false)]
+    [InlineData("a/m:free", "{\"prompt\":\"0.000001\",\"completion\":\"0\"}", false)]
+    [InlineData("a/m:free", "{\"prompt\":\"free\",\"completion\":\"0\"}", false)]          // cannot be read: paid
+    [InlineData("a/m", "{\"prompt\":\"0\",\"completion\":\"0\",\"overrides\":[{\"prompt\":\"0.1\"}]}", false)]
+    [InlineData("a/m", "{\"prompt\":\"-1\",\"completion\":\"-1\"}", false)]
+    [InlineData("a/m", "{\"prompt\":\"0\"}", false)]          // completion not told
+    [InlineData("a/m:free", "{\"prompt\":\"0\"}", true)]
+    [InlineData("a/m:free", "null", true)]
+    [InlineData("a/m", "null", false)]
+    [InlineData("a/m:free", "\"0\"", false)]
+    public async Task Free_means_no_price_above_zero(string id, string pricing, bool free) =>
+        Assert.Equal(free, (await Listed("{\"id\":\"" + id + "\",\"pricing\":" + pricing + "}")).Free);
+
+    [Theory]
+    [InlineData("{\"id\":\"a/m\"}", true)]
+    [InlineData("{\"id\":\"a/m\",\"architecture\":{\"output_modalities\":[\"text\"]}}", true)]
+    [InlineData("{\"id\":\"a/m\",\"architecture\":{\"output_modalities\":[\"text\",\"audio\"]}}", false)]
+    [InlineData("{\"id\":\"a/m\",\"architecture\":{\"output_modalities\":[\"image\",\"text\"]}}", false)]
+    [InlineData("{\"id\":\"a/m\",\"architecture\":{\"output_modalities\":[\"video\"]}}", false)]
+    public async Task Only_a_model_that_answers_with_text_alone_is_for_the_chat(string model, bool text) =>
+        Assert.Equal(text, (await Listed(model)).TextOnly);
+
+    private static async Task<AiModel> Listed(string model)
+    {
+        var stub = new Stub(HttpStatusCode.OK, () => new StringContent("{\"data\":[" + model + "]}", Encoding.UTF8, "application/json"));
+        return Assert.Single(await Provider(stub).ListModelsAsync(default));
+    }
+
     [Fact]
     public async Task The_speech_model_list_reads_what_a_model_takes_and_only_the_id_makes_it_free()
     {

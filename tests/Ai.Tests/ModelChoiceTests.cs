@@ -17,19 +17,23 @@ public sealed class ModelChoiceTests
     private const string Bad = "sk-or-test-wrong-key-not-real-0002";
     private const string Free = "openrouter/maker/free-one:free";
     private const string Paid = "openrouter/maker/paid-one";
+    private const string PerRequest = "openrouter/maker/song:free";          // 0 per token, a price per request: paid, whatever its name says
 
     /// <summary>OpenRouter in memory: the key endpoint refuses a wrong key, the model list is public, a chat call is counted.</summary>
     private sealed class Router : HttpMessageHandler
     {
-        public int Chats;
+        public int Chats, Spoken;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             var good = request.Headers.Authorization?.Parameter == Good;
+            if (path.EndsWith("/audio/speech/models", StringComparison.Ordinal))          // named ":free", and yet a price per request
+                return Answer(HttpStatusCode.OK, """{"data":[{"id":"maker/voice:free","name":"Voice","output_modalities":[{"type":"speech","supported_parameters":{"response_format":{"type":"enum","values":["mp3"]}}}],"pricing":{"prompt":"0","completion":"0","request":"0.04"}}]}""");
+            if (path.EndsWith("/audio/speech", StringComparison.Ordinal)) Interlocked.Increment(ref Spoken);
             if (path.EndsWith("/key", StringComparison.Ordinal)) return Answer(good ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, """{"data":{}}""");
             if (path.EndsWith("/models", StringComparison.Ordinal) && !path.Contains("speech", StringComparison.Ordinal))
-                return Answer(HttpStatusCode.OK, """{"data":[{"id":"maker/free-one:free","name":"Maker: Free One (free)","context_length":128000,"pricing":{"prompt":"0","completion":"0"}},{"id":"maker/paid-one","name":"Maker: Paid One","context_length":200000,"pricing":{"prompt":"0.000002","completion":"0.000004"}}]}""");
+                return Answer(HttpStatusCode.OK, """{"data":[{"id":"maker/free-one:free","name":"Maker: Free One (free)","context_length":128000,"pricing":{"prompt":"0","completion":"0"}},{"id":"maker/paid-one","name":"Maker: Paid One","context_length":200000,"pricing":{"prompt":"0.000002","completion":"0.000004"}},{"id":"maker/song:free","name":"Maker: Song","architecture":{"output_modalities":["text","audio"]},"pricing":{"prompt":"0","completion":"0","request":"0.04"}}]}""");
             if (path.EndsWith("/chat/completions", StringComparison.Ordinal)) Interlocked.Increment(ref Chats);
             return Answer(HttpStatusCode.OK, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n", "text/event-stream");
         }
@@ -82,7 +86,7 @@ public sealed class ModelChoiceTests
 
         var good = await env.Run(connect, new ProviderKey("openrouter", Good));
         Assert.True(good.Ok && good.Value.Ok, good.Error?.Code ?? good.Value.Code);
-        Assert.Equal(2, good.Value.Models);
+        Assert.Equal(3, good.Value.Models);
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_providers where id = 'openrouter' and enabled and sealed_key is not null"));
         Assert.Equal(Good, await env.Svc<ProviderStore>().GetKeyAsync("openrouter", TestContext.Current.CancellationToken));
 
@@ -144,12 +148,25 @@ public sealed class ModelChoiceTests
         var answer = await env.Chat(key, "hi", Paid);
         Assert.Equal(HttpStatusCode.Forbidden, answer.StatusCode);
         Assert.Equal("paid_not_allowed", await Code(answer));
+        // a price per request is money too
+        Assert.Equal("paid_not_allowed", (await env.Run(env.Svc<RunChatTurn>(), new ChatTurnBody(chat, "hello", PerRequest))).Error!.Code);
+        Assert.Equal("paid_not_allowed", await Code(await env.Chat(key, "hi", PerRequest)));
         Assert.Equal(0, router.Chats);
         var models = await env.Call(HttpMethod.Get, "/api/ai/v1/models", key);
         Assert.DoesNotContain("paid-one", await models.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.OK, (await env.Chat(key, "hi", Free)).StatusCode);
         Assert.Equal(1, router.Chats);
+
+        // speech: the name ends in ":free", the list names a price: paid, refused while paid voices are off and with "only free"
+        var speaker = await env.NewApp("Reader", allowed: ["openrouter"]);
+        await env.Ok(env.Svc<WidenAppSpeech>(), new AppSpeech(speaker.Id, null, 10_000));
+        var said = await env.Call(HttpMethod.Post, "/api/ai/v1/speech", speaker.Key, new { model = "openrouter/maker/voice:free", text = "hi" });
+        Assert.Equal("paid_not_allowed", await Code(said));
+        await env.Ok(env.Svc<WidenPaidSpeech>(), true);
+        said = await env.Call(HttpMethod.Post, "/api/ai/v1/speech", speaker.Key, new { model = "openrouter/maker/voice:free", text = "hi" });
+        Assert.Equal("paid_not_allowed", await Code(said));
+        Assert.Equal(0, router.Spoken);
 
         // paying again needs the button (a loosening); then the paid model works
         Assert.False((await RunAs(env, env.Admin, env.Svc<AllowPaidModels>(), new ProviderSwitch("openrouter", false), press: false)).Ok);
@@ -176,8 +193,8 @@ public sealed class ModelChoiceTests
 
     // ---- the sections of the choice (pure) ----
 
-    private static ModelView M(string id, string name, bool free = false, decimal? price = null, int? context = null, string[]? efforts = null) =>
-        new(id, id.Split('/')[0], name, efforts ?? [], false, free, price, context);
+    private static ModelView M(string id, string name, bool free = false, decimal? price = null, int? context = null, string[]? efforts = null, bool text = true) =>
+        new(id, id.Split('/')[0], name, efforts ?? [], false, free, price, context, TextOnly: text);
 
     [Fact]
     public void Favourites_and_used_last_stand_first_then_suggestions_then_the_providers_and_vendors_each_model_once()
@@ -194,16 +211,43 @@ public sealed class ModelChoiceTests
         };
         var sections = ModelPicker.Sections(models, ["openrouter/alpha/dear", "openai/gone"], ["openai/gpt-b", "openrouter/alpha/dear"]);
 
-        Assert.Equal(["favorites", "recent", "suggestions", "provider", "provider"], sections.Select(s => s.Kind));
+        Assert.Equal(["favorites", "recent", "suggestions", "provider", "provider", "provider"], sections.Select(s => s.Kind));
         Assert.Equal(["openrouter/alpha/dear"], sections[0].Models.Select(p => p.Model.Id));
         Assert.Equal(["openai/gpt-b"], sections[1].Models.Select(p => p.Model.Id));
-        Assert.Equal(["openrouter/zeta/two:free", "openrouter/alpha/cheap", "openai/gpt-a"], sections[2].Models.Select(p => p.Model.Id));
-        Assert.Equal([SuggestionKind.Free, SuggestionKind.Cheap, SuggestionKind.Thinking], sections[2].Models.Select(p => p.Suggestion!.Value));
-        Assert.Equal([("anthropic", (string?)null), ("openrouter", "Zeta")], sections.Skip(3).Select(s => (s.Provider!, s.Vendor)));
+        Assert.Equal(["openrouter/zeta/two:free", "openai/gpt-a"], sections[2].Models.Select(p => p.Model.Id));          // no "lowest price"
+        Assert.Equal([SuggestionKind.Free, SuggestionKind.Thinking], sections[2].Models.Select(p => p.Suggestion!.Value));
+        Assert.Equal([("anthropic", (string?)null), ("openrouter", "Alpha"), ("openrouter", "Zeta")], sections.Skip(3).Select(s => (s.Provider!, s.Vendor)));
 
         var every = sections.SelectMany(s => s.Models).Select(p => p.Model.Id).ToList();
         Assert.Equal(models.Count, every.Count);
         Assert.Equal(every.Count, every.Distinct().Count());
+    }
+
+    [Fact]
+    public void An_empty_chat_starts_with_the_own_the_default_the_last_used_the_starred_then_a_model_that_costs_nothing_never_an_unfit_one()
+    {
+        var music = M("openrouter/a/music", "Music", free: true, text: false);
+        var paid = M("openai/paid", "Paid");
+        var free = M("openrouter/a/free:free", "Free", free: true);
+        var codex = M("codex/model", "Codex");
+        var starred = M("openai/starred", "Starred");
+        var used = M("openai/used", "Used");
+        var usual = M("openai/usual", "Usual");
+        var own = M("openai/own", "Own");
+        List<ModelView> all = [music, paid, free, codex, starred, used, usual, own];
+        string Pick(string? chat, string? usualModel, string[] recent, string[] stars, List<ModelView>? models = null) => ModelPicker.Preselect(models ?? all, chat, usualModel, recent, stars);
+
+        Assert.Equal(own.Id, Pick(own.Id, usual.Id, [used.Id], [starred.Id]));
+        Assert.Equal(usual.Id, Pick("", usual.Id, [used.Id], [starred.Id]));
+        Assert.Equal(used.Id, Pick("", null, [used.Id], [starred.Id]));
+        Assert.Equal(starred.Id, Pick("", null, [], [starred.Id]));
+        Assert.Equal(codex.Id, Pick("", null, [], []));
+        Assert.Equal(free.Id, Pick("", null, [], [], [music, paid, free]));
+        Assert.Equal(paid.Id, Pick("", null, [], [], [music, paid]));
+        // a model that answers with music is skipped wherever it comes from
+        Assert.Equal(codex.Id, Pick(music.Id, music.Id, [music.Id], [music.Id]));
+        Assert.Equal("", Pick(music.Id, music.Id, [], [], [music]));
+        Assert.Equal("openai/away", Pick("openai/away", null, [], [], []));          // nothing answers now: the chat's own stays
     }
 
     [Fact]
