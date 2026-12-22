@@ -579,7 +579,6 @@ models.favorites = Favoriten
 models.recent = Zuletzt benutzt
 models.suggestions = Vorschläge
 models.why.free = Gratis mit dem größten Kontext
-models.why.cheap = Niedrigster Preis
 models.why.thinking = Kennt Denkstufen
 models.context = {n} Kontext
 models.price = Eingabe {in} $ · Ausgabe {out} $ je Mio.

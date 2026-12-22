@@ -1,7 +1,7 @@
 namespace Ai;
 
-/// <summary>Why a model stands under "Vorschläge". Each comes from a fact the app has (free, price, thinking levels), never from a judgement about quality.</summary>
-public enum SuggestionKind { Free, Cheap, Thinking }
+/// <summary>Why a model stands under "Vorschläge". Each comes from a fact the app has (free, thinking levels), never from a judgement about quality.</summary>
+public enum SuggestionKind { Free, Thinking }
 
 /// <summary>One entry of the model choice: the model, and why it is suggested (null: not under the suggestions).</summary>
 public sealed record PickedModel(ModelView Model, SuggestionKind? Suggestion = null);
@@ -20,6 +20,21 @@ public static class ModelPicker
     public const int MaxRecent = 3;
     /// <summary>With fewer models than this a person sees them all at once: no suggestions.</summary>
     public const int SuggestFrom = 7;
+
+    /// <summary>
+    /// The model an empty choice starts with, never one that answers with more than text: the chat's own, the default of the settings, the one used last, the first favourite, then a model of the Codex bridge
+    /// (it costs nothing per message), then a free one, else the first. With nothing to offer: the chat's model or the default, unless it is known to be unfit.
+    /// </summary>
+    public static string Preselect(IReadOnlyList<ModelView> models, string? chatModel, string? defaultModel, IReadOnlyList<string> recent, IReadOnlyList<string> favorites)
+    {
+        var offered = models.Where(static m => m.TextOnly).ToList();
+        if (offered.Count == 0)
+            return new[] { chatModel, defaultModel }.FirstOrDefault(id => id is { Length: > 0 } && models.All(m => m.Id != id)) ?? "";
+        var ids = offered.Select(static m => m.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in new[] { chatModel, defaultModel }.Concat(recent).Concat(favorites))
+            if (id is not null && ids.Contains(id)) return id;
+        return (offered.FirstOrDefault(static m => m.Provider == "codex") ?? offered.FirstOrDefault(static m => m.Free) ?? offered[0]).Id;
+    }
 
     public static IReadOnlyList<PickSection> Sections(IReadOnlyList<ModelView> models, IReadOnlyList<string> favorites, IReadOnlyList<string> recent)
     {
@@ -45,13 +60,11 @@ public static class ModelPicker
         return sections;
     }
 
-    /// <summary>At most one per kind: the free model with the largest context, the paid model with the lowest price (input and output together), the model with the most thinking levels (then the largest context).</summary>
+    /// <summary>At most one per kind: the free model with the largest context, the model with the most thinking levels (then the largest context). No "lowest price": the cheapest model of a big list is often one for a special job.</summary>
     public static IEnumerable<PickedModel> Suggest(IReadOnlyList<ModelView> models)
     {
         var free = models.Where(m => m.Free).OrderByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
         if (free is not null) yield return new PickedModel(free, SuggestionKind.Free);
-        var cheap = models.Where(m => !m.Free && m.Price is > 0).OrderBy(m => m.Price + (m.OutputPrice ?? m.Price)).ThenByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
-        if (cheap is not null) yield return new PickedModel(cheap, SuggestionKind.Cheap);
         var thinking = models.Where(m => m.Efforts.Length > 0).OrderByDescending(m => m.Efforts.Length).ThenByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
         if (thinking is not null) yield return new PickedModel(thinking, SuggestionKind.Thinking);
     }
