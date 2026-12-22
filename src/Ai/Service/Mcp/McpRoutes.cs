@@ -188,16 +188,22 @@ public static class McpRoutes
         // a chat (MCP session): after the key, the rate and the client are checked. Without the header the door is stateless as before; with it the id must be a live chat of THIS client, else 404 (the MCP way to make a client initialize again)
         var chats = sp.GetRequiredService<McpChatStore>();
         var sessionId = ctx.Request.Headers[SessionHeader].ToString();
+        // "session_unknown" makes the program begin a new chat with the same conversation: what the old one read stays with the client
+        async Task Unknown()
+        {
+            await sp.GetRequiredService<ChatMarks>().CarryAsync(client.Id, McpRules.ChatId(sessionId), ct);
+            await Error(ctx, 404, null, -32001, "session_unknown", "This session does not exist (any more). Please initialize again.");
+        }
         if (ctx.Request.Method == HttpMethods.Delete)
         {
-            if (sessionId.Length == 0 || !await chats.EndAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "This session does not exist (any more)."); return; }
+            if (sessionId.Length == 0 || !await chats.EndAsync(client.Id, sessionId, ct)) { await Unknown(); return; }
             _ = sp.GetRequiredService<McpChatEnds>().EndAsync(ToolClient.Of(client), McpRules.ChatId(sessionId));          // JulOS closes its "yes for this chat" (best effort, after the commit, not awaited)
             ctx.Response.StatusCode = 204;
             return;
         }
         if (sessionId.Length > 0)
         {
-            if (!await chats.ValidAsync(client.Id, sessionId, ct)) { await Error(ctx, 404, null, -32001, "session_unknown", "This session does not exist (any more). Please initialize again."); return; }
+            if (!await chats.ValidAsync(client.Id, sessionId, ct)) { await Unknown(); return; }
             client = client with { Chat = McpRules.ChatId(sessionId) };
         }
 

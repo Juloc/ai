@@ -406,6 +406,43 @@ public sealed partial class OutsideTextTests
     }
 
     [Fact]
+    public async Task The_marks_of_a_chat_this_door_ended_go_on_to_the_agents_next_chat()
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        var marked = await Initialize(s, key);
+        await CallTool(s, key, marked, "mail_read_mail");
+        var clean = await Initialize(s, key);          // a chat beside it is not marked by it
+        await CallTool(s, key, clean, "todo_add_item");
+        Assert.Empty(s.World.Proposals);
+
+        // eight days later: the chat ran out, a new one was made (old rows are pruned then), and the program still sends the old id
+        await s.Env.Exec("update mcp_chats set created_at = now() - interval '8 days', read_at = now() - interval '8 days', foreign_at = now() - interval '8 days'");
+        await Initialize(s, key);
+        var other = await NewAgent(s);
+        Assert.Contains("session_unknown", await CallTool(s, other, marked, "todo_add_item"));          // another agent's id carries nothing
+        await CallTool(s, other, await Initialize(s, other), "todo_add_item");
+        Assert.Empty(s.World.Proposals);
+        Assert.Contains("session_unknown", await CallTool(s, key, marked, "todo_add_item"));
+        await CallTool(s, key, await Initialize(s, key), "todo_add_item");          // the program begins anew, its model still has the conversation
+        Assert.Single(s.World.Proposals);
+        Assert.Equal(2, s.World.Writes.Count);
+    }
+
+    [Fact]
+    public async Task A_new_initialize_that_still_carries_the_ended_id_keeps_the_marks_too()
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        var marked = await Initialize(s, key);
+        await CallTool(s, key, marked, "mail_read_mail");
+        await s.Env.Exec("update mcp_chats set created_at = now() - interval '25 hours'");
+        Assert.Equal(HttpStatusCode.NotFound, (await Rpc(s, key, marked, """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""")).StatusCode);
+        await CallTool(s, key, await Initialize(s, key), "todo_add_item");
+        Assert.Single(s.World.Proposals);
+    }
+
+    [Fact]
     public async Task Without_a_session_it_counts_when_the_text_was_read_not_when_the_chat_began()
     {
         await using var s = await StartAsync();

@@ -111,6 +111,21 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
     }
 
     /// <summary>
+    /// The door answers a call with "this session does not exist (any more)": the program then begins a new chat while its model keeps the old conversation. So the marks of that chat of THIS client, when it was marked, are put on the client
+    /// itself, where they count for all its chats for 24 hours. A chat that was not marked, or another client's, changes nothing.
+    /// </summary>
+    public async Task CarryAsync(Guid clientId, string chat, CancellationToken ct)
+    {
+        var rows = await data.Write.QueryAsync("select foreign_sources, read_sources from mcp_chats where client_id = $1 and chat = $2 and cardinality(foreign_sources) > 0", r => (Foreign: r.GetFieldValue<string[]>(0), Read: r.GetFieldValue<string[]>(1)), ct, clientId, chat);
+        var client = new MarkScope(clientId, null, null);
+        foreach (var row in rows)
+        {
+            foreach (var source in row.Foreign) await AddAsync(client, source, true, ct);
+            foreach (var source in row.Read.Except(row.Foreign)) await AddAsync(client, source, false, ct);
+        }
+    }
+
+    /// <summary>
     /// What this chat has read. An agent's chat also counts what its client read without a session; a call without a session counts everything its client read in the last 24 hours (it could belong to any of its chats: in doubt
     /// the person is asked).
     /// </summary>

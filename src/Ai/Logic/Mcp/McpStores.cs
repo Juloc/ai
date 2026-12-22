@@ -90,12 +90,12 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24), Keep = TimeSpan.FromDays(7);
 
-    /// <summary>A new chat for the client; the id is returned once. Rows older than seven days are pruned here (cheap: an index-free delete on a small table).</summary>
+    /// <summary>A new chat for the client; the id is returned once. Rows older than seven days are pruned here (cheap: an index-free delete on a small table); a marked chat stays, so its marks are still there when its id comes back (<see cref="ChatMarks.CarryAsync"/>). It goes with the client.</summary>
     public async Task<string> CreateAsync(Guid clientId, CancellationToken ct)
     {
         var id = McpRules.NewSessionId();
         var now = time.GetUtcNow();
-        await data.Write.ExecAsync("delete from mcp_chats where created_at < $1", ct, now - Keep);
+        await data.Write.ExecAsync("delete from mcp_chats where created_at < $1 and cardinality(foreign_sources) = 0", ct, now - Keep);
         await data.Write.ExecAsync("insert into mcp_chats (client_id, hash, chat, created_at) values ($1, $2, $3, $4)", ct, clientId, McpRules.SessionHash(id), McpRules.ChatId(id), now);
         return id;
     }
