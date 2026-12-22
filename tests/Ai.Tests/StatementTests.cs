@@ -271,7 +271,7 @@ public sealed class StatementTests
         var asked = world.Julos.Where(c => c.Path.EndsWith("/statement")).ToList();
         Assert.Equal(4, asked.Count);
         Assert.Equal("tools/list", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("tool").GetString());          // the method is the tool, the params are the arguments
-        Assert.Equal("{}", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("arguments").GetRawText());
+        Assert.Equal("""{"all":true}""", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("arguments").GetRawText());          // the door lists every tool: the params say so, and the app gets the same text
         Assert.All(asked.Skip(1), c => Assert.Equal("""{"search":"a"}""", JsonDocument.Parse(c.Body).RootElement.GetProperty("arguments").GetRawText()));
         // a key goes only where it belongs, and the person and the client are named
         Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
