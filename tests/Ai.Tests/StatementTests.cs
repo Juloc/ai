@@ -1159,15 +1159,15 @@ public sealed class StatementTests
     }
 
     /// <summary>A service run as the tool door runs it after the person's yes at JulOS (a caller of the hub, inside a request of the app): both tools are dangerous, so no token ever runs them.</summary>
-    private static async Task<Result<McpEnded>> AsToolDoor(Env env, Service<Guid, McpEnded> service, Guid client, string? session = null)
+    private static async Task<Result<McpEnded>> AsToolDoor(Env env, Service<Guid, McpEnded> service, Guid client, string sub = Person)
     {
         await using var scope = env.Kit.App.Services.CreateAsyncScope();
         var rs = scope.ServiceProvider.GetRequiredService<RequestScope>();
         rs.Enter();
         rs.SetClient(new ClientInfo("192.0.2.7", "test", "192.0.2.7"));
-        var person = scope.ServiceProvider.GetRequiredService<ICallerReader>();
-        var caller = (await person.ReadAsync(rs.Sql, session ?? env.Admin, false, TestContext.Current.CancellationToken)).Caller!;
-        rs.UseCaller(caller with { Via = Via.Hub, Approved = true });
+        // the caller the door makes of a statement JulOS signed with the person's yes
+        var caller = await HubCallerReader.ReadAsync(rs.Sql, sub, HubCallerReader.HubAiApp, "test", approved: true, TestContext.Current.CancellationToken, hubIssuer: Julos);
+        rs.UseCaller(caller!);
         var accessor = env.Svc<IHttpContextAccessor>();
         accessor.HttpContext = new DefaultHttpContext();
         try { return await rs.Run(service, client, TestContext.Current.CancellationToken); }
@@ -1181,10 +1181,11 @@ public sealed class StatementTests
     {
         await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
         var one = await NewChat(s.S); var two = await NewChat(s.S);
-        var (_, bob) = await env.Kit.AddPersonAsync("bob", "owner");
+        var (bobId, _) = await env.Kit.AddPersonAsync("bob", "owner");
+        await env.Exec("update users set hub_sub = 'hub-bob' where id = $1", bobId);          // a person who comes through JulOS
         Service<Guid, McpEnded> service = what == "block" ? env.Svc<BlockMcpClient>() : env.Svc<DeleteMcpClient>();
 
-        var refused = await AsToolDoor(env, service, s.S.Client.Id, bob);          // somebody else's agent: nothing committed, nothing told
+        var refused = await AsToolDoor(env, service, s.S.Client.Id, "hub-bob");          // somebody else's agent: nothing committed, nothing told
         Assert.Equal(ErrorKind.NotFound, refused.Error!.Kind);
         await Task.Delay(100, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/chats/end"));
