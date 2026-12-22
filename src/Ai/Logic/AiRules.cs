@@ -259,6 +259,22 @@ public sealed class AiConcurrency(int perApp)
     public void Leave(Guid app) => _active.AddOrUpdate(app, 0, (_, n) => Math.Max(0, n - 1));
 }
 
+/// <summary>The reservations of running calls that are counted in units of their own: an instance for each unit, so tokens, characters and pieces are never added up.</summary>
+public abstract class UnitReservations
+{
+    private readonly BudgetReservations _held = new();
+    public SemaphoreSlim Gate => _held.Gate;
+    public long ReservedForApp(Guid app) => _held.ReservedForApp(app);
+    public void Reserve(Guid app, string? person, long units) => _held.Reserve(app, person, units);
+    public void Release(Guid app, string? person, long units) => _held.Release(app, person, units);
+}
+
+/// <summary>Speech: characters.</summary>
+public sealed class SpeechReservations : UnitReservations;
+
+/// <summary>Pictures: pieces.</summary>
+public sealed class PictureReservations : UnitReservations;
+
 /// <summary>
 /// Reserved tokens of the calls that are running now, per app and per person label (across apps). A budget is checked against what is booked, but a running call is booked only when it ends, so parallel calls
 /// would all pass a budget at 99 %; each call reserves its estimate (input plus maxTokens) before the provider is called, and the next check counts the reservations of the OTHER running calls too.

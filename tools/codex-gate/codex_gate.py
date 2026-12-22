@@ -4,7 +4,8 @@
 Listens on one Unix socket. A client sends one JSON line {"cmd": ...}; the command name maps to a FIXED argument list of `codex`, no free arguments
 ever reach the program. After the first line the connection is raw bytes both ways. When the program ends, the gate sends one last line
 "\\x1e{"exit":N}\\n" (record separator first, so it cannot be mistaken for a JSON line of app-server) and closes. If the client closes the
-connection, the program is killed. The command "selftest" runs no Codex: it checks the separation from inside this container.
+connection, the program is killed. The command "selftest" runs no Codex: it checks the separation from inside this container. The command
+"clear-pictures" runs no Codex either: it removes the old copies of made pictures from one fixed folder in the home.
 Python 3 standard library only. Logs: command, duration, exit code, never content.
 """
 import hashlib
@@ -13,6 +14,7 @@ import os
 import re
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -32,13 +34,17 @@ SCAN_LIMIT_SECONDS = 10
 SCAN_DEPTH = 4
 SCAN_BYTES_PER_FILE = 8 << 20
 SCAN_SKIP = ("/proc", "/sys")
+PICTURES = "generated_images"      # where the program keeps a copy of every picture it makes: <home>/generated_images/<thread>/<call>.png
+PICTURE_SECONDS = 600              # younger copies stay: another picture may be running
+PICTURE_DEPTH = 4
 
 
 class Gate:
     def __init__(self, sock_path="/run/codex/codex.sock", codex="codex", home="/home/codex", pin_file="/usr/local/share/codex.sha256",
-                 scan_root="/", scan_seconds=SCAN_LIMIT_SECONDS, max_connections=MAX_CONNECTIONS, group=None):
+                 scan_root="/", scan_seconds=SCAN_LIMIT_SECONDS, max_connections=MAX_CONNECTIONS, group=None, picture_seconds=PICTURE_SECONDS):
         self.sock_path, self.codex, self.home, self.pin_file = sock_path, codex, home, pin_file
         self.scan_root, self.scan_seconds, self.group = scan_root, scan_seconds, group
+        self.picture_seconds = picture_seconds
         self.slots = threading.BoundedSemaphore(max_connections)
 
     # ------------------------------------------------------------------ server
@@ -69,6 +75,9 @@ class Gate:
             name = request.get("cmd") if isinstance(request, dict) else None
             if name == "selftest" and self.valid_selftest(request):
                 self.say(conn, self.selftest(request["canary"], request["word"]))
+                code = 0
+            elif name == "clear-pictures" and len(request) == 1:      # takes no argument at all
+                self.say(conn, {"ok": True, "removed": self.clear_pictures()})
                 code = 0
             elif isinstance(name, str) and name in COMMANDS:
                 code = self.run(conn, COMMANDS[name])
@@ -173,6 +182,39 @@ class Gate:
                 except OSError:
                     pass
         return code
+
+    # ------------------------------------------------------------------ the copies of the pictures
+
+    def clear_pictures(self):
+        """Removes the old files in the picture folder. A symbolic link is never followed: every folder is opened with O_NOFOLLOW."""
+        try:
+            folder = os.open(os.path.join(self.home, PICTURES), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            return 0                           # no folder yet, or it is a link
+        try:
+            return self.clear_folder(folder, time.time() - self.picture_seconds, 1)
+        finally:
+            os.close(folder)
+
+    def clear_folder(self, folder, before, depth):
+        removed = 0
+        for name in os.listdir(folder):
+            try:
+                info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode) and depth < PICTURE_DEPTH:
+                    child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+                    try:
+                        removed += self.clear_folder(child, before, depth + 1)
+                    finally:
+                        os.close(child)
+                    if info.st_mtime < before:             # as it was before we removed from it; a new folder may be about to be filled
+                        os.rmdir(name, dir_fd=folder)      # only works when it is empty
+                elif stat.S_ISREG(info.st_mode) and info.st_mtime < before:
+                    os.unlink(name, dir_fd=folder)
+                    removed += 1
+            except OSError:
+                continue
+        return removed
 
     # ------------------------------------------------------------------ self-test
 

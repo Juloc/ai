@@ -39,7 +39,7 @@ internal sealed class AppKit : IAsyncDisposable
     public WebApplication App { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
 
-    public static async Task<AppKit> StartAsync(bool background = true, Action<WebApplicationBuilder>? more = null)
+    public static async Task<AppKit> StartAsync(bool background = true, Action<WebApplicationBuilder>? more = null, Action<IServiceCollection>? replace = null)
     {
         var admin = Database();
         var kit = new AppKit();
@@ -55,7 +55,7 @@ internal sealed class AppKit : IAsyncDisposable
             b.WebHost.UseTestServer();
             // the test server knows no client address: every request comes from the same made-up one, as it would from one browser
             b.Services.AddTransient<IStartupFilter, ClientFilter>();
-            if (!background && BackgroundWork.Length > 0) b.Host.UseServiceProviderFactory(new WithoutBackgroundWork(BackgroundWork));
+            if (!background && BackgroundWork.Length > 0 || replace is not null) b.Host.UseServiceProviderFactory(new WithoutBackgroundWork(background ? [] : BackgroundWork, replace));
         });
         await AiHost.StartAsync(kit.App);
         kit.Client = kit.App.GetTestClient();
@@ -63,13 +63,14 @@ internal sealed class AppKit : IAsyncDisposable
     }
 
     /// <summary>Takes the listed hosted services out of the registrations at the moment the container is made, after the app has registered everything (so the app's own Build need not know).</summary>
-    private sealed class WithoutBackgroundWork(Type[] types) : IServiceProviderFactory<IServiceCollection>
+    private sealed class WithoutBackgroundWork(Type[] types, Action<IServiceCollection>? replace) : IServiceProviderFactory<IServiceCollection>
     {
         public IServiceCollection CreateBuilder(IServiceCollection services) => services;
 
         public IServiceProvider CreateServiceProvider(IServiceCollection services)
         {
             foreach (var d in services.Where(d => d.ServiceType == typeof(IHostedService) && MadeType(d) is { } t && types.Any(x => x.IsAssignableFrom(t))).ToList()) services.Remove(d);
+            replace?.Invoke(services);          // a test puts its own fake over a registration of the app
             return new DefaultServiceProviderFactory().CreateServiceProvider(services);
         }
 

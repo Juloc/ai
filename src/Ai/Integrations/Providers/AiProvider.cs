@@ -45,6 +45,8 @@ public sealed record AiProviderState(string Status, string? Detail = null)
 public sealed class AiProviderException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
+    /// <summary>The provider had already accepted the call (a good status) and the answer was then not usable: not a refusal, the work may have been done.</summary>
+    public bool Answered { get; init; }
 }
 
 /// <summary>Die eine Schnittstelle aller Anbieter (docs/AI-GATEWAY.md): Modelle, eine Anfrage als Strom von Textstuecken mit dem Verbrauch am Ende, Zustand. Abbruch ueber das Token.</summary>

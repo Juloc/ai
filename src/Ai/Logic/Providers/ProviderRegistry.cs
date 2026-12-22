@@ -48,5 +48,25 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
         return models;
     }
 
-    public void ForgetModels(string? id = null) { if (id is null) _models.Clear(); else _models.TryRemove(id, out _); }
+    private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<AiSpeechModel> Models)> _speech = new();
+
+    /// <summary>The speech models of a provider, kept for a minute like the chat models; empty for a provider that cannot speak.</summary>
+    public async Task<IReadOnlyList<AiSpeechModel>> SpeechModelsAsync(IAiProvider provider, CancellationToken ct)
+    {
+        if (provider is not ISpeechProvider speech) return [];
+        if (_speech.TryGetValue(provider.Id, out var c) && time.GetUtcNow() - c.At < ModelTtl) return c.Models;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(ListTimeout);
+        IReadOnlyList<AiSpeechModel> models;
+        try { models = await speech.ListSpeechModelsAsync(limit.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new AiProviderException("timeout", "The provider did not answer the model list in time."); }
+        _speech[provider.Id] = (time.GetUtcNow(), models);
+        return models;
+    }
+
+    public void ForgetModels(string? id = null)
+    {
+        if (id is null) { _models.Clear(); _speech.Clear(); }
+        else { _models.TryRemove(id, out _); _speech.TryRemove(id, out _); }
+    }
 }
