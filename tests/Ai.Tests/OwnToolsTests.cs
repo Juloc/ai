@@ -309,7 +309,7 @@ public sealed class OwnToolsTests
         await using var env = await Start();
         var (_, token) = await Person(env, "tools-danger");
         var tools = await ListAll(env, token);
-        foreach (var name in new[] { "save_ai_settings", "set_provider_enabled", "set_paid_speech", "set_app_speech", "set_app_images", "update_app", "save_person_limits" })
+        foreach (var name in new[] { "save_ai_settings", "set_provider_enabled", "set_paid_speech", "set_app_speech", "set_app_images", "set_app_models", "update_app", "save_person_limits" })
             Assert.True(tools[name].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean(), name);
     }
 

@@ -6,8 +6,11 @@ using Npgsql;
 
 namespace Ai;
 
-/// <summary>An app with what it used today and this month (tokens, UTC), for the list. The pictures and spoken characters of this month are read for one app only.</summary>
-public sealed record AppRow(AiApp App, long DayUsed, long MonthUsed, long MonthImages = 0, long MonthSpeechChars = 0);
+/// <summary>An app with what it used today and this month (tokens, UTC), for the list. The pictures and spoken characters of this month and the tasks the app reports are read for one app only.</summary>
+public sealed record AppRow(AiApp App, long DayUsed, long MonthUsed, long MonthImages = 0, long MonthSpeechChars = 0, IReadOnlyList<AppPurpose>? Purposes = null);
+
+/// <summary>A task an app reports (its names come from that app) with the model the administrator chose for it, or null: the app's own.</summary>
+public sealed record AppPurpose(string Key, string Kind, string NameDe, string NameEn, string? Model);
 
 /// <summary>What the form of an app says. The key is never part of it.</summary>
 public sealed record AppInput(string Name, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel);
@@ -87,11 +90,14 @@ public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var rows = await c.Sql.QueryAsync($"""
             select {AiAppStore.Columns}, coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day = $2), 0),
-              coalesce(u.tokens, 0), coalesce(u.images, 0), coalesce(u.chars, 0) from ai_apps
+              coalesce(u.tokens, 0), coalesce(u.images, 0), coalesce(u.chars, 0), p.key, p.kind, p.name_de, p.name_en, p.model from ai_apps
             left join lateral (select sum(tokens_in + tokens_out)::bigint as tokens, sum(images)::bigint as images, sum(speech_chars)::bigint as chars from ai_usage where app_id = ai_apps.id and day >= $3 and day <= $2) u on true
-            where id = $1 and not builtin
-            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(AiAppStore.ColumnCount), r.GetInt64(AiAppStore.ColumnCount + 1), r.GetInt64(AiAppStore.ColumnCount + 2), r.GetInt64(AiAppStore.ColumnCount + 3)), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
-        return rows.Count == 1 ? rows[0] : Error.NotFound();
+            left join ai_app_purposes p on p.app_id = ai_apps.id and p.listed
+            where id = $1 and not builtin order by case p.kind when 'text' then 0 when 'speech' then 1 else 2 end, p.key
+            """, r => (Row: new AppRow(AiAppStore.Read(r), r.GetInt64(AiAppStore.ColumnCount), r.GetInt64(AiAppStore.ColumnCount + 1), r.GetInt64(AiAppStore.ColumnCount + 2), r.GetInt64(AiAppStore.ColumnCount + 3)),
+                Task: r.IsDBNull(AiAppStore.ColumnCount + 4) ? null : new AppPurpose(r.GetString(AiAppStore.ColumnCount + 4), r.GetString(AiAppStore.ColumnCount + 5), r.GetString(AiAppStore.ColumnCount + 6), r.GetString(AiAppStore.ColumnCount + 7),
+                    r.IsDBNull(AiAppStore.ColumnCount + 8) ? null : r.GetString(AiAppStore.ColumnCount + 8))), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
+        return rows.Count > 0 ? rows[0].Row with { Purposes = [.. rows.Where(x => x.Task is not null).Select(x => x.Task!)] } : Error.NotFound();
     }
 }
 

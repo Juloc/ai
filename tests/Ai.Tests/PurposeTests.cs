@@ -116,4 +116,28 @@ public sealed class PurposeTests
         var r = await env.Call(HttpMethod.Post, "/api/ai/v1/images", key, new { prompt = "a fox" });
         Assert.Equal((HttpStatusCode.BadRequest, "no_default_model"), (r.StatusCode, await Code(r)));
     }
+
+    [Fact]
+    public async Task The_page_shows_the_tasks_with_escaped_names_and_saves_only_what_the_app_may_use()
+    {
+        await using var env = await Start();
+        var (id, key) = await env.NewApp(allowed: ["fake/echo", "fake/echo-big"]);
+        await Put(env, key, Task_("write", name: "<script>x</script>"), Task_("draw", "image", "Portrait"));
+        var (_, token) = await env.Kit.AddPersonAsync("Page Admin", "admin");
+        var html = await (await env.Kit.Client.SendAsync(env.Kit.Get("/apps/" + id, token), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("<script>x</script>", html);
+        Assert.Contains("&lt;script&gt;x&lt;/script&gt;", html);
+        Assert.Contains("name=\"p_draw\"", html);
+        Assert.Contains("fake/echo-big", html);
+
+        async Task<string?> Choose(params PurposeChoice[] choices) => (await env.Run(env.Svc<SetAppModels>(), new AppModels(id, choices))).Error?.Code;
+        Assert.Equal("invalid", await Choose(new PurposeChoice("write", "openai/gpt")));
+        Assert.Equal("invalid", await Choose(new PurposeChoice("write", "fake/echo"), new PurposeChoice("nothing", "fake/echo")));
+        Assert.Equal("write:text:-:1;draw:image:-:1".Split(';').Order(), (await Rows(env, id)).Split(';').Order());
+        Assert.Null(await Choose(new PurposeChoice("write", "fake/echo"), new PurposeChoice("draw", "")));
+        Assert.Equal("draw:image:-:1;write:text:fake/echo:1", await Rows(env, id));
+        await env.Exec("update ai_apps set sensitive = true, allowed = array['fake','openrouter'] where id = $1", id);
+        Assert.Equal("invalid", await Choose(new PurposeChoice("write", "openrouter/a/b:free")));
+    }
 }
+

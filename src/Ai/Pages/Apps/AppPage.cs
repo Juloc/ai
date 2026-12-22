@@ -7,8 +7,10 @@ namespace Ai.Apps;
 /// <summary>
 /// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
+// Budget: a failed post reads the app and the model offer again on top of its own two calls; the offer asks the providers that are on (their lists are cached), each provider's state is a read of its settings (PERF-02).
+[Budget(Calls = 4, Trips = 8)]
 [Page("/apps/{id:guid}", "ai.read", MaxBody = 8192)]
-public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppMedia setMedia, WidenAppMedia widenMedia, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
+public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppMedia setMedia, WidenAppMedia widenMedia, ReadAppModels readModels, SetAppModels setModels, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
 {
     /// <summary>The purpose of the steps of <see cref="WidenApp"/>, <see cref="UnblockApp"/>, <see cref="RotateAppKey"/> and <see cref="DeleteApp"/>; the form buttons name it (decision 466).</summary>
     internal const string AppStepUp = "ai.app";
@@ -16,6 +18,16 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
     private AppRow _row = null!;
     private bool _canWrite;
     private string? _newKey;
+    private AppModelsOffer _offer = new([], [], []);
+
+    /// <summary>The models are asked only when the app has tasks, and only the lists of the kinds they use. Without them the choices hold the current model and the app's own.</summary>
+    private async ValueTask LoadOfferAsync(PageContext c)
+    {
+        if (!_canWrite || _row.Purposes is not { Count: > 0 } tasks) return;
+        var offer = await c.Run(readModels, new AppModelsAsk(_row.App.Allowed, _row.App.Sensitive,
+            tasks.Any(p => p.Kind == PurposeRules.Text), tasks.Any(p => p.Kind == PurposeRules.Speech), tasks.Any(p => p.Kind == PurposeRules.Image)));
+        if (offer.Ok) _offer = offer.Value;
+    }
 
     public override async ValueTask Load(PageContext c)
     {
@@ -23,6 +35,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
         var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _row = result.Value;
+        await LoadOfferAsync(c);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -50,6 +63,15 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                 var saved = AppMediaWrite.Widens(current.Value.App, input) ? await c.Run(widenMedia, input) : await c.Run(setMedia, input);
                 return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
             }
+            case "models":
+            {
+                var current = await c.Run(read, id);
+                if (!current.Ok) return PageResult.From(current.Error!);
+                // only the tasks the form held: one the app reported meanwhile stays as it is
+                var choices = current.Value.Purposes!.Where(p => form.GetAll(ModelsForm.Field(p)).Count > 0).Select(p => new PurposeChoice(p.Key, form.Get(ModelsForm.Field(p)))).ToArray();
+                var saved = await c.Run(setModels, new AppModels(id, choices));
+                return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
+            }
             case "block": case "unblock":
             {
                 var on = form.Get("do") == "unblock";
@@ -65,6 +87,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                 var again = await c.Run(read, id);
                 if (!again.Ok) return PageResult.Fail(again.Error!);
                 _row = again.Value; _canWrite = true;
+                await LoadOfferAsync(c);
                 return PageResult.Render();
             }
             default: return PageResult.Fail(Error.Invalid("invalid", "This page takes no such step."));
@@ -88,6 +111,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                 new Form("/apps/" + a.Id, new HiddenField("do", "key"), new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }) { Layout = "", Confirms = AppStepUp },
                 new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true }).Class("form-actions").Class("actions-row") : new Text("")));
         page.Add(MediaForm.Card(Form, _row, _canWrite));
+        if (_row.Purposes is { Count: > 0 }) page.Add(ModelsForm.Card(Form, _row, _offer, _canWrite));
         page.Add(new Card("apps.entry",
             new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
             _canWrite

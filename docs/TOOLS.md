@@ -31,6 +31,7 @@ Every tool has an English line in `src/Ai/Texts/tools.en.txt` (one line per argu
 | `save_ai_settings` | write, AI off, default model, a lower reserve | dangerous | only the person switches on or raises |
 | `save_person_limits` | write, only lower limits | dangerous | only the person raises |
 | `set_app_speech`, `set_app_images` | write, only lower limits of an app (null takes the right away) | dangerous | only the person raises or allows |
+| `set_app_models` | write, the model of each task of an app, only among what the app may use | dangerous | the person chooses again |
 | `set_paid_speech` | write, only `false` | dangerous | only the person switches on |
 | `test_provider`, `codex_self_test_now` | execute (use a little quota) | routine | |
 

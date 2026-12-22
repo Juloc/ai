@@ -88,3 +88,6 @@ set_app_images.dayImages = Pieces per day, or null; not more than the month limi
 set_app_images.monthImages = Pieces per month, or null to take pictures away.
 set_paid_speech = Switches the paid voices OFF so no money is spent on speech. Switching them on is only for the person (the value must be false). This takes something away that only the person can give back, so it always asks the person first.
 set_paid_speech.value = Must be false. true is refused.
+set_app_models = Chooses the model for tasks an app reports (read_app lists them under purposes). Only models the app may use; an empty or missing model means the app chooses itself. This changes which provider gets the app's data, so it always asks the person first.
+set_app_models.id = The id of the app.
+set_app_models.choices = A list of {key, model}: key of a task of this app, model as provider/model or empty. Tasks not in the list stay as they are.

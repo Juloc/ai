@@ -138,7 +138,7 @@ Who may change what: the app page saves with `SetAppMedia` / `WidenAppMedia` and
 
 ## Purposes
 
-An addition of this app (not part of the JulOS contract): one model per task. An app tells its tasks once, at its start; the administrator may then choose a model for each on the app's page.
+An addition of this app (not part of the JulOS contract): one model per task. An app tells its tasks once, at its start; the administrator may then choose a model for each on the app's page (card "Model per task", shown once the app reported tasks; the tool `set_app_models` does the same).
 
 `PUT /api/ai/v1/purposes` with the app's key, body the whole list:
 
