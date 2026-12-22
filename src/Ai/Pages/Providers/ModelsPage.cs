@@ -9,7 +9,7 @@ namespace Ai.Providers;
 /// Free models (OpenRouter) are marked. A provider that does not answer is named. The call to the providers is an Execute service (kept for a minute).
 /// </summary>
 // Budget: the service asks the providers (Execute); its own work is not counted (PERF-02). 50 rows a page, so the page stays small with hundreds of models.
-[Budget(Calls = 3, Trips = 3, Kb = 150)]
+[Budget(Calls = 3, Trips = 4, Kb = 150)]      // the one more trip reads the person's stars and last used models
 [Page("/models", "ai.read", MaxBody = 4096)]
 public sealed class ModelsPage(ReadModels read, SetModelFavorite setFavorite) : Page
 {
@@ -61,7 +61,7 @@ public sealed class ModelsPage(ReadModels read, SetModelFavorite setFavorite) : 
         page.Add(new Card(null,
             new Form("/models", new HiddenField("free", _onlyFree ? "1" : "0"),
                 new FormControl("q", "models.search", Form, ControlKind.Text, maxLength: 80, start: _query),
-                new El(Tag.Div, new Button("models.search_go", ButtonKind.Outline) { IconName = Ic.Search }).Class("form-actions")) { Get = true },
+                new El(Tag.Div, new Button("models.search_go", ButtonKind.Outline) { IconName = Ic.Search }).Class("cluster").Class("end")) { Get = true },
             new Chips("models.filter", new Chip(Address(_query, false, null), "models.all", On: !_onlyFree), new Chip(Address(_query, true, null), "models.only_free", On: _onlyFree)) { Wrap = true }));
 
         var table = new Table<ModelView>(rows, Columns(), _list.Models.Count == 0 ? "models.empty" : "models.none_found")

@@ -11,7 +11,7 @@ namespace Ai.Providers;
 /// (<see cref="ProviderPage"/>: key, test, on or off) over this page (user test 12 Dec, finding 34).
 /// </summary>
 // Budget: the page reads one service for the rows and the models of the providers that are on (an Execute service that the list cache answers; its own work is not counted, PERF-02).
-[Budget(Calls = 3, Trips = 4)]      // the rows and the model count of each row (user test 12 Dec, finding 34: one row per provider with its state)
+[Budget(Calls = 3, Trips = 5)]      // one trip reads the person's stars and last used models with the list; the rows and the model count of each row (user test 12 Dec, finding 34: one row per provider with its state)
 [Page("/providers", "ai.read")]
 public sealed class ProvidersPage(ReadAiOverview read, ReadModels readModels) : Page
 {
@@ -30,12 +30,12 @@ public sealed class ProvidersPage(ReadAiOverview read, ReadModels readModels) : 
     public override void Define(PageBody page)
     {
         page.Title("providers.title").Layout("narrow stack");
-        page.Add(new El(Tag.P, new El(Tag.A, new T("providers.settings_link")).Set(Attr.Href, "/settings")).Class("muted"));
-        page.Add(new El(Tag.P, new T("overview.group.providers_hint")).Class("muted"));
+        page.Add(new Muted(new El(Tag.A, new T("providers.settings_link")).Set(Attr.Href, "/settings")));
+        page.Add(new Muted("overview.group.providers_hint"));
         var rows = _view.Providers.Where(static p => p.Id != AiRules.FakeId).Select(p => (IComponent)new ListRow(new Lead("spark"), new T("provider." + p.Id), ProviderState.Sub(p, _models),
             new LinkButton("/providers/" + p.Id, ProviderState.Connected(p) ? "providers.setup" : "providers.connect", ProviderState.Connected(p) ? ButtonKind.Quiet : ButtonKind.Outline) { Dialog = true, Mini = true }));
         page.Add(new Card(null, new RowList(rows)) { Flush = true });
-        page.Add(new El(Tag.P, new El(Tag.A, new T("providers.models_link")).Set(Attr.Href, "/models")).Class("muted"));
+        page.Add(new Muted(new El(Tag.A, new T("providers.models_link")).Set(Attr.Href, "/models")));
     }
 }
 
@@ -217,13 +217,13 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
             items.Add(new Form(Here,
                 new ProblemNotice(Form.Value("do") == "connect" ? Form.Problem : null),
                 new FormControl("key", "providers.key", Form, ControlKind.Password, maxLength: 300).Hint(p.KeySet ? "providers.key_kept" : "providers.key_hint").Hints("off").NoEcho(),
-                new El(Tag.Div, new Button("providers.connect") { IconName = Ic.Bolt, Name = "do", Value = "connect" }).Class("form-actions")) { Confirms = "ai.key" });
+                new El(Tag.Div, new Button("providers.connect") { IconName = Ic.Bolt, Name = "do", Value = "connect" }).Class("cluster").Class("end")) { Confirms = "ai.key" });
         }
         else if (p.Id == "openrouter")
         {
             items.Add(new Form(Here, new HiddenField("do", "free"),
                 new FormSwitch("freeOnly", "providers.free_only", Form, p.FreeOnly, "providers.free_only_hint"),
-                new El(Tag.Div, new Button("common.save", ButtonKind.Outline) { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.provider" });
+                new El(Tag.Div, new Button("common.save", ButtonKind.Outline) { IconName = Ic.Check }).Class("cluster").Class("end")) { Confirms = "ai.provider" });
         }
 
         if (p.KeySet || connected) items.Add(new FoldCard("providers.more", [.. More(p)]));
@@ -238,14 +238,14 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
         {
             yield return new Form(Here,
                 new FormControl("key", "providers.new_key", Form, ControlKind.Password, maxLength: 300).Hint("providers.new_key_hint").Hints("off").NoEcho(),
-                new El(Tag.Div, new Button("providers.new_key_save", ButtonKind.Outline) { IconName = Ic.Key, Name = "do", Value = "connect" }).Class("form-actions")) { Confirms = "ai.key" };
+                new El(Tag.Div, new Button("providers.new_key_save", ButtonKind.Outline) { IconName = Ic.Key, Name = "do", Value = "connect" }).Class("cluster").Class("end")) { Confirms = "ai.key" };
         }
         yield return new Form(Here,
             new El(Tag.Div,
                 new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
-                p.Enabled ? new Button("providers.turn_off", ButtonKind.Outline) { IconName = "power", Name = "do", Value = "switch" } : new Text("")).Class("form-actions"));
+                p.Enabled ? new Button("providers.turn_off", ButtonKind.Outline) { IconName = "power", Name = "do", Value = "switch" } : new Text("")).Class("cluster").Class("end"));
         yield return new Form(Here,
-            new El(Tag.Div, new Button("providers.key_clear", ButtonKind.QuietDanger) { IconName = Ic.Trash, Name = "do", Value = "key-clear" }).Class("form-actions")) { Confirms = "ai.key" };
+            new El(Tag.Div, new Button("providers.key_clear", ButtonKind.QuietDanger) { IconName = Ic.Trash, Name = "do", Value = "key-clear" }).Class("cluster").Class("end")) { Confirms = "ai.key" };
     }
 
     /// <summary>
@@ -254,7 +254,7 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
     /// </summary>
     private IComponent TrustForm(ProviderView p) =>
         new Form(Here, new HiddenField("do", "trust"), new FormSwitch("trusted", "providers.trusted", Form, p.MemoryTrusted, "providers.trusted_hint"),
-            new El(Tag.Div, new Button("common.save", ButtonKind.Outline) { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.provider" };
+            new El(Tag.Div, new Button("common.save", ButtonKind.Outline) { IconName = Ic.Check }).Class("cluster").Class("end")) { Confirms = "ai.provider" };
 
     private IComponent CodexCard()
     {
@@ -276,7 +276,7 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
             items.Add(new Notice("", login.Url is null ? new T("providers.login_starting") : new Say("providers.login_waiting", ("url", login.Url), ("code", login.Code ?? "?"))));
         else if (login.State is "failed" or "expired" or "cancelled") items.Add(new Notice("warn", new Say("providers.login_ended", ("state", login.State))));
         if (!_canWrite) return new El(Tag.Div, [.. items]).Class("stack");
-        items.Add(new Form(Here, new HiddenField("do", "switch"), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = "ai.provider" });
+        items.Add(new Form(Here, new HiddenField("do", "switch"), new HiddenField("enabled", p.Enabled ? "0" : "1"), new El(Tag.Div, new Button(p.Enabled ? "providers.turn_off" : "providers.turn_on", p.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("cluster").Class("end")) { Confirms = "ai.provider" });
         items.Add(new FoldCard("providers.more", TrustForm(p)));
         items.Add(new Form(Here,
             new El(Tag.Div,
@@ -284,7 +284,7 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
                 new Button("providers.selftest", ButtonKind.Outline) { IconName = Ic.Activity, Name = "do", Value = "codex-selftest" },
                 new Button("providers.test", ButtonKind.Outline) { IconName = Ic.Bolt, Name = "do", Value = "test" },
                 login.State is "starting" or "waiting" ? new Button("providers.login_cancel", ButtonKind.Quiet) { IconName = Ic.X, Name = "do", Value = "codex-cancel" } : new Text(""),
-                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("form-actions")));
+                new Button("providers.logout", ButtonKind.QuietDanger) { IconName = Ic.Logout, Name = "do", Value = "codex-logout" }).Class("cluster").Class("end")));
         return new El(Tag.Div, [.. items]).Class("stack");
     }
 }
