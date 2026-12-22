@@ -146,7 +146,7 @@ public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
 }
 
 /// <summary>The models the person can pick (the providers that are on). The call to the providers is an Execute service (kept for a minute).</summary>
-[NoTool("it asks the providers for their models")]
+[Tool]
 public sealed class ReadChatModels(ModelCatalog catalog) : Service<None, ModelList>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.chat");

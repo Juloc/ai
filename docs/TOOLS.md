@@ -23,3 +23,11 @@ Every tool has an English line in `src/Ai/Texts/tools.en.txt` (one line per argu
 | `read_mcp`, `read_mcp_client` | read, the key only as its last four characters | | |
 | `block_mcp_client`, `delete_mcp_client`, `disable_mcp` | write, takes rights away | dangerous | only the person lets an agent in or switches it on again |
 | `cancel_mcp_approval` | write, ends a request that waits | routine | |
+| `read_apps`, `read_app`, `read_ai_totals`, `read_chat_models` | read (`read_apps` and `read_app` show the key only as its last four characters) | | |
+| `read_codex_reserve` | execute (asks the Codex container) | routine | |
+| `set_app_active` | write, only `active = false` (blocks) | dangerous | only the person unblocks |
+| `update_app` | write, only what gives the app no more than before | routine | |
+| `set_provider_enabled` | write, only `enabled = false` | routine | only the person switches on |
+| `save_ai_settings` | write, AI off, default model, a lower reserve | routine | only the person switches on or raises |
+| `save_person_limits` | write, only lower limits | routine | only the person raises |
+| `test_provider`, `codex_self_test_now` | execute (use a little quota) | routine | |
