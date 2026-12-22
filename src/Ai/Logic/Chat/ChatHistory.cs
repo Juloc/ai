@@ -24,6 +24,18 @@ public static class ChatHistory
     }
 
     /// <summary>
+    /// The sources of text of strangers a stored chat already holds, told from its rows: app steps of the tools of <see cref="ForeignTools"/>, and a note the chat goes on from (its first message is an answer). For chats that were
+    /// read into before the marks existed; a chat read into since is marked as it reads.
+    /// </summary>
+    public static IReadOnlyList<string> ForeignIn(IReadOnlyList<ChatMessage> rows, bool fromTheStart)
+    {
+        var found = rows.Where(r => r.Role == "tool" && r.ToolState is "ok" or "error" && McpRules.SplitAppTool(r.ToolName) is { } split && ForeignTools.Is(split.Prefix, split.Tool, new ToolFacts(Known: true)))
+            .Select(r => ChatRules.Source(r.ToolName));
+        if (fromTheStart && rows.Count > 0 && rows[0].Role == "assistant") found = found.Append(ChatRules.DailyNoteSource);
+        return [.. rows.Where(r => r.OutsideSource is not null).Select(r => r.OutsideSource!).Concat(found).Distinct()];
+    }
+
+    /// <summary>
     /// The messages for the provider: a question of the person is a user message; an answer followed by tool steps is ONE assistant message with its tool calls and then one tool message per step (the shape the APIs need);
     /// an answer without a step is plain; an answer with no text and no step is left out. Names are taken through <paramref name="safe"/> (the provider's form of a tool name).
     /// </summary>

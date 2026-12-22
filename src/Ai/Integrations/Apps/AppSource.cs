@@ -48,7 +48,7 @@ public interface IAppCaller
 /// </list>
 /// The refusals of the base's tool door (<c>approval_needed</c>, <c>step_up_needed</c>) start the approval flow (<see cref="ApprovalFlow"/>).
 /// </summary>
-public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpClientStore clients, ToolHttp http, ApprovalFlow flow, ILogger<AppSource> log) : IAppCaller
+public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpClientStore clients, ToolHttp http, ApprovalFlow flow, ChatMarks marks, ILogger<AppSource> log) : IAppCaller
 {
     public const string DoorPath = "/api/mcp/v1";
     private const int MaxPages = 10;
@@ -260,35 +260,64 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
 
     /// <summary>
     /// The call of an agent: one call with a fresh statement. When the app asks for the person's approval (<c>approval_needed</c>, <c>step_up_needed</c>) the call goes on in <see cref="ApprovalFlow"/>: the request waits for the person INSIDE this call.
+    /// <paramref name="known"/> is what the chat's own tool list says about the tool; without it (the door of the agents) the app's full list is read first. An answer of the app marks the chat (<see cref="ChatMarks"/>) BEFORE it is given back.
     /// </summary>
-    public async Task<SourceReply> CallAsync(McpClient client, AppRef app, string tool, string shownName, JsonElement arguments, IMcpProgress? progress, CancellationToken ct)
+    public async Task<SourceReply> CallAsync(McpClient client, AppRef app, string tool, string shownName, JsonElement arguments, IMcpProgress? progress, CancellationToken ct, ToolFacts? known = null)
     {
         if (client.UserId is not { } user || await clients.PersonSubAsync(user, ct) is not { } sub) return SourceReply.Refusal(JulosCodes.NotPermitted);
-        var first = await CallOnceAsync(ToolClient.Of(client), sub, app, tool, arguments, null, ct);
-        if (ApprovalFlow.RefusalOf(first) is not { } refusal) return first;
-        return await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, progress, ct);
+        var who = ToolClient.Of(client);
+        var facts = known;
+        if (facts is null)
+        {
+            (facts, var refused) = await FactsAsync(who, sub, app, tool, ct);
+            if (refused is not null) return SourceReply.Refusal(refused);          // JulOS releases nothing for this app: the call would be refused too
+        }
+        var scope = MarkScope.Of(client);
+        var reply = await CallOnceAsync(who, sub, app, tool, arguments, null, ct);
+        if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, progress, ct);
+        if (!FromApp(reply)) return reply;
+        try { await marks.AddAsync(scope, ChatRules.Source(shownName), ForeignTools.Is(app.Prefix, tool, facts), CancellationToken.None); }
+        catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException)
+        {
+            log.LogError(e, "Apps: the mark of a chat could not be written; the answer is held back");
+            return SourceReply.Unavailable;
+        }
+        return reply;
     }
 
-    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
+    /// <summary>Whether the reply holds words of the app (its result or its error): everything else is a line of this app.</summary>
+    private static bool FromApp(SourceReply reply) =>
+        reply.Reached && reply.Refused is null && (!reply.Code.StartsWith("approval_", StringComparison.Ordinal) || reply.Code == "approval_done");
+
+    /// <summary>What the app's full list says about the tool; <see cref="ToolFacts.Unknown"/> when it could not be read (the app or the tool is not there, a page failed, too many pages). <c>Refused</c>: JulOS releases no statement for this app.</summary>
+    private async Task<(ToolFacts Facts, string? Refused)> FactsAsync(ToolClient client, Guid sub, AppRef app, string tool, CancellationToken ct)
     {
         try
         {
-            var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
-            if (app is null) return DangerUnknown;
             string? cursor = null;
             for (var page = 0; page < MaxPages; page++)
             {
                 using var p = CursorParams(cursor, all: true);          // a dangerous tool that is not a main tool must not be read as "routine"
                 var reply = await MethodAsync(client, sub, app, "tools/list", p.RootElement.Clone(), ct);
-                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return DangerUnknown;
+                if (reply.Refused is not null) return (ToolFacts.Unknown, reply.Refused);
+                if (!reply.Reached || reply.Result is not { } result || !result.TryGetProperty("tools", out var list) || list.ValueKind != JsonValueKind.Array) return (ToolFacts.Unknown, null);
                 foreach (var t in list.EnumerateArray())
                     if (t.ValueKind == JsonValueKind.Object && t.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == tool)
-                        return t.TryGetProperty("annotations", out var a) && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("destructiveHint", out var d) && d.ValueKind == JsonValueKind.True ? "dangerous" : "routine";
+                        return (ToolFacts.Of(t), null);
                 cursor = result.TryGetProperty("nextCursor", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
                 if (cursor is null) break;
             }
         }
-        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Apps: the danger of a tool could not be read ({Type})", e.GetType().Name); }
-        return DangerUnknown;          // not found, a page failed or too many pages: not known. A card is not made for it; the approval flow takes it as routine, and a wrong "routine" is caught by the app (step_up_needed)
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Apps: the list of an app could not be read ({Type})", e.GetType().Name); }
+        return (ToolFacts.Unknown, null);
     }
+
+    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
+    {
+        var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
+        return app is null ? DangerUnknown : Danger((await FactsAsync(client, sub, app, tool, ct)).Facts);
+    }
+
+    /// <summary>The danger the list's facts mean: not known (a card is not made for it), dangerous (it deletes), else routine; a wrong "routine" is caught by the app (step_up_needed).</summary>
+    public static string Danger(ToolFacts facts) => !facts.Known ? DangerUnknown : facts.Destructive ? "dangerous" : Routine;
 }

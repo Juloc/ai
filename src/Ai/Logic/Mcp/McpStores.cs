@@ -11,6 +11,9 @@ public sealed record McpClient(Guid Id, string Name, string KeyHint, bool Active
     /// <summary>The chat the current request belongs to (derived id, see <see cref="McpRules.ChatId"/>); set per request, never stored.</summary>
     public string? Chat { get; init; }
 
+    /// <summary>The conversation of the built-in chat this call belongs to; set per turn, never stored.</summary>
+    public Guid? Conversation { get; init; }
+
     /// <summary>The built-in agent of a person's chat (<c>kind = 'chat'</c>): its key hash is random and nobody holds a key for it, and no step may give it one.</summary>
     public bool IsChat { get; init; }
 

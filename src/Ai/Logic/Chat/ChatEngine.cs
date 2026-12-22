@@ -41,7 +41,7 @@ public sealed class ChatTurn
 /// <see cref="ChatRules.MaxToolRounds"/> times. Usage is booked per round under the entry "Chat" and the label of the person, against the limits per person that apply to every app. The turn runs as a task of its own that the request ends (the client leaving
 /// cancels it): what was said so far is stored, the usage is booked, a tool that waits for the person's yes is handed to the worker as "gone", as at the door.
 /// </summary>
-public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, BudgetReservations reservations, ChatToolbox toolbox, SuggestionIntake suggestions, MemoryStore memory, ProviderStore providers, TimeProvider time, ILogger<ChatEngine> log)
+public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, BudgetReservations reservations, ChatToolbox toolbox, SuggestionIntake suggestions, MemoryStore memory, ProviderStore providers, TimeProvider time, ILogger<ChatEngine> log)
 {
     private readonly ConcurrentDictionary<Guid, byte> _running = new();
 
@@ -102,6 +102,9 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
         {
             await store.SetChoiceAsync(input.UserId, input.ConversationId, wanted, effort.Length > 0 ? effort : null, ChatRules.TitleFrom(text), ct);
             var before = await store.MessagesAsync(input.UserId, input.ConversationId, ChatRules.MaxHistoryMessages * 3, ct);
+            // a chat that was read into before the marks existed is marked before it goes on (the model gets these rows again)
+            foreach (var source in ChatHistory.ForeignIn(before, before.Count < ChatRules.MaxHistoryMessages * 3))
+                await marks.AddAsync(new MarkScope(Guid.Empty, input.ConversationId, null), source, true, ct);
             var asked = await store.AddAsync(input.UserId, input.ConversationId, "user", text, ct);
             if (asked is not { } id) { _running.TryRemove(input.ConversationId, out _); return Error.NotFound(); }
             var history = ChatHistory.Trim([.. before, new ChatMessage(id, input.ConversationId, "user", text, null, null, null, null, null, null, time.GetUtcNow())]);
@@ -161,6 +164,7 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
         var providerId = turn.Provider.Id; var modelId = providerId + "/" + turn.ModelName;
         w.TryWrite(new ChatStarted(modelId, turn.UserMessageId));
         var tools = turn.Provider.SupportsTools ? await toolbox.OpenAsync(input.UserId, input.Person, ct) : ChatToolSet.None("tools_text_only");
+        if (tools.Client is { } agent) tools = tools with { Client = agent with { Conversation = input.ConversationId } };          // the marks of this turn's calls go on the conversation
         if (tools.Off is "tools_text_only" or "tools_off" or "tools_blocked") w.TryWrite(new ChatNotice(tools.Off));
         // the memory (docs/MEMORY-PLAN.md): the lines go into the system line ONLY for a provider the owner marked as trusted and only while the person's switch is on; the tool is offered when the switch is on and the provider can use tools
         var memoryUse = await memory.OpenAsync(input.UserId, await providers.MemoryTrustedAsync(providerId, ct), ct);

@@ -8,7 +8,7 @@ namespace Ai;
 public sealed record ChatConversation(Guid Id, Guid UserId, string Title, string Model, string? Effort, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 /// <summary>One message of a chat. <see cref="Role"/> is user, assistant or tool; a tool row has the tool's name, its state, the id of the call and the arguments, and its text is the result (capped).</summary>
-public sealed record ChatMessage(Guid Id, Guid ConversationId, string Role, string Text, string? ToolName, string? ToolState, string? ToolCallId, string? ToolInput, [property: JsonPropertyName("inputTokenCount")] int? InputTokens, [property: JsonPropertyName("outputTokenCount")] int? OutputTokens, DateTimeOffset At);
+public sealed record ChatMessage(Guid Id, Guid ConversationId, string Role, string Text, string? ToolName, string? ToolState, string? ToolCallId, string? ToolInput, [property: JsonPropertyName("inputTokenCount")] int? InputTokens, [property: JsonPropertyName("outputTokenCount")] int? OutputTokens, DateTimeOffset At, string? OutsideSource = null);
 
 /// <summary>
 /// The chats of the people (tables chat_conversations and chat_messages) for the engine, which is an Execute service and so runs its statements on connections of its own (like <see cref="AiUsageStore"/>). EVERY statement
@@ -17,14 +17,14 @@ public sealed record ChatMessage(Guid Id, Guid ConversationId, string Role, stri
 public sealed class ChatStore(DataSources data, TimeProvider time)
 {
     public const string ConversationColumns = "id, user_id, title, model, effort, created_at, updated_at";
-    public const string MessageColumns = "id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, input_tokens, output_tokens, at";
+    public const string MessageColumns = "id, conversation_id, role, text, tool_name, tool_state, tool_call_id, tool_input, input_tokens, output_tokens, at, outside_source";
 
     public static ChatConversation ReadConversation(NpgsqlDataReader r, int o = 0) =>
         new(r.GetGuid(o), r.GetGuid(o + 1), r.GetString(o + 2), r.GetString(o + 3), r.IsDBNull(o + 4) ? null : r.GetString(o + 4), r.GetFieldValue<DateTimeOffset>(o + 5), r.GetFieldValue<DateTimeOffset>(o + 6));
 
     public static ChatMessage ReadMessage(NpgsqlDataReader r, int o = 0) =>
         new(r.GetGuid(o), r.GetGuid(o + 1), r.GetString(o + 2), r.GetString(o + 3), r.IsDBNull(o + 4) ? null : r.GetString(o + 4), r.IsDBNull(o + 5) ? null : r.GetString(o + 5), r.IsDBNull(o + 6) ? null : r.GetString(o + 6),
-            r.IsDBNull(o + 7) ? null : r.GetString(o + 7), r.IsDBNull(o + 8) ? null : r.GetInt32(o + 8), r.IsDBNull(o + 9) ? null : r.GetInt32(o + 9), r.GetFieldValue<DateTimeOffset>(o + 10));
+            r.IsDBNull(o + 7) ? null : r.GetString(o + 7), r.IsDBNull(o + 8) ? null : r.GetInt32(o + 8), r.IsDBNull(o + 9) ? null : r.GetInt32(o + 9), r.GetFieldValue<DateTimeOffset>(o + 10), r.IsDBNull(o + 11) ? null : r.GetString(o + 11));
 
     /// <summary>The chat of this person, or null (not there, or somebody else's).</summary>
     public async Task<ChatConversation?> FindAsync(Guid userId, Guid id, CancellationToken ct) =>

@@ -94,6 +94,9 @@ public static class ChatRules
         return text[..end] + mark;
     }
 
+    /// <summary>The source of a daily note, which is made from what the apps answered: a chat that goes on from one starts marked.</summary>
+    public const string DailyNoteSource = "ai/daily_note";
+
     /// <summary>The tag that marks text from outside (mails, notes, bookings, web pages, entries) in what the model sees.</summary>
     public const string OutsideTag = "outside-data";
 

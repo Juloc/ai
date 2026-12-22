@@ -37,7 +37,7 @@ public sealed class ChatAgentStore(DataSources data)
 
 /// <summary>One tool the model may use: the name as the door shows it (<c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).
 /// <see cref="Transient"/> is the tool's own <c>_meta.transient</c> (its answer is only for the moment, TOOL-01). <see cref="Destructive"/> is its <c>destructiveHint</c> (it deletes).</summary>
-public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false, bool Destructive = false);
+public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false, bool Destructive = false, ToolFacts? Facts = null);
 
 /// <summary>What <c>find_tools</c> keeps for the turn of one chat (never across turns): the list of ALL tools (asked once) and the names of the tools found so far, oldest first.</summary>
 public sealed class FindState
@@ -144,7 +144,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var hints = t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object ? an : default;
         bool Hint(string key) => hints.ValueKind == JsonValueKind.Object && hints.TryGetProperty(key, out var h) && h.ValueKind == JsonValueKind.True;
         return new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}",
-            Hint("readOnlyHint"), IsTransient(t), Hint("destructiveHint"));
+            Hint("readOnlyHint"), IsTransient(t), Hint("destructiveHint"), ToolFacts.Of(t));
     }
 
     // ---- find_tools ----
@@ -243,7 +243,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         SourceReply reply;
         try
         {
-            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
+            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct, set.Tools.First(t => t.Name == name).Facts);
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }

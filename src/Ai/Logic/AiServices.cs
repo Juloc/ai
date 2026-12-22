@@ -26,6 +26,7 @@ public static class AiServices
         services.AddBinPurge(MemoryRules.BinTable);          // a deleted line of the memory is kept 30 days (Undo), then removed
         services.AddSingleton<MemoryStore>();
         services.AddSingleton<ChatStore>();
+        services.AddSingleton<ChatMarks>();          // which chats read text of strangers (docs/CHAT.md)
         services.AddSingleton<ChatAgentStore>();
         services.AddSingleton<ChatToolbox>();
         services.AddSingleton<ChatEngine>();
