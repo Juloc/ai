@@ -16,7 +16,7 @@ public static class GatewayRoutes
     public const string Prefix = "/api/ai/v1";
 
     /// <summary>The ways of the gateway, for a test that lists every address the app maps outside the pages.</summary>
-    public static readonly (string Method, string Path)[] Declared = [("GET", Prefix + "/models"), ("GET", Prefix + "/usage"), ("POST", Prefix + "/chat"), ("POST", Prefix + "/speech"), ("POST", Prefix + "/images")];
+    public static readonly (string Method, string Path)[] Declared = [("GET", Prefix + "/models"), ("GET", Prefix + "/usage"), ("POST", Prefix + "/chat"), ("POST", Prefix + "/speech"), ("POST", Prefix + "/images"), ("PUT", Prefix + "/purposes")];
 
     public static void MapGateway(this WebApplication app)
     {
@@ -86,7 +86,20 @@ public static class GatewayRoutes
             ctx.Response.Headers.XContentTypeOptions = "nosniff";
             await WriteMade(ctx, result.Value.Id, result.Value.Model, result.Value.Warning, picture.MediaType, picture.Data);
         }));
+
+        app.MapPut(Prefix + "/purposes", (HttpContext ctx) => Handle(ctx, async (access, scope, app) =>
+        {
+            var ct = ctx.RequestAborted;
+            var (list, _, fail) = await ReadPost(ctx, access, app, AiJson.Default.PurposeDtoArray, "Die Liste fehlt.", MaxPurposesBody);
+            if (list is null) { await GatewayAccess.WriteFail(ctx, fail!); return; }
+
+            var result = await scope.Run(ctx.RequestServices.GetRequiredService<GatewayPurposes>(), new PurposeList(app, list), ct);
+            if (!result.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(result.Error!)); return; }
+            ctx.Response.StatusCode = StatusCodes.Status204NoContent;
+        }));
     }
+
+    private const long MaxPurposesBody = 16 * 1024;
 
     /// <summary>What a call made (a sound, a picture), whole, with its headers.</summary>
     private static async Task WriteMade(HttpContext ctx, string id, string model, string? warning, string contentType, byte[] bytes)
@@ -99,8 +112,8 @@ public static class GatewayRoutes
         await ctx.Response.Body.WriteAsync(bytes, ctx.RequestAborted);
     }
 
-    /// <summary>What every POST does before its service, in this order: AI on, the rate, X-AI-Person, the size of the body, the body itself. A null body comes with the refusal to write.</summary>
-    private static async Task<(T? Body, string? Person, AiFail? Fail)> ReadPost<T>(HttpContext ctx, GatewayAccess access, AiApp app, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, string missing) where T : class
+    /// <summary>What every POST (and the PUT) does before its service, in this order: AI on, the rate, X-AI-Person, the size of the body, the body itself. A null body comes with the refusal to write.</summary>
+    private static async Task<(T? Body, string? Person, AiFail? Fail)> ReadPost<T>(HttpContext ctx, GatewayAccess access, AiApp app, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, string missing, long? most = null) where T : class
     {
         var ct = ctx.RequestAborted;
         if (await access.DisabledAsync(ct) is { } off) return (null, null, off);
@@ -114,7 +127,7 @@ public static class GatewayRoutes
             person = header[0];
         }
 
-        var max = app.AllowFiles ? AiRules.MaxBodyWithFiles : AiRules.MaxBodyTextOnly;
+        var max = most ?? (app.AllowFiles ? AiRules.MaxBodyWithFiles : AiRules.MaxBodyTextOnly);
         if (ctx.Request.ContentLength is { } len && len > max) return (null, null, new AiFail(413, "request_too_large", "Die Anfrage ist zu groß."));
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = max;
         ctx.Request.Body = new LimitedBody(ctx.Request.Body, max);
@@ -131,7 +144,7 @@ public static class GatewayRoutes
         Base.Service.SecurityHeaders.Apply(ctx);
         ctx.Response.Headers.CacheControl = "no-store";
         var access = ctx.RequestServices.GetRequiredService<GatewayAccess>();
-        var (app, fail) = await (ctx.Request.Method == "POST" ? access.AuthenticateAsync(ctx) : access.AuthorizeAsync(ctx));
+        var (app, fail) = await (ctx.Request.Method is "POST" or "PUT" ? access.AuthenticateAsync(ctx) : access.AuthorizeAsync(ctx));
         if (fail is not null || app is null) { await GatewayAccess.WriteFail(ctx, fail!); return; }
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
         scope.Enter();

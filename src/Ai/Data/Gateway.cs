@@ -42,6 +42,10 @@ public sealed record ImageRequestDto(string? Model, string? Prompt, ImageReferen
 public sealed record ApiImageModelDto(string Id, string Provider, string Name);
 public sealed record ImageModelsResponseDto(ApiImageModelDto[] Models, string[] Unavailable);
 
+// ---- the tasks of an app: PUT /purposes ----
+public sealed record PurposeNameDto(string? De, string? En);
+public sealed record PurposeDto(string? Key, string? Kind, PurposeNameDto? Name);
+
 // ---- /api/system/apps (the owner's centre makes app entries; scope apps.manage) ----
 public sealed record SystemAppRequest(string? Name, string[]? Allowed, long? DailyTokens, long? MonthlyTokens, int? RatePerMinute, bool? AllowFiles, string[]? Scopes, bool? Sensitive, string? FallbackModel);
 public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel, string? Key = null);
@@ -56,6 +60,7 @@ public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Ac
 [JsonSerializable(typeof(DoneEventDto))]
 [JsonSerializable(typeof(ModelsResponseDto))]
 [JsonSerializable(typeof(UsageResponseDto))]
+[JsonSerializable(typeof(PurposeDto[]))]
 [JsonSerializable(typeof(SpeechRequestDto))]
 [JsonSerializable(typeof(SpeechModelsResponseDto))]
 [JsonSerializable(typeof(ImageRequestDto))]

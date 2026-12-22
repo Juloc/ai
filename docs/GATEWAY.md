@@ -136,6 +136,20 @@ Who may change what: the app page saves with `SetAppMedia` / `WidenAppMedia` and
 
 **Privacy:** the prompt and the references go to OpenAI within the ChatGPT plan and are neither stored nor logged here; a copy of a made picture stays in the Codex container for up to about an hour. Only counts are stored.
 
+## Purposes
+
+An addition of this app (not part of the JulOS contract): one model per task. An app tells its tasks once, at its start; the administrator may then choose a model for each on the app's page.
+
+`PUT /api/ai/v1/purposes` with the app's key, body the whole list:
+
+```json
+[{"key":"novel.labels","kind":"text","name":{"de":"Wer spricht welchen Satz","en":"Who speaks which line"}}]
+```
+
+0 to 20 entries; `key` is `^[a-z][a-z0-9._-]{0,39}$` and stands once; `kind` is `text`, `speech` or `image`; `name.de` and `name.en` have 1 to 60 characters without control characters. Anything wrong is `400 bad_request` and nothing changes. Body at most 16 KiB (`413`). The same access as the POST calls (key, scope `ai`, rate per minute, AI on). Answer `204`.
+
+The list replaces what the app reported before. A task that is no longer reported is deleted when it has no chosen model, else it is kept unlisted (not shown, not applied), so the choice survives an old version of the app. A changed `kind` clears the choice. Sending the same list again writes nothing.
+
 ## Security
 
 - The key opens these calls and **nothing else** in the gateway: no host, no files, no settings, no other API (`/api/ai/v1` is the one reasoned exception to "every API needs a session", `ApiGuard` lets exactly this path through and the gateway checks the key). Checked by tests, and by the route list test (`RouteSecurityTests`).

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Database (migration 026): the tasks an app reports (`PUT /api/ai/v1/purposes`) and the model chosen for one. A new table; nothing is changed or removed. Apps melden ihre Aufgaben.
 - The page of an app has a card for pictures and voices: the limits per month and day, and the pictures of this month. Die Seite einer App hat die Karte „Bilder und Stimmen“: Grenzen je Monat und Tag, mit den Bildern dieses Monats.
 
 ## 0.6.0-dev.10 (2026-12-22, dev release)
