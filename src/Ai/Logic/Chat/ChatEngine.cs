@@ -102,9 +102,6 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
         {
             await store.SetChoiceAsync(input.UserId, input.ConversationId, wanted, effort.Length > 0 ? effort : null, ChatRules.TitleFrom(text), ct);
             var before = await store.MessagesAsync(input.UserId, input.ConversationId, ChatRules.MaxHistoryMessages * 3, ct);
-            // a chat that was read into before the marks existed is marked before it goes on (the model gets these rows again)
-            foreach (var source in ChatHistory.ForeignIn(before, before.Count < ChatRules.MaxHistoryMessages * 3))
-                await marks.AddAsync(new MarkScope(Guid.Empty, input.ConversationId, null), source, true, ct);
             var asked = await store.AddAsync(input.UserId, input.ConversationId, "user", text, ct);
             if (asked is not { } id) { _running.TryRemove(input.ConversationId, out _); return Error.NotFound(); }
             var history = ChatHistory.Trim([.. before, new ChatMessage(id, input.ConversationId, "user", text, null, null, null, null, null, null, time.GetUtcNow())]);

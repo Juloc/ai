@@ -24,18 +24,6 @@ public static class ChatHistory
     }
 
     /// <summary>
-    /// The sources of text of strangers a stored chat already holds, told from its rows: app steps of the tools of <see cref="ForeignTools"/>, and a note the chat goes on from (its first message is an answer). For chats that were
-    /// read into before the marks existed; a chat read into since is marked as it reads.
-    /// </summary>
-    public static IReadOnlyList<string> ForeignIn(IReadOnlyList<ChatMessage> rows, bool fromTheStart)
-    {
-        var found = rows.Where(r => r.Role == "tool" && r.ToolState is "ok" or "error" && McpRules.SplitAppTool(r.ToolName) is { } split && ForeignTools.Is(split.Prefix, split.Tool, new ToolFacts(Known: true)))
-            .Select(r => ChatRules.Source(r.ToolName));
-        if (fromTheStart && rows.Count > 0 && rows[0].Role == "assistant") found = found.Append(ChatRules.DailyNoteSource);
-        return [.. rows.Where(r => r.OutsideSource is not null).Select(r => r.OutsideSource!).Concat(found).Distinct()];
-    }
-
-    /// <summary>
     /// An earlier tool step as the model gets it again: what came from outside (the answer of an app's tool, the hits of <c>find_tools</c>) goes through the frame anew, also a row stored before the frame or with an older one;
     /// the lines of this app's own tools stay as they are.
     /// </summary>

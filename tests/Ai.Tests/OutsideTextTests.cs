@@ -406,7 +406,7 @@ public sealed partial class OutsideTextTests
     }
 
     [Fact]
-    public async Task A_chat_that_goes_on_from_a_daily_note_starts_marked_and_so_does_an_older_chat_with_such_rows()
+    public async Task A_chat_that_goes_on_from_a_daily_note_starts_marked_and_an_older_chat_with_app_answers_is_marked_by_the_migration()
     {
         await using var s = await StartAsync();
         s.Env.Fake.Script = Obeys;
@@ -418,12 +418,15 @@ public sealed partial class OutsideTextTests
         await Turn(s, made.Value, "todo_add_item");
         Assert.Single(s.World.Proposals);
 
-        // a chat whose mail was read before the marks existed: its rows say so
+        // a chat that read a mail before the marks existed: the update of migration 026, run over such rows
         var old = await NewChat(s.Env);
         var store = s.Env.Svc<ChatStore>();
         await store.AddAsync(s.Admin, old, "user", "read it", TestContext.Current.CancellationToken);
         await store.AddAsync(s.Admin, old, "assistant", "", TestContext.Current.CancellationToken);
-        await store.AddAsync(s.Admin, old, "tool", "an old mail", TestContext.Current.CancellationToken, "mail_read_mail", "ok", "c1", "{}");
+        await store.AddAsync(s.Admin, old, "tool", "<outside-data source=\"mail/read_mail\">\nan old mail\n</outside-data>", TestContext.Current.CancellationToken, "mail_read_mail", "ok", "c1", "{}");
+        using var script = new StreamReader(typeof(AiHost).Assembly.GetManifestResourceStream("migrations/ai/026_outside_text.sql")!);
+        var sql = await script.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await s.Env.Exec(sql[sql.IndexOf("update chat_conversations c", StringComparison.Ordinal)..]);
         await Turn(s, old, "todo_add_item");
         Assert.Equal(2, s.World.Proposals.Count);
         Assert.Empty(s.World.Writes);
