@@ -96,6 +96,8 @@ public sealed record ChatToolResult(string State, string Text, bool Transient = 
 public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings, McpClientAppStore seen, McpAuditStore audit, AppSource apps, TimeProvider time, ILogger<ChatToolbox> log)
 {
     public const int MaxTools = 128;
+    /// <summary>Room kept for the chat's own tools (<c>memory_propose</c>, <c>suggest</c>, <c>find_tools</c>) that the engine adds after the tools of the apps: the main tools of the apps fill at most <see cref="MaxTools"/> minus this, so everything that goes to the provider stays within <see cref="MaxTools"/>.</summary>
+    public const int OwnToolRoom = 3;
 
     private async Task<bool> AuditAsync(McpClient client, string tool, string result)
     {
@@ -128,7 +130,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var tools = new List<ChatTool>();
         foreach (var t in listing.Tools)
         {
-            if (tools.Count >= MaxTools) break;
+            if (tools.Count >= MaxTools - OwnToolRoom) break;
             if (ToChatTool(t) is { } tool) tools.Add(tool);
         }
         return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null, new FindState());

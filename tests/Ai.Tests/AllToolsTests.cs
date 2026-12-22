@@ -186,6 +186,41 @@ public sealed class AllToolsTests
         Assert.DoesNotContain("ok", await env.Kit.Data.QueryAsync("select tool_state from chat_messages where tool_name = 'notes_extra_note_add'", r => r.GetString(0), TestContext.Current.CancellationToken));
     }
 
+    /// <summary>An app with 130 main tools that all change something, and one more that only <c>all</c> shows.</summary>
+    private static string FakeManyApp(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var all = doc.RootElement.GetProperty("params").TryGetProperty("all", out var a) && a.ValueKind == JsonValueKind.True;
+        var tools = Enumerable.Range(0, 130).Select(i => Tool("main_" + i.ToString("D3"), "Main tool number " + i + ".")).ToList();
+        if (all) tools.Add(Tool("extra_archive_search", "Search the archive of old notes.", "{\"readOnlyHint\":true}"));
+        return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + string.Join(",", tools) + "]}}";
+    }
+
+    [Fact]
+    public async Task With_130_main_tools_no_more_than_128_definitions_go_to_the_provider_and_the_own_tools_are_all_there()
+    {
+        var (env, julos, admin) = await ChatSetup(); await using var _e = env;
+        julos.ListFor = FakeManyApp;
+        await env.Ok(env.Svc<SetMemoryUse>(), true);
+        var round = 0;
+        env.Fake.Script = request => round++ switch
+        {
+            0 => [new AiChunk(null, null, new AiToolCall("c1", "find_tools", """{"query":"archive"}""")), new AiChunk(null, new AiUsage(5, 2))],
+            _ => [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(5, 2))],
+        };
+        var chat = (await env.Run(env.Svc<CreateChat>(), new None())).Value;
+        await Turn(env, admin, chat, "look around");
+        Assert.Equal(2, env.Fake.Requests.Count);
+        foreach (var request in env.Fake.Requests)
+        {
+            var names = Names(request.Tools!);
+            Assert.InRange(names.Length, 1, ChatToolbox.MaxTools);
+            Assert.Contains("find_tools", names); Assert.Contains("suggest", names); Assert.Contains("memory_propose", names);          // the chat's own tools are never the ones that give way
+            Assert.DoesNotContain("notes_extra_archive_search", names);          // no room: the found tool does not go to the provider
+        }
+        Assert.Contains("no room", ToolTexts(env.Fake.Requests[1]));
+    }
+
     [Fact]
     public async Task find_tools_called_twice_in_one_turn_lists_the_apps_once()
     {
