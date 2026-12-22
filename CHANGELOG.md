@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- Groundwork for pictures: the Codex bridge can make one picture from a text and up to four reference pictures; every other tool stays off, and nothing uses it yet. The container of Codex gets one new fixed command that removes old copies of made pictures (its image has to be updated together with the app).
+
 ## 0.6.0-dev.9 (2026-12-21, dev release)
 
 - The new look of the family: base 2.0.1-dev.67; the pages for agents, memory, chats and the overview use the base's parts, without styles of their own.
