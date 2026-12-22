@@ -92,7 +92,6 @@ class	src/Ai/Pages/Memory/MemoryPage.cs	form-actions
 class	src/Ai/Pages/Memory/MemoryPage.cs	memory-use-save
 class	src/Ai/Pages/Memory/MemoryPage.cs	row-end
 class	src/Ai/Pages/Overview/DailyNotePages.cs	form-actions
-class	src/Ai/Pages/Overview/OverviewPage.cs	muted
 class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
 class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions
 class	src/Ai/Pages/Providers/ProvidersPage.cs	form-actions

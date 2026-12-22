@@ -19,7 +19,7 @@ internal static class MediaForm
     public static IComponent Card(FormState state, AppRow row, bool canWrite)
     {
         var a = row.App;
-        var used = new El(Tag.P, new Say(row.MonthImages == 1 ? "apps.media_used.one" : "apps.media_used.other", ("n", row.MonthImages.ToString(CultureInfo.InvariantCulture)))).Class("muted");
+        var used = new Muted(new Say(row.MonthImages == 1 ? "apps.media_used.one" : "apps.media_used.other", ("n", row.MonthImages.ToString(CultureInfo.InvariantCulture))));
         // the intro stands apart from the first label by base's stack step
         if (!canWrite)
             return new Card("apps.media", new El(Tag.Div, used,
@@ -36,13 +36,13 @@ internal static class MediaForm
                 Number("imageDay", "apps.image_day", "apps.day_hint", a.ImageDay),
                 speech,
                 new ProblemNotice(state.Value("do") == "media" ? state.Problem : null),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Id = FormId, Confirms = AppPage.AppStepUp }).Class("stack"));
+                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end")) { Id = FormId, Confirms = AppPage.AppStepUp }).Class("stack"));
     }
 
     private static IComponent Limits(string key, long? day, long? month) =>
-        new El(Tag.P, month is null
+        new Muted(month is null
             ? new T(key + "_off")
-            : new Say(key, ("month", month.Value.ToString(CultureInfo.InvariantCulture)), ("day", day?.ToString(CultureInfo.InvariantCulture) ?? "-"))).Class("muted");
+            : new Say(key, ("month", month.Value.ToString(CultureInfo.InvariantCulture)), ("day", day?.ToString(CultureInfo.InvariantCulture) ?? "-")));
 
     /// <summary>The fold "voices": its sub line says off, or on with the month limit and what was spoken this month.</summary>
     private sealed class SpeechFold(AppRow row, bool open, params IComponent[] fields) : IComponent

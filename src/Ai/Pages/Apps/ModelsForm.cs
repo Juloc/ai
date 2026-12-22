@@ -9,9 +9,9 @@ internal static class ModelsForm
 
     public static IComponent Card(FormState state, AppRow row, AppModelsOffer offer, bool canWrite)
     {
-        var intro = new El(Tag.P, new T("apps.models_sub")).Class("muted");
+        var intro = new Muted("apps.models_sub");
         if (!canWrite)
-            return new Card("apps.models", new El(Tag.Div, intro, new El(Tag.Div, [.. row.Purposes!.Select(p => (IComponent)new ReadLine(p))]).Class("stack")).Class("stack"));
+            return new Card("apps.models", new El(Tag.Div, intro, new El(Tag.Div, [.. row.Purposes!.Select(p => (IComponent)new Muted(new ReadLine(p)))]).Class("stack")).Class("stack"));
 
         var parts = new List<IComponent> { new HiddenField("do", "models") };
         foreach (var p in row.Purposes!)
@@ -22,7 +22,7 @@ internal static class ModelsForm
             parts.Add(new NamedSelect(Field(p), p.NameDe, p.NameEn, state, [new("", "apps.model_default"), .. models.Select(m => new Choice(m, "", Text: m))], p.Model ?? "", "apps.kind_" + p.Kind));
         }
         parts.Add(new ProblemNotice(state.Value("do") == "models" ? state.Problem : null));
-        parts.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"));
+        parts.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end"));
         return new Card("apps.models", new El(Tag.Div, intro, new Form("/apps/" + row.App.Id, [.. parts]) { Id = "models" }).Class("stack"));
     }
 
@@ -31,10 +31,8 @@ internal static class ModelsForm
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.P); h.Class("muted"u8);
             h.Text(h.Texts.Language == "de" ? p.NameDe : p.NameEn); h.Text(": ");
             if (p.Model is null) h.T("apps.model_default"); else h.Text(p.Model);
-            h.Close(Tag.P);
         }
     }
 }
