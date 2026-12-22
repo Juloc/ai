@@ -16,16 +16,23 @@ public static class GatewayRoutes
     public const string Prefix = "/api/ai/v1";
 
     /// <summary>The ways of the gateway, for a test that lists every address the app maps outside the pages.</summary>
-    public static readonly (string Method, string Path)[] Declared = [("GET", Prefix + "/models"), ("GET", Prefix + "/usage"), ("POST", Prefix + "/chat"), ("POST", Prefix + "/speech")];
+    public static readonly (string Method, string Path)[] Declared = [("GET", Prefix + "/models"), ("GET", Prefix + "/usage"), ("POST", Prefix + "/chat"), ("POST", Prefix + "/speech"), ("POST", Prefix + "/images")];
 
     public static void MapGateway(this WebApplication app)
     {
         app.MapGet(Prefix + "/models", (HttpContext ctx) => Handle(ctx, async (access, scope, app) =>
         {
-            // without "kind" the chat models, as ever; "speech" the speech models
+            // without "kind" the chat models, as ever; "speech" the speech models, "image" the models that draw
             if (ctx.Request.Query.TryGetValue("kind", out var kind))
             {
-                if (kind.Count != 1 || kind[0] != "speech") { await GatewayAccess.WriteFail(ctx, new AiFail(400, "bad_request", "kind ist speech.")); return; }
+                if (kind.Count != 1 || kind[0] is not ("speech" or "image")) { await GatewayAccess.WriteFail(ctx, new AiFail(400, "bad_request", "kind ist speech oder image.")); return; }
+                if (kind[0] == "image")
+                {
+                    var painters = await scope.Run(ctx.RequestServices.GetRequiredService<GatewayImageModels>(), new GatewayCall(app), ctx.RequestAborted);
+                    if (!painters.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(painters.Error!)); return; }
+                    await WriteJson(ctx, painters.Value, AiJson.Default.ImageModelsResponseDto);
+                    return;
+                }
                 var voices = await scope.Run(ctx.RequestServices.GetRequiredService<GatewaySpeechModels>(), new GatewayCall(app), ctx.RequestAborted);
                 if (!voices.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(voices.Error!)); return; }
                 await WriteJson(ctx, voices.Value, AiJson.Default.SpeechModelsResponseDto);
@@ -64,13 +71,32 @@ public static class GatewayRoutes
             var result = await scope.Run(ctx.RequestServices.GetRequiredService<GatewaySpeech>(), new SpeechCall(app, person, dto), ct);
             if (!result.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(result.Error!)); return; }
             if (result.Value.Sound is not { } sound) return;          // the caller is gone
-            ctx.Response.Headers["X-AI-Request"] = result.Value.Id;
-            ctx.Response.Headers["X-AI-Model"] = result.Value.Model;
-            if (result.Value.Warning is { } warning) ctx.Response.Headers["X-AI-Budget-Warning"] = warning;
-            ctx.Response.ContentType = sound.ContentType;
-            ctx.Response.ContentLength = sound.Bytes.Length;
-            await ctx.Response.Body.WriteAsync(sound.Bytes, ct);
+            await WriteMade(ctx, result.Value.Id, result.Value.Model, result.Value.Warning, sound.ContentType, sound.Bytes);
         }));
+
+        app.MapPost(Prefix + "/images", (HttpContext ctx) => Handle(ctx, async (access, scope, app) =>
+        {
+            var ct = ctx.RequestAborted;
+            var (dto, person, fail) = await ReadPost(ctx, access, app, AiJson.Default.ImageRequestDto, "prompt fehlt.");
+            if (dto is null) { await GatewayAccess.WriteFail(ctx, fail!); return; }
+
+            var result = await scope.Run(ctx.RequestServices.GetRequiredService<GatewayImages>(), new ImageCall(app, person, dto), ct);
+            if (!result.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(result.Error!)); return; }
+            if (result.Value.Picture is not { } picture) return;          // the caller is gone
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            await WriteMade(ctx, result.Value.Id, result.Value.Model, result.Value.Warning, picture.MediaType, picture.Data);
+        }));
+    }
+
+    /// <summary>What a call made (a sound, a picture), whole, with its headers.</summary>
+    private static async Task WriteMade(HttpContext ctx, string id, string model, string? warning, string contentType, byte[] bytes)
+    {
+        ctx.Response.Headers["X-AI-Request"] = id;
+        ctx.Response.Headers["X-AI-Model"] = model;
+        if (warning is not null) ctx.Response.Headers["X-AI-Budget-Warning"] = warning;
+        ctx.Response.ContentType = contentType;
+        ctx.Response.ContentLength = bytes.Length;
+        await ctx.Response.Body.WriteAsync(bytes, ctx.RequestAborted);
     }
 
     /// <summary>What every POST does before its service, in this order: AI on, the rate, X-AI-Person, the size of the body, the body itself. A null body comes with the refusal to write.</summary>

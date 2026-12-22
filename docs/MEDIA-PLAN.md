@@ -52,6 +52,8 @@ The way: `{"model":"codex/...","prompt":"...","references":[{"mediaType","data"}
 In the bridge only a picture call switches `image_generation` on, and only there an item `imageGeneration` is allowed; every other tool still ends the call, a text call stays exactly as it is. The gate gets one fixed command that empties the folder of the copies.
 The reserve of the owner holds for pictures as for text.
 
+**As built (S3 b):** the contract stands in [GATEWAY.md](GATEWAY.md), "Pictures". `prompt` at most 8000 characters, references at most 8 MiB together and only for apps that may send files. The answer has the media type of the picture (png, jpeg or webp). `GET /models?kind=image` lists the models of the providers that can draw.
+
 ## 3. One model per task
 
 An app names a purpose with every call (`"purpose":"novel.labels"`); `HubAi` has the word already and only logs it today.
@@ -90,7 +92,7 @@ Tokens do not fit a voice or a picture, so each has its own number and is never 
 |---|---|---|---|
 | S1 | Speech: provider, way, limits per app, counting, tests; no page: **built**, not tried with a real key | `ai` | - |
 | S2 | Proof of the pictures: **done, yes** | - | - |
-| S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits, tests; no page | `ai` | - |
+| S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits, tests; no page: **built**, tested with the fake provider, the way as a whole not tried with the real program | `ai` | - |
 | S4 | Pages: limits of an app, usage, models, paid switch | `ai` | the owner's yes to the pictures of the pages |
 | S5 | One model per task: purposes, choice, page | `ai` | the owner's yes to the page |
 | S6 | `SpeakAsync`, `DrawAsync`, purposes, orders | base | the base chief; the owner for new settings |

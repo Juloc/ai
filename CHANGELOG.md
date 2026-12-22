@@ -6,7 +6,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - Database (migration 024): speech limits per app in characters, spoken characters in the usage, a switch for paid voices (off). Only new columns; nothing is changed or removed.
 - Apps can get speech: `POST /api/ai/v1/speech` and `GET /models?kind=speech` (OpenRouter), limited in characters per app. Off for every app until an admin allows it; no page for that yet. Not tried against the real OpenRouter.
-- Groundwork for pictures: the Codex bridge can make one picture from a text and up to four reference pictures; every other tool stays off, and nothing uses it yet. The container of Codex gets one new fixed command that removes old copies of made pictures (its image has to be updated together with the app).
+- Database (migration 025): picture limits per app in pieces and made pictures in the usage. Only new columns.
+- Apps can order one picture: `POST /api/ai/v1/images` and `GET /models?kind=image` (the Codex bridge, from a text and up to four reference pictures), limited in pieces per app. Off for every app until an admin allows it; no page for that yet. Not tried with a real app. The container of Codex gets one new fixed command that removes old copies of made pictures (its image has to be updated together with the app).
 
 ## 0.6.0-dev.9 (2026-12-21, dev release)
 

@@ -35,6 +35,12 @@ public sealed record SpeedRangeDto(double Min, double Max);
 public sealed record ApiSpeechModelDto(string Id, string Provider, string Name, bool Free, string[] Formats, string[]? Voices, bool Clip, bool Instructions, SpeedRangeDto? Speed);
 public sealed record SpeechModelsResponseDto(ApiSpeechModelDto[] Models, string[] Unavailable);
 
+// ---- pictures: POST /images and GET /models?kind=image ----
+public sealed record ImageReferenceDto(string? MediaType, string? Data);
+public sealed record ImageRequestDto(string? Model, string? Prompt, ImageReferenceDto?[]? References);
+public sealed record ApiImageModelDto(string Id, string Provider, string Name);
+public sealed record ImageModelsResponseDto(ApiImageModelDto[] Models, string[] Unavailable);
+
 // ---- /api/system/apps (the owner's centre makes app entries; scope apps.manage) ----
 public sealed record SystemAppRequest(string? Name, string[]? Allowed, long? DailyTokens, long? MonthlyTokens, int? RatePerMinute, bool? AllowFiles, string[]? Scopes, bool? Sensitive, string? FallbackModel);
 public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel, string? Key = null);
@@ -51,6 +57,8 @@ public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Ac
 [JsonSerializable(typeof(UsageResponseDto))]
 [JsonSerializable(typeof(SpeechRequestDto))]
 [JsonSerializable(typeof(SpeechModelsResponseDto))]
+[JsonSerializable(typeof(ImageRequestDto))]
+[JsonSerializable(typeof(ImageModelsResponseDto))]
 [JsonSerializable(typeof(SystemAppRequest))]
 [JsonSerializable(typeof(SystemAppView))]
 public sealed partial class AiJson : JsonSerializerContext;

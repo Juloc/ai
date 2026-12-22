@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using Ai.Integrations;
 using Base.Core;
 using Base.Service;
-using Npgsql;
 
 namespace Ai;
 
@@ -67,74 +65,16 @@ public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore set
         var request = new AiSpeechRequest(model, dto.Text!, format, dto.Voice, dto.Instructions, dto.Speed,
             dto.Reference is { } r ? new AiSpeechClip(r.MediaType!, r.Data!, string.IsNullOrEmpty(r.Text) ? null : r.Text) : null);
 
-        // ---- the limits: check and reservation in one step ----
+        // ---- the limits and the call ----
         long chars = dto.Text!.Length;
-        await held.Gate.WaitAsync(ct);
-        try
-        {
-            var booked = BudgetReservations.With(await usage.SpeechBudgetAsync(app, ct), held.ReservedForApp(app.Id));
-            if (Over(booked, chars) is { } scope)
-                return Gw.Fail(new AiFail(429, "budget_exceeded", scope == "day" ? "Das Tageslimit dieser App für Sprache ist erreicht." : "Das Monatslimit dieser App für Sprache ist erreicht.", scope, Resets(scope)));
-            if (!concurrency.TryEnter(app.Id)) return Gw.Fail(new AiFail(429, "too_many_requests", $"Höchstens {AiRules.MaxConcurrentPerApp} Anfragen gleichzeitig.", RetryAfter: 5));
-            held.Reserve(app.Id, person, chars);
-        }
-        finally { held.Gate.Release(); }
-
-        var id = "req_" + Guid.NewGuid().ToString("N")[..16];
         var full = providerId + "/" + model;
-        var watch = Stopwatch.StartNew();
-        var recorded = false;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(AiRules.MaxDuration);
-
-        async Task Record(string result, long counted)
-        {
-            recorded = true;
-            try { await usage.RecordAsync(app.Id, providerId, model, result, 0, 0, watch.ElapsedMilliseconds, person, speechChars: counted); await apps.TouchAsync(app.Id); }
-            catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogError(e, "AI: usage could not be booked"); }
-        }
-
-        try
-        {
-            var sound = await speech.SpeakAsync(request, cts.Token);
-            await Record("ok", chars);
-            var after = await usage.SpeechBudgetAsync(app, CancellationToken.None);
-            return new SpeechOutcome(id, full, after.Warning ?? after.Exceeded, sound);
-        }
-        catch (Exception e) when (ct.IsCancellationRequested && (e is OperationCanceledException or IOException or ObjectDisposedException))
-        {
-            if (!recorded) await Record("aborted", chars);
-            return new SpeechOutcome(id, full, null, null);
-        }
-        catch (Exception e)
-        {
-            var failure = e switch
-            {
-                AiProviderException pe => GatewayChat.FromProvider(pe),
-                OperationCanceledException => new AiFail(504, "timeout", "Die Anfrage hat zu lange gedauert."),
-                _ => new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar."),
-            };
-            // the log names only app, model and a code, never a content
-            log.LogWarning("AI: speech of {App} with {Model} failed: {Code} ({Type})", app.Name, full, failure.Code, e.GetType().Name);
-            // a clear refusal costs nothing; a timeout or an accepted call with an unusable answer counts (the work may have been done)
-            if (!recorded) await Record("failed", failure.Code == "timeout" || e is AiProviderException { Answered: true } ? chars : 0);
-            return Gw.Fail(failure);
-        }
-        finally
-        {
-            // booked first, then released (like the chat)
-            try { if (!recorded) await Record("aborted", chars); }
-            finally { concurrency.Leave(app.Id); held.Release(app.Id, person, chars); }
-        }
+        var call = new UnitCall(app, person, "speech", full, chars, held, t => usage.SpeechBudgetAsync(app, t),
+            "Das Tageslimit dieser App für Sprache ist erreicht.", "Das Monatslimit dieser App für Sprache ist erreicht.",
+            (result, counted, millis) => usage.RecordAsync(app.Id, providerId, model, result, 0, 0, millis, person, speechChars: counted));
+        var run = await UnitCalls.RunAsync(call, t => speech.SpeakAsync(request, t), concurrency, apps, time, log, ct);
+        if (!run.Ok) return run.Error!;
+        return new SpeechOutcome(run.Value.Id, full, run.Value.Warning, run.Value.Made);
     }
-
-    private DateTimeOffset Resets(string which)
-    {
-        var now = time.GetUtcNow();
-        return which == "day" ? new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero) : new DateTimeOffset(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1), TimeSpan.Zero);
-    }
-
-    private static string? Over(AiBudget b, long chars) => b.DayLimit is { } d && b.DayUsed + chars > d ? "day" : b.MonthLimit is { } m && b.MonthUsed + chars > m ? "month" : null;
 
     private static AiFail Bad(string message) => new(400, "bad_request", message);
 

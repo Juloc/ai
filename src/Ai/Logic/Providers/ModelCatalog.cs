@@ -32,18 +32,26 @@ public sealed class ModelCatalog(ProviderRegistry registry, AiSettingsStore sett
     }
 
     /// <summary>The speech models an app may use, of the providers that can speak; the same rules as for chat models.</summary>
-    public async Task<(IReadOnlyList<(string Provider, AiSpeechModel Model)> Models, IReadOnlyList<string> Unavailable)> ListSpeechAsync(IReadOnlyList<string> allowed, bool sensitive, CancellationToken ct)
+    public Task<(IReadOnlyList<(string Provider, AiSpeechModel Model)> Models, IReadOnlyList<string> Unavailable)> ListSpeechAsync(IReadOnlyList<string> allowed, bool sensitive, CancellationToken ct) =>
+        ListKindAsync<ISpeechProvider, AiSpeechModel>(allowed, sensitive, p => registry.SpeechModelsAsync(p, ct), m => m.Id, ct);
+
+    /// <summary>The same for the providers that can draw: their chat models.</summary>
+    public Task<(IReadOnlyList<(string Provider, AiModel Model)> Models, IReadOnlyList<string> Unavailable)> ListPicturesAsync(IReadOnlyList<string> allowed, bool sensitive, CancellationToken ct) =>
+        ListKindAsync<IPictureProvider, AiModel>(allowed, sensitive, p => registry.ModelsAsync(p, ct), m => m.Id, ct);
+
+    private async Task<(IReadOnlyList<(string Provider, TModel Model)> Models, IReadOnlyList<string> Unavailable)> ListKindAsync<TCan, TModel>(IReadOnlyList<string> allowed, bool sensitive,
+        Func<IAiProvider, Task<IReadOnlyList<TModel>>> list, Func<TModel, string> idOf, CancellationToken ct)
     {
-        var models = new List<(string, AiSpeechModel)>(); var down = new List<string>();
+        var models = new List<(string, TModel)>(); var down = new List<string>();
         foreach (var p in await registry.ActiveAsync(ct, forApps: true))
         {
-            if (p is not ISpeechProvider || sensitive && !AiRules.IsTrusted(p.Id)) continue;
+            if (p is not TCan || sensitive && !AiRules.IsTrusted(p.Id)) continue;
             if (!allowed.Any(a => a == p.Id || a.StartsWith(p.Id + "/", StringComparison.Ordinal))) continue;
             try
             {
                 if (!(await p.GetStateAsync(ct)).Ready) { down.Add(p.Id); continue; }
-                foreach (var m in await registry.SpeechModelsAsync(p, ct))
-                    if (AiRules.Allows(allowed, p.Id + "/" + m.Id)) models.Add((p.Id, m));
+                foreach (var m in await list(p))
+                    if (AiRules.Allows(allowed, p.Id + "/" + idOf(m))) models.Add((p.Id, m));
             }
             catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException or TimeoutException) { down.Add(p.Id); }
         }

@@ -2,7 +2,7 @@
 
 The contract of the `ai` app for the other apps of the family. It is **the contract of the JulOS gateway, unchanged** (shapes, error codes, headers, booking rules), so the base's AI client changes only its address. Ported from JulOS `docs/AI-GATEWAY.md`; this page is the one that counts for `ai`. Error `message` texts are German (for a person reading a log): a program reads `code`.
 
-Where it lives: `src/Ai/Service/Gateway/GatewayRoutes.cs` (the ways), `Logic/Gateway/GatewayAccess.cs` (key, lock, scope, rate), `Service/Gateway/GatewayServices.cs` (models, usage, chat) and `Service/Gateway/SpeechServices.cs` (speech), tests in `tests/Ai.Tests/AiGatewayTests.cs` and `SpeechTests.cs`.
+Where it lives: `src/Ai/Service/Gateway/GatewayRoutes.cs` (the ways), `Logic/Gateway/GatewayAccess.cs` (key, lock, scope, rate), `Service/Gateway/GatewayServices.cs` (models, usage, chat), `SpeechServices.cs` (speech) and `ImageServices.cs` (pictures; what speech and pictures share is `UnitCalls.cs`), tests in `tests/Ai.Tests/AiGatewayTests.cs`, `SpeechTests.cs` and `ImageTests.cs`.
 
 ## The API for apps
 
@@ -14,6 +14,8 @@ Base: `https://<this app>/api/ai/v1`. Every call carries `Authorization: Bearer 
 | `POST /chat` | one request, answered as a whole or as a stream |
 | `POST /speech` | a text as sound ([Speech](#speech)) |
 | `GET /models?kind=speech` | the speech models this app may use ([Speech](#speech)) |
+| `POST /images` | one picture from a text ([Pictures](#pictures)) |
+| `GET /models?kind=image` | the models this app may order pictures from ([Pictures](#pictures)) |
 | `GET /usage` | own usage and budget: `{"app":"Notes","budget":{"day":{"used":1200,"limit":200000},"month":{…}},"ratePerMinute":30,"recent":[…7 days…]}` |
 
 **Request** (`POST /chat`):
@@ -78,7 +80,7 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 
 **Answer:** the sound itself (`audio/…`), whole, never streamed, at most 16 MiB; headers `X-AI-Request`, `X-AI-Model` and, at 80 % of a limit or above, `X-AI-Budget-Warning: day|month`. A failure is a normal error of the contract. One try at the provider, no fallback model, at most 5 minutes.
 
-**Models:** `GET /models?kind=speech` answers `{"models":[{"id","provider","name","free","formats","voices","clip","instructions","speed":{"min","max"}}],"unavailable":[]}`. `voices` is left out when the model takes no voice and empty when it takes any name; `speed` is left out when it cannot be set. Another `kind` is `400`; without `kind` the list of chat models is as before.
+**Models:** `GET /models?kind=speech` answers `{"models":[{"id","provider","name","free","formats","voices","clip","instructions","speed":{"min","max"}}],"unavailable":[]}`. `voices` is left out when the model takes no voice and empty when it takes any name; `speed` is left out when it cannot be set. A `kind` other than `speech` or `image` is `400`; without `kind` the list of chat models is as before.
 
 **Errors** besides those above (`bad_person`, `request_too_large`, `ai_disabled`, `rate_limited`, `too_many_requests` with the two places shared with chat):
 
@@ -96,6 +98,43 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 Who may change what: `SetAppSpeech` / `WidenAppSpeech` (first allowing, a higher or removed limit need the proof) and `SetPaidSpeech` / `WidenPaidSpeech` (switching paid voices on needs the proof), all `ai.write` and in the history. Saving an app's form and the system door leave the speech limits as they are.
 
 **Privacy:** the text, instructions, voice and clip go to the provider (OpenRouter forwards them to third parties) and are neither stored nor logged here; a clip is the voice of a person. Only counts are stored.
+
+## Pictures
+
+An addition of this app (not part of the JulOS contract). One picture per call, made by the Codex bridge within the ChatGPT plan; the bridge's picture call was tried once with the real program (docs/MEDIA-PLAN.md), **this way as a whole not**. No page sets the limits yet, so pictures are there and off (slice S4).
+
+```json
+{"model":"codex/<model>","prompt":"a red fox in the snow","references":[{"mediaType":"image/png","data":"<base64>"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `model` | required, `provider/model` of a provider that can draw; there is no default model |
+| `prompt` | required, 1 to 8000 characters, not only blanks. A wish for the size goes into the text |
+| `references` | optional, at most 4 pictures to follow: `image/png`, `image/jpeg` or `image/webp`, at most 8 MiB decoded together. Only for apps that may send files |
+
+**Answer:** the picture itself, whole (`image/png`, `image/jpeg` or `image/webp`, read from its first bytes, at most 20 MiB), with `X-Content-Type-Options: nosniff`, `X-AI-Request`, `X-AI-Model` and, at 80 % of a limit or above, `X-AI-Budget-Warning: day|month`. A failure is a normal error of the contract. One try at the provider, no fallback model, at most 5 minutes (a picture took 47 to 61 seconds in the proof).
+
+**Models:** `GET /models?kind=image` answers `{"models":[{"id","provider","name"}],"unavailable":[]}`: the models of the providers that can draw, filtered like the speech models. The reserve of the owner does not change the list.
+
+**Errors** besides those above (`bad_person`, `ai_disabled`, `rate_limited`, `too_many_requests` with the two places shared with chat and speech):
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 403 | `image_not_allowed` | the app has no month limit for pictures |
+| 403 | `model_not_allowed` | as for chat; a `sensitive` app gets no provider that is not trusted |
+| 403 | `files_not_allowed` | `references` from an app that may not send files |
+| 413 | `request_too_large` | the references are more than 8 MiB together, or the body is over the limit of chat (320 KiB, 12 MiB with files) |
+| 503 | `provider_unverified`, `provider_off` | as for chat |
+| 400 | `unknown_model` | the provider cannot draw or does not list the model |
+| 429 | `plan_limit` | the owner's reserve of the Codex plan (with `resetsAt`, before the bridge is called), or the limit at the provider |
+| 429 | `budget_exceeded` | the day or month limit is used up (`scope`, `resetsAt`) |
+
+**Limits** are in pieces (one call is one), per app, per UTC day and month, never converted into tokens or characters. A month limit is what allows pictures; a day limit is optional and at most the month. Running calls hold their piece, so calls at the same time cannot pass a limit together. **Booked:** 1 piece after success, an abort, a timeout, or an accepted call whose answer was unusable; 0 after a clear refusal (a failed request). The Codex bridge does not mark a picture that arrived and was then refused by the bridge as accepted, so that one books 0. The tokens a provider names for a picture are not booked. `GET /usage` does not show pieces yet; a picture request counts there as a request with 0 tokens. Per person the pieces are counted (`X-AI-Person`), without a limit yet.
+
+Who may change what: `SetAppImages` / `WidenAppImages` (first allowing, a higher or removed limit need the proof), `ai.write` and in the history. Saving an app's form and the system door leave the picture limits as they are.
+
+**Privacy:** the prompt and the references go to OpenAI within the ChatGPT plan and are neither stored nor logged here; a copy of a made picture stays in the Codex container for up to about an hour. Only counts are stored.
 
 ## Security
 

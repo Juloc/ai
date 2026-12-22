@@ -4,7 +4,7 @@ Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
 ## Pictures and speech (2026-12-22)
 
-Plan: [MEDIA-PLAN.md](MEDIA-PLAN.md) (pictures by Codex, speech by OpenRouter, one model per task, large jobs). The proof of the pictures is good (section 2 there). Built: speech through the gateway (S1, off for every app, not tried with a real key) and the picture call of the Codex bridge (S3 a, not reachable for apps yet). Next: the way for pictures (S3 b), then the pages (S4), which the owner sees as pictures first.
+Plan: [MEDIA-PLAN.md](MEDIA-PLAN.md) (pictures by Codex, speech by OpenRouter, one model per task, large jobs). The proof of the pictures is good (section 2 there). Built: speech through the gateway (S1, off for every app, not tried with a real key) and pictures through the gateway (S3: the call of the Codex bridge and the way `/images`, off for every app, not tried as a whole with the real program). Next: the pages (S4), which the owner sees as pictures first.
 
 ## Merging into dev (2026-12-21)
 
