@@ -75,7 +75,7 @@ internal static class PersonLimitsWrite
 }
 
 /// <summary>The limits of tokens per person and day and month across all apps; 0 or empty is no limit; the limit per day may not be larger than the one per month. Only what does not LOOSEN (a higher or removed limit is <see cref="WidenPersonLimits"/>). Permission <c>ai.write</c>.</summary>
-[NoTool("it changes what a person may spend")]
+[Tool]
 public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -84,7 +84,7 @@ public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, N
 }
 
 /// <summary>The same when it loosens (a higher or removed limit per person): a dangerous step (AUTH-15), it runs only with a proof of the last five minutes. Permission <c>ai.write</c>.</summary>
-[NoTool("it raises or removes a limit per person (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class WidenPersonLimits(AuditStore audit) : Service<PersonLimits, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.person" };

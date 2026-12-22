@@ -10,7 +10,7 @@ public sealed record AiTotals(long TokensToday, long TokensMonth, int ActiveApps
 /// The totals of the overview: ONE batch of three cheap statements (one trip), counters only, never a text. A request counts as waiting while an agent's call is open or its approved run is still to come
 /// (<c>waiting</c>, <c>gone</c>), the same two states that "Cancel" may end. Permission <c>ai.read</c>.
 /// </summary>
-[NoTool("only the overview page reads these totals")]
+[Tool]
 public sealed class ReadAiTotals(TimeProvider time) : Service<None, AiTotals>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");

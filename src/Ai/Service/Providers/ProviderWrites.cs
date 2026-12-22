@@ -15,7 +15,7 @@ public static class ProviderRules
 }
 
 /// <summary>Turns a provider OFF (narrowing: no proof); turning one ON loosens and is <see cref="EnableProvider"/>. Permission <c>ai.write</c>. The Codex bridge stops after the commit (<see cref="AiApply"/>).</summary>
-[NoTool("it changes which providers carry traffic and cost")]
+[Tool]
 public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -24,7 +24,7 @@ public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitc
 }
 
 /// <summary>Turns a provider ON: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
-[NoTool("it turns a provider on (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class EnableProvider(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.provider" };
@@ -43,7 +43,7 @@ internal static class ProviderSwitchWrite
 }
 
 /// <summary>The owner's mark "trusted" on a provider (docs/MEMORY-PLAN.md): only a provider marked so gets the memory of the people in the system line of a chat. Taking the mark away narrows (no proof); giving it loosens, so that is <see cref="EnableProviderTrust"/>. Permission <c>ai.write</c>.</summary>
-[NoTool("it changes which providers may get the memory of the people")]
+[NoTool("it changes which providers may get the memory of the people; trust is a right, only the person decides it (spec of 22 Dec)")]
 public sealed class SetProviderTrusted(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -52,7 +52,7 @@ public sealed class SetProviderTrusted(AuditStore audit) : Service<ProviderSwitc
 }
 
 /// <summary>Marks a provider as trusted with the memory of the people: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>. (<see cref="ProviderSwitch.Enabled"/> carries the new mark.)</summary>
-[NoTool("it marks a provider as trusted with the memory (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class EnableProviderTrust(AuditStore audit) : Service<ProviderSwitch, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.provider" };

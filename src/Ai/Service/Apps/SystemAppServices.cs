@@ -22,6 +22,7 @@ public static class SystemAppRules
 }
 
 /// <summary>POST /api/system/apps: makes an entry and returns its key once.</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class SystemCreateApp(AuditStore audit, ProviderRegistry registry) : Service<SystemAppCall, CreatedApp>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Write);
@@ -37,6 +38,7 @@ public sealed class SystemCreateApp(AuditStore audit, ProviderRegistry registry)
 }
 
 /// <summary>PUT /api/system/apps/{id}: changes an entry (not its key).</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class SystemChangeApp(AuditStore audit, ProviderRegistry registry) : Service<SystemAppCall, None>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Write);
@@ -53,6 +55,7 @@ public sealed class SystemChangeApp(AuditStore audit, ProviderRegistry registry)
 }
 
 /// <summary>DELETE /api/system/apps/{id}: removes an entry with its usage.</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class SystemRemoveApp(AuditStore audit) : Service<SystemAppCall, None>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Write);

@@ -1,0 +1,14 @@
+# The AI app's own tools
+
+The AI app's own actions are tools of the base's tool door (`POST /api/mcp/v1`, TOOL-01): a person's access token, or the hub's statement, calls them as exactly that person. The owner's decision of 22 Dec: "a person decides" is no reason for `[NoTool]` any more, because every write waits for the person's yes at JulOS; deleting and taking rights away are dangerous (always asks); **never a tool: keys, passwords, sign-ins, giving or widening rights, the approvals themselves.** The AI may take rights away, never give them.
+
+Every tool has an English line in `src/Ai/Texts/tools.en.txt` (one line per argument too), and every tool that changes data has `aitool.<name>.title` and `.text` in `de.txt` and `en.txt` for the page "AI tools". The undo of a tool is the tool named in `Undo`; a dangerous tool has none (the base allows an undo only for a routine tool), its way back is the bin (30 days) and a restore tool. The main tools (`Main`) are the six the chat lists at once; every other tool is found by `find_tools` and listed with `{"all": true}` (docs/CHAT.md, docs/MCP.md).
+
+| Tool | Kind | Danger | Undo |
+|---|---|---|---|
+| `read_ai_overview` (main), `read_usage` (main), `read_models` (main) | read | | |
+| `read_chats` (main), `read_chat` | read, only the person's own chats | | |
+| `create_chat` | write | routine | `delete_chat` |
+| `rename_chat` | write | routine | |
+| `delete_chat` | write (to the bin) | dangerous | `restore_chat` brings it back for 30 days |
+| `restore_chat` | write | routine | |

@@ -16,6 +16,7 @@ namespace Ai;
 public sealed record GatewayCall(AiApp App);
 
 /// <summary>GET /models: the models this app may use. 503 ai_disabled while the AI is off.</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewayModels(ModelCatalog catalog, AiSettingsStore settings) : Service<GatewayCall, ModelsResponseDto>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
@@ -31,6 +32,7 @@ public sealed class GatewayModels(ModelCatalog catalog, AiSettingsStore settings
 }
 
 /// <summary>GET /usage: the own usage and budget of the app and its last 7 days.</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewayUsage(AiUsageStore usage) : Service<GatewayCall, UsageResponseDto>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
@@ -67,6 +69,7 @@ public sealed record ChatOutcome(ChatResponseDto? Whole);
 /// POST /chat, as a whole or as a stream. Ported from JulOS (AiGateway.ChatAsync, ParseAsync) with the additions of 2026-12-01: the reserve for the owner (Codex), the fallback model, PDFs. Nothing of the content of a request or an answer
 /// is stored or logged; a refused request never reaches a provider; the booking is the larger of what the provider reports and the own estimate (an abort books at least maxTokens).
 /// </summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, BudgetReservations reservations, CodexReserve reserve, LimitNotices limits, FallbackNotices fallbackNotices, TimeProvider time, ILogger<GatewayChat> log) : Service<ChatCall, ChatOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);

@@ -41,7 +41,7 @@ internal static class MemorySql
 }
 
 /// <summary>The person's own lines (the live ones, kinds in order) and their switch. Not the lines of anybody else.</summary>
-[NoTool("it shows what the AI keeps about a person")]
+[Tool(Main = true)]
 public sealed class ReadMemory : Service<None, MemoryView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");
@@ -58,10 +58,10 @@ public sealed class ReadMemory : Service<None, MemoryView>
 }
 
 /// <summary>A line the person wrote by hand (the "+ Neu" dialog): kind and one sentence. Returns its id.</summary>
-[NoTool("it writes a line of the memory of a person")]
+[Tool]
 public sealed class AddMemory : Service<MemoryInput, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(DeleteMemory) };
     protected override Error? Validate(MemoryInput input) => MemorySql.Check(input.Kind, input.Text);
 
     protected override async ValueTask<Result<Guid>> Run(Call<MemoryInput> c)
@@ -73,10 +73,10 @@ public sealed class AddMemory : Service<MemoryInput, Guid>
 }
 
 /// <summary>Changes the text of one line (one value, in place). The old text is kept once, for the Undo (<see cref="RevertMemory"/>).</summary>
-[NoTool("it changes a line of the memory of a person")]
+[Tool]
 public sealed class EditMemory : Service<MemoryEdit, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(RevertMemory) };
 
     protected override Error? Validate(MemoryEdit input)
     {
@@ -90,7 +90,7 @@ public sealed class EditMemory : Service<MemoryEdit, None>
 }
 
 /// <summary>The Undo of an edit: the text before the last change comes back (only the person's own live line that has one).</summary>
-[NoTool("it undoes a change of a line of the memory of a person")]
+[Tool]
 public sealed class RevertMemory : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
@@ -100,7 +100,7 @@ public sealed class RevertMemory : Service<Guid, None>
 }
 
 /// <summary>Moves one line into the bin (decision 484): not used any more, back within 30 days with <see cref="RestoreMemory"/>.</summary>
-[NoTool("it deletes a line of the memory of a person")]
+[Tool]
 public sealed class DeleteMemory(TimeProvider clock) : Service<Guid, string>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
@@ -115,7 +115,7 @@ public sealed class DeleteMemory(TimeProvider clock) : Service<Guid, string>
 }
 
 /// <summary>The Undo of a delete: only the person's own line, only within 30 days; anything else is 404.</summary>
-[NoTool("it restores a line of the memory of a person")]
+[Tool]
 public sealed class RestoreMemory(TimeProvider clock) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
@@ -125,7 +125,7 @@ public sealed class RestoreMemory(TimeProvider clock) : Service<Guid, None>
 }
 
 /// <summary>"Alles löschen": every live line of the person goes into the bin at one moment. Returns that moment (microseconds since 1970) for the Undo of the toast.</summary>
-[NoTool("it deletes the whole memory of a person")]
+[Tool]
 public sealed class ClearMemory(TimeProvider clock) : Service<None, long>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
@@ -139,7 +139,7 @@ public sealed class ClearMemory(TimeProvider clock) : Service<None, long>
 }
 
 /// <summary>The Undo of "Alles löschen": the lines of the person that went in at that moment come back (within 30 days).</summary>
-[NoTool("it restores the memory of a person that was deleted at once")]
+[Tool]
 public sealed class RestoreAllMemory(TimeProvider clock) : Service<long, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
@@ -153,7 +153,7 @@ public sealed class RestoreAllMemory(TimeProvider clock) : Service<long, None>
 }
 
 /// <summary>The switch "Gedächtnis benutzen": off means the AI reads nothing of it (and the chat offers no way to add lines); nothing is deleted.</summary>
-[NoTool("it switches the memory of a person on or off")]
+[Tool]
 public sealed class SetMemoryUse : Service<bool, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");

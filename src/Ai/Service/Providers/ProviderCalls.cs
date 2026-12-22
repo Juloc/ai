@@ -10,7 +10,7 @@ namespace Ai;
 // and they are exempt from the trip budget for the same reason (PERF-01, PERF-02). The statements they need run in the stores of Logic/, on connections of their own.
 
 /// <summary>Tries a provider: asks its state and lists its models. Changes nothing. Ten tries a minute and person. Permission <c>ai.write</c> (it uses the provider's quota and the key).</summary>
-[NoTool("it uses the key and the quota of a provider")]
+[Tool]
 public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore settings, RateLimit limit) : Service<string, ProviderTest>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.write");
@@ -93,7 +93,7 @@ public sealed class CodexLogout(ProviderRegistry registry, AuditStore audit) : S
 }
 
 /// <summary>Runs the self-test of the Codex container now (it also runs when the bridge is switched on and once a day). Six a minute. The result is stored and counted by the gateway. Permission <c>ai.write</c>.</summary>
-[NoTool("it spends the quota of the ChatGPT account on a test")]
+[Tool]
 public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore audit, RateLimit limit) : Service<None, CodexSelfTestResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.write");
@@ -108,7 +108,7 @@ public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore 
 }
 
 /// <summary>The plan windows of the ChatGPT account and the reserve mark, for the Codex card (Execute: it asks the container, only while the bridge runs). Permission <c>ai.read</c>.</summary>
-[NoTool("it asks the Codex container, which is not a plain read")]
+[Tool]
 public sealed class ReadCodexReserve(CodexReserve reserve) : Service<None, ReserveState>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.read");

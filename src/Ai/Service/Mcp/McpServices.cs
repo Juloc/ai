@@ -24,7 +24,7 @@ public sealed record CreatedMcpClient(Guid Id, string Key, string? JulosOrigin =
 /// The switch, the agents (with owner, the apps of their last tool list and the number of waiting requests), the source JulOS (the base's connection with the right tools), the hub's address, what the newest tool list said about JulOS and the newest calls of the history: ONE batch (one trip).
 /// Permission <c>ai.read</c>. No key is read.
 /// </summary>
-[NoTool("it shows the state and the clients of the MCP door, which is the door the AI itself comes in by")]
+[Tool]
 public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Service<McpListRequest, McpOverview>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -34,6 +34,9 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
     /// <summary>The agents of the request ($1 the cursor, $2 the filter), by name: keyset on the lower-cased name, which is unique.</summary>
     private const string Where = "lower(name) > $1::text and ($2::text = '' or ($2 = 'active' and active and (expires_at is null or expires_at > now())) or ($2 = 'blocked' and not active) or ($2 = 'expired' and expires_at <= now()) or ($2 = 'noowner' and user_id is null))";
     private const string PageIds = "(select id from mcp_clients where " + Where + " order by lower(name) limit 15)";
+
+    /// <summary>The connection row without the hashes of the keys it holds: this answer is a tool's (the AI reads it), and only the hint of a key may leave (never a key, never what finds one).</summary>
+    private static ConnectionRow? NoKeyHashes(ConnectionRow? row) => row is null ? null : row with { KeyHash = null, AiKeyHash = null };
 
     protected override async ValueTask<Result<McpOverview>> Run(Call<McpListRequest> c)
     {
@@ -58,7 +61,7 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
         var appsOf = apps.Items.ToLookup(a => a.ClientId, a => a.App);
         var waitingOf = waiting.Items.ToDictionary(w => w.Id, w => w.N);
         var rows = shown.Select(k => new McpClientRow(k, ownerOf.GetValueOrDefault(k.Id), [.. appsOf[k.Id]], waitingOf.GetValueOrDefault(k.Id), k.IsExpired(now))).ToList();
-        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, sources.JulosOf(source.Items), calls.Items, sources.HubOriginOf(source.Items), julos.Items.FirstOrDefault());
+        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, NoKeyHashes(sources.JulosOf(source.Items)), calls.Items, sources.HubOriginOf(source.Items), julos.Items.FirstOrDefault());
     }
 }
 
@@ -75,7 +78,7 @@ public sealed record McpWaiting(Guid Id, string App, string Tool, string State, 
 public sealed record McpClientView(McpClient Client, bool Expired, string? Owner, IReadOnlyList<McpClientApp> Apps, IReadOnlyList<McpWaiting> Waiting, IReadOnlyList<McpCall> Calls, string? JulosOrigin = null);
 
 /// <summary>One agent: owner, the apps of its last tool list, its waiting requests and its newest calls: ONE batch. Permission <c>ai.read</c>.</summary>
-[NoTool("it shows a client of the MCP door with its key hint")]
+[Tool]
 public sealed class ReadMcpClient(TimeProvider clock, McpSourceStore sources) : Service<Guid, McpClientView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.read");
@@ -99,7 +102,7 @@ public sealed class ReadMcpClient(TimeProvider clock, McpSourceStore sources) : 
 /// <summary>
 /// Makes a client for the person who asks (the statements JulOS signs for its calls are for that person, docs/MCP.md): a name, an optional end date. The key (256 bits, prefix <c>ai_mcp_</c>) is returned ONCE; only its SHA-256 and its last four characters are stored. No step-up (owner decision of 15 Dec: it destroys nothing and agents' writes still need a person's yes at JulOS). The history names the person, never the key. Permission <c>ai.write</c>.
 /// </summary>
-[NoTool("it hands out a key to the MCP door")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock, McpSourceStore sources) : Service<NewMcpClient, CreatedMcpClient>
 {
     // no step-up (owner decision of 15 Dec): making a key destroys nothing, and what an agent writes still needs a person's yes at JulOS
@@ -132,7 +135,7 @@ public sealed class CreateMcpClient(AuditStore audit, TimeProvider clock, McpSou
 public sealed record McpEnded(ToolClient Client, IReadOnlyList<string> Chats);
 
 /// <summary>Blocks a client at once (narrowing: no proof), only the caller's own client; an administrator may block any client (as <see cref="CancelMcpApproval"/>). Unblocking is <see cref="UnblockMcpClient"/>. Returns the chats it ended. Permission <c>ai.write</c>.</summary>
-[NoTool("it cuts a client off the MCP door; a person decides that")]
+[Tool]
 public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, McpEnded>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
@@ -149,7 +152,7 @@ public sealed class BlockMcpClient(AuditStore audit) : Service<Guid, McpEnded>
 }
 
 /// <summary>Unblocks a client: a loosening, so a dangerous step (AUTH-15), and only for the client's own person (an administrator for a client with none). Permission <c>ai.write</c>.</summary>
-[NoTool("it loosens the MCP door (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
@@ -166,7 +169,7 @@ public sealed class UnblockMcpClient(AuditStore audit) : Service<Guid, None>
 public sealed record NewMcpKey(string Key, McpEnded Ended);
 
 /// <summary>A new key for a client (only for its own person); the old one stops at once and what the client waits for is cancelled. Shown once. A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
-[NoTool("it hands out a new key of the MCP door (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
@@ -184,7 +187,7 @@ public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 }
 
 /// <summary>Deletes a client (narrowing: no proof), only the caller's own; an administrator may delete any. Its lines stay in the history by name. Returns the chats it ended. Permission <c>ai.write</c>.</summary>
-[NoTool("it deletes a client of the MCP door for good")]
+[Tool]
 public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, McpEnded>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
@@ -203,10 +206,10 @@ public sealed class DeleteMcpClient(AuditStore audit) : Service<Guid, McpEnded>
 }
 
 /// <summary>Switches the door OFF (narrowing: no proof). On is <see cref="EnableMcp"/>. Permission <c>ai.write</c>.</summary>
-[NoTool("it switches the MCP door itself off")]
+[Tool]
 public sealed class DisableMcp(AuditStore audit) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -218,7 +221,7 @@ public sealed class DisableMcp(AuditStore audit) : Service<None, None>
 }
 
 /// <summary>Switches the door ON: a loosening, so a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
-[NoTool("it opens the MCP door (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class EnableMcp(AuditStore audit) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.mcp" };
@@ -237,7 +240,7 @@ public sealed record McpClientPerson(Guid ClientId, Guid UserId);
 /// Sets the person of a client that has none (a client made before the statements, docs/MCP.md): administrators only (a permission no role names), a fresh proof (the step-up), only while the client has no person (it is never moved to another person), and
 /// only to a person who is active and linked to the hub (otherwise JulOS could sign nothing for them). Nothing is guessed anywhere else. The history names the client and the person, never a key.
 /// </summary>
-[NoTool("it hands a client of the MCP door to a person (step-up, administrators only)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPerson, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.admin") { StepUp = "ai.mcp" };
@@ -259,10 +262,10 @@ public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPers
 /// Cancels a request an agent waits for (the button "Cancel" on the agent's page): only for the agent's own person or an administrator, only while it waits or its agent is gone; a request that is being run ("taking") cannot be stopped. It is marked <c>cancel</c>
 /// as a block does, and the worker ends it at JulOS (<c>client_blocked</c>) at once after the commit, so the person is never asked for it. A narrowing: no proof. Permission <c>ai.write</c>.
 /// </summary>
-[NoTool("it ends a request an agent waits for; a person decides that")]
+[Tool]
 public sealed class CancelMcpApproval(AuditStore audit) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write");
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {

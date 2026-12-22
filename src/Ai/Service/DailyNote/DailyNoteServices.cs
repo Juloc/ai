@@ -18,7 +18,7 @@ public sealed record DailyNoteToday(DailyNoteRow? Note, IReadOnlyList<Suggestion
 public sealed record DailyNoteContinue(Guid Id, string Title);
 
 /// <summary>The person's own choice for the notes.</summary>
-[NoTool("it shows the switch and the times of a person's daily note")]
+[Tool]
 public sealed class ReadDailyNoteSettings(Zones zones) : Service<None, DailyNoteSettings>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");
@@ -31,7 +31,7 @@ public sealed class ReadDailyNoteSettings(Zones zones) : Service<None, DailyNote
 }
 
 /// <summary>Saves the person's switch, times and choice of model. The zone is the one the person has now (their setting or their device), kept with the choice so the worker needs no session.</summary>
-[NoTool("it changes the daily note of a person")]
+[Tool]
 public sealed class SaveDailyNote(Zones zones, TimeProvider time) : Service<DailyNoteSave, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
@@ -58,7 +58,7 @@ public sealed class SaveDailyNote(Zones zones, TimeProvider time) : Service<Dail
 }
 
 /// <summary>The newest note of the person that is for today (the day of their own clock), for the card at the top of the overview.</summary>
-[NoTool("it shows the daily note of a person")]
+[Tool(Main = true)]
 public sealed class ReadDailyNoteToday(Zones zones, TimeProvider time) : Service<None, DailyNoteToday>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");

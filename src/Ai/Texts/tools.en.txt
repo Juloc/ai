@@ -4,3 +4,15 @@
 read_ai_overview = Shows the AI gateway at a glance: whether it is switched on, the default model, which providers are on and whether a key is stored (never the key itself), and the state of the Codex bridge. Use it to see what the gateway can do now.
 read_usage = Shows how much the apps and the people used the gateway: requests and tokens per day, app, provider and model, and the usage per person with the limits. Pass the number of days, 1 to 400.
 read_models = Lists the models of every provider that is on. It asks the providers live (kept for a minute); a provider that does not answer is named. Use it to find a model name.
+read_chats = Lists the person's own chats with the AI, newest first, a page at a time, with the title and the time of the last change. Use it to find a chat, then read_chat to open it.
+read_chats.after = The "next" of the previous answer ({"at": ..., "id": ...}) to get the following page. Leave it out for the first page.
+read_chat = Shows one of the person's own chats with its newest messages (at most 200, in order) and the suggestion cards of the chat. Pass the id of the chat from read_chats. A chat that is not the person's is not found.
+read_chat.id = The id of the chat.
+create_chat = Starts a new empty chat for the person and returns its id; a chat that is still empty is reused. The person writes the first message in the chat page. This changes data.
+rename_chat = Gives one of the person's chats a new title (1 to 80 characters, no line breaks). This changes data.
+rename_chat.id = The id of the chat.
+rename_chat.title = The new title.
+delete_chat = Moves one of the person's chats to the bin; it is gone from the list and can be brought back with restore_chat for 30 days. This deletes data and always asks the person first.
+delete_chat.id = The id of the chat.
+restore_chat = Brings a chat of the person back from the bin (within 30 days after it was deleted). This changes data.
+restore_chat.id = The id of the chat.

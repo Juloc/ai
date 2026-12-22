@@ -20,7 +20,7 @@ public sealed record ChatAfter(Guid Id, Guid After);
 public sealed record ChatRename(Guid Id, string Title);
 
 /// <summary>The chats of the person, newest first, a page of <see cref="ChatRules.ListSize"/> by the time of the last answer.</summary>
-[NoTool("it shows the private chats of a person")]
+[Tool(Main = true)]
 public sealed class ReadChats : Service<ChatListRequest, ChatListView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");
@@ -35,7 +35,7 @@ public sealed class ReadChats : Service<ChatListRequest, ChatListView>
 }
 
 /// <summary>One chat of the person with its newest messages (in order). Not theirs or not there: 404.</summary>
-[NoTool("it shows the private chats of a person")]
+[Tool]
 public sealed class ReadChat : Service<Guid, ChatView>
 {
     public override ServiceInfo Info => new(Op.Read, "ai.chat");
@@ -92,10 +92,10 @@ public sealed class ReadChatAfter : Service<ChatAfter, ChatAfterView>
 /// <summary>
 /// A new chat. The newest empty chat of the person is reused (it may be open in another tab or on the phone, so "New chat" pressed twice gives the same one); empty chats older than ten minutes that are not it are removed, so the list does not collect them.
 /// </summary>
-[NoTool("it makes a private chat of a person")]
+[Tool]
 public sealed class CreateChat : Service<None, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(DeleteChat) };
 
     protected override async ValueTask<Result<Guid>> Run(Call<None> c)
     {
@@ -108,7 +108,7 @@ public sealed class CreateChat : Service<None, Guid>
     }
 }
 
-[NoTool("it renames a private chat of a person")]
+[Tool]
 public sealed class RenameChat : Service<ChatRename, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
@@ -126,7 +126,7 @@ public sealed class RenameChat : Service<ChatRename, None>
 }
 
 /// <summary>Moves a chat of the person into the bin (decision 484): it is gone from the list and cannot be opened, and <see cref="RestoreChat"/> brings it back within 30 days; the housekeeping removes it for good after that (<c>AddBinPurge("chat_conversations")</c>).</summary>
-[NoTool("it deletes a private chat of a person")]
+[Tool]
 public sealed class DeleteChat(TimeProvider clock) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
@@ -136,7 +136,7 @@ public sealed class DeleteChat(TimeProvider clock) : Service<Guid, None>
 }
 
 /// <summary>The Undo of the toast after a chat was deleted: only the person's own chat, and only within 30 days; anything else is 404.</summary>
-[NoTool("it restores a private chat of a person")]
+[Tool]
 public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.chat");
