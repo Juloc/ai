@@ -23,6 +23,9 @@ public sealed class ApprovalTiming
     public TimeSpan WorkerEvery { get; set; } = TimeSpan.FromSeconds(15);
     public TimeSpan TakingStale { get; set; } = TimeSpan.FromMinutes(20);
 
+    /// <summary>How long a caller without a progress channel waits before it is answered <c>approval_open</c>: such a client cannot be kept alive and would cut the connection by itself.</summary>
+    public TimeSpan ShortCall { get; set; } = TimeSpan.FromSeconds(50);
+
     /// <summary>How long a request for the person's yes may wait, counted from the moment it was made (<see cref="ApprovalFlow.RequestLife"/>; the tests make it short).</summary>
     public TimeSpan RequestLife { get; set; } = ApprovalFlow.RequestLife;
 }
@@ -40,7 +43,7 @@ public sealed record ApprovalRefusal(string Code, string? Preview);
 /// <item>on <b>Allow</b> asks for the statement for the approved request with the SAME arguments, calls the app (once; never again after an unclear failure) and tells JulOS the end (<c>end</c>) with a short code, never an answer;</item>
 /// <item>on <b>Deny</b> (or any other end) answers the agent that nothing was done;</item>
 /// <item>when the agent's call ends first (stopped, closed, timed out) says <c>gone</c> to JulOS: <see cref="ApprovalWorker"/> then runs the request when the person allows it later;</item>
-/// <item>when this app begins to stop, the waiting call ends the same way and is answered at once with <c>approval_open</c> and the id (a run that was already allowed is finished when it ends in time).</item>
+/// <item>when this app begins to stop, the waiting call ends the same way and is answered at once with <c>approval_open</c> and the id (a run that was already allowed is finished when it ends in time); a caller without a progress channel gets the same answer after <see cref="ApprovalTiming.ShortCall"/>.</item>
 /// </list>
 /// A dangerous tool that was proposed as routine is refused by the app with <c>step_up_needed</c> after the approval; the request is then proposed again as dangerous (once), so the person approves it with the second factor. The agent never sees the values of
 /// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>, <c>approval_expired</c>.
@@ -115,6 +118,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IReadOnlyList<string> pushed, IMcpProgress? progress, CancellationToken ct)
     {
         var who = ToolClient.Of(client);
+        using var shortCall = new CancellationTokenSource(progress is null ? timing.ShortCall : Timeout.InfiniteTimeSpan, time);          // counted from the start of the call, over both attempts
         var danger = refusal.Code == NeedsStepUp ? "dangerous" : listed;          // what the app's list says (the caller read it), and the app's own word on top
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -136,11 +140,11 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (progress is not null) await progress.WaitingAsync(id, ct);
 
             ProposalState? state;
-            using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct, host.ApplicationStopping);
+            using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct, host.ApplicationStopping, shortCall.Token);
             try { state = await WaitAsync(who, id, madeAt, progress, ct, leave.Token); }
             catch (OperationCanceledException) when (leave.IsCancellationRequested)
             {
-                // the wait ends before the person answered: the request is "gone" and a later Allow still runs it (the worker). An agent that stopped waiting is not there to hear it; one whose app is stopping is told the request is still open.
+                // the wait ends before the person answered: the request is "gone" and a later Allow still runs it (the worker). An agent that stopped waiting is not there to hear it; one that still listens (the app is stopping, or the time of a caller without a progress channel is up) is told the request is still open.
                 await GoneAsync(who, id);
                 await Line(client.Name, shownName, "approval_gone");
                 if (ct.IsCancellationRequested) throw;
@@ -268,6 +272,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         if (id is null) { if (await store.NewestOfClientAsync(client.Id, ct) is not { } newest) return Said("unknown_request", "This client has no open request.", "ok"); request = newest.Id; }
         else if (!Guid.TryParse(id, out request)) return Said("invalid_arguments", "id is not a request id.", "ok");
         var until = time.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, McpRules.MaxWaitMinutes));
+        if (progress is null && until > time.GetUtcNow() + timing.ShortCall) until = time.GetUtcNow() + timing.ShortCall;          // answered with the state before its connection is cut
         var lastReport = time.GetUtcNow();
         var turn = 0;
         var known = false;          // whether JulOS or this app said the request is this client's

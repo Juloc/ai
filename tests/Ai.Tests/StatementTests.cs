@@ -622,6 +622,29 @@ public sealed class StatementTests
         Assert.Single(world.Written);
     }
 
+    [Fact]
+    public async Task A_caller_without_a_progress_channel_is_answered_approval_open_after_the_limit_and_one_with_it_keeps_waiting()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.ShortCall = TimeSpan.FromMilliseconds(300))); var (env, world) = (s.S.Env, s.S.World);
+        var answer = await J(await Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}""")));
+        var p = world.Proposals.Values.Single();
+        Assert.Equal("approval_open", Refused(answer).GetProperty("error").GetString());
+        Assert.Contains(p.Id.ToString(), Refused(answer).GetProperty("message").GetString());
+        Assert.True(p.Gone);
+        var waited = await J(await Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, $$"""{"id":"{{p.Id}}","minutes":10}""")));          // no channel: the state, not ten minutes
+        Assert.Equal("waiting", JsonDocument.Parse(ResultText(waited)).RootElement.GetProperty("state").GetString());
+
+        var streamed = Rpc(s.S, CallJson("notes_add_item", """{"title":"b"}""", progress: true), stream: true);
+        var second = await world.NextProposalAsync(1, env);
+        await Task.Delay(800, TestContext.Current.CancellationToken);          // well past the limit
+        Assert.False(second.Gone);
+        world.Decide(second.Id, "denied");
+        Assert.Contains("approval_denied", await (await streamed).Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        world.Decide(p.Id, "approved");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+    }
+
     // ---------------------------------------------------------------- hidden, no person, names
 
     [Fact]
