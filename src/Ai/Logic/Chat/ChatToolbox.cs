@@ -279,6 +279,8 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             case { Refused: "not_permitted" }: return new ChatToolResult("not_permitted", "JulOS does not let this chat use this app.");
             case { Refused: not null }: return new ChatToolResult("error", "JulOS did not release the call.");
             case { Reached: false }: return new ChatToolResult("unavailable", "The source could not be reached.");
+            // the app is stopping while the call waited for the person: the step stays "waiting" (the request is still open); the chat has no ai.approval_wait, so the text of the door is not passed on
+            case { Code: ApprovalFlow.OpenCode }: return new ChatToolResult("waiting", "The request is still open: the person can still allow it and it then runs by itself. Do not call the tool again.");
         }
         var state = reply.Code switch { "approval_denied" => "denied", "approval_ended" or "approval_gone" or "approval_expired" => "ended", "approval_unclear" => "unclear", _ => null };
         if (reply.Error is { } err)

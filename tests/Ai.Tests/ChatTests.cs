@@ -502,4 +502,13 @@ public sealed class ChatTests
         Md(new string('*', 200_000) + new string('[', 200_000) + new string('`', 200_000));
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"took {watch.Elapsed}");
     }
+
+    [Fact]
+    public void A_write_that_is_still_open_when_the_app_stops_is_a_waiting_step_of_the_chat()
+    {
+        var open = ChatToolbox.Describe(Ai.Integrations.ApprovalFlow.Said(Ai.Integrations.ApprovalFlow.OpenCode, "ask ai.approval_wait", Ai.Integrations.ApprovalFlow.OpenCode), "notes_add_item");
+        Assert.Equal("waiting", open.State);
+        Assert.DoesNotContain("approval_wait", open.Text);
+        Assert.Contains("still open", open.Text);
+    }
 }

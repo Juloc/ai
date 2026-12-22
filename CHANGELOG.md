@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The chat shows a step that was waiting when the app stopped as still waiting, not as done or failed. Der Chat zeigt so einen Schritt als noch wartend.
 - `ai.approval_wait` says how a request ended (done, denied, expired, ended, unclear), for 24 hours, also without an id. ai.approval_wait sagt, wie eine Anfrage ausging.
 - After a restart, open requests are settled at once: a waiting one stays open for your yes, one that was running is not run again and is written as unclear. Database (migration 028): one new table. Nach einem Neustart: Wartendes bleibt offen, Laufendes gilt als unklar und wird nie wiederholt.
 - An agent that cannot show progress is told after 50 seconds that the request is still open, instead of a cut connection. Ohne Fortschrittsanzeige kommt nach 50 Sekunden die Antwort "noch offen".
