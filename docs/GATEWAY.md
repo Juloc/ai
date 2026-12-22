@@ -93,6 +93,8 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 
 **Limits** are in characters (of the text), per app, per UTC day and month, never converted into tokens. A month limit is what allows speech; a day limit is optional and at most the month. The characters are known before the call, so a call that would go over a limit is refused, and running calls hold theirs, so calls at the same time cannot pass it together. **Booked:** the characters of the text after success, an abort, a timeout, or an accepted call whose answer was unusable; a clear refusal by the provider is booked as a failed request with 0 characters. `GET /usage` does not show characters yet; a speech request counts there as a request with 0 tokens. Per person the characters are counted (`X-AI-Person`), without a limit yet.
 
+Who may change what: `SetAppSpeech` / `WidenAppSpeech` (first allowing, a higher or removed limit need the proof) and `SetPaidSpeech` / `WidenPaidSpeech` (switching paid voices on needs the proof), all `ai.write` and in the history. Saving an app's form and the system door leave the speech limits as they are.
+
 **Privacy:** the text, instructions, voice and clip go to the provider (OpenRouter forwards them to third parties) and are neither stored nor logged here; a clip is the voice of a person. Only counts are stored.
 
 ## Security
