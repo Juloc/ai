@@ -249,4 +249,44 @@ public sealed class OwnToolsTests
         Assert.Subset(names, new HashSet<string>(["read_chats", "read_chat", "read_memory", "read_daily_note_today", "read_mcp", "read_apps", "read_ai_overview", "read_usage", "read_models"]));
         Assert.True((await Rpc(env, token, "tools/list")).GetProperty("result").GetProperty("tools").GetArrayLength() <= 10);          // the main tools only: at most about ten
     }
+
+    [Fact]
+    public async Task The_limits_of_an_app_are_numbers_through_the_tool_door_and_passing_them_back_leaves_them_unchanged()
+    {
+        await using var env = await Start();
+        var (a, token) = await Person(env, "tools-limits");
+        var app = await env.NewApp("Notes", allowed: ["fake"], daily: 1234, monthly: 56789);
+        await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(50, 500));
+        await Free(env, a, "update_app");
+
+        var read = await Call(env, token, "read_app", new { id = app.Id });
+        Assert.False(read.Failed, read.Text);
+        var shown = JsonDocument.Parse(read.Text).RootElement.GetProperty("app");
+        Assert.Equal(1234, shown.GetProperty("dailyTokenLimit").GetInt64());
+        Assert.Equal(56789, shown.GetProperty("monthlyTokenLimit").GetInt64());
+        foreach (var tool in new[] { "read_apps", "read_usage", "read_ai_overview" })
+        {
+            var answer = await Call(env, token, tool, tool == "read_usage" ? new { value = 7 } : null);
+            Assert.False(answer.Failed, answer.Text);
+            Assert.DoesNotContain("[removed]", answer.Text);
+        }
+
+        var changed = await Call(env, token, "update_app", new
+        {
+            id = app.Id,
+            input = new
+            {
+                name = "Notes renamed",
+                allowed = shown.GetProperty("allowed").EnumerateArray().Select(x => x.GetString()).ToArray(),
+                dailyTokens = shown.GetProperty("dailyTokenLimit").GetInt64(),
+                monthlyTokens = shown.GetProperty("monthlyTokenLimit").GetInt64(),
+                ratePerMinute = shown.GetProperty("ratePerMinute").GetInt32(),
+                allowFiles = shown.GetProperty("allowFiles").GetBoolean(),
+                scopes = shown.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()).ToArray(),
+                sensitive = shown.GetProperty("sensitive").GetBoolean(),
+            },
+        });
+        Assert.False(changed.Failed, changed.Text);
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where id = $1 and name = 'Notes renamed' and daily_tokens = 1234 and monthly_tokens = 56789", app.Id));
+    }
 }

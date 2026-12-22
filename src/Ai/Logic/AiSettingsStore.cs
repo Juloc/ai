@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using Base.Data;
 
 namespace Ai;
 
 /// <summary>What the switch and the default model of the gateway say (table ai_settings, one row).</summary>
-public sealed record AiSettingsRow(bool Enabled, string? DefaultModel, int CodexReservePercent, long? PersonDayTokens = null, long? PersonMonthTokens = null, bool PaidSpeech = false);
+public sealed record AiSettingsRow(bool Enabled, string? DefaultModel, int CodexReservePercent,
+    [property: JsonPropertyName("personDayTokenLimit")] long? PersonDayTokens = null, [property: JsonPropertyName("personMonthTokenLimit")] long? PersonMonthTokens = null, bool PaidSpeech = false);
 
 /// <summary>
 /// Reads the settings of the gateway outside a request's own connection (the gateway asks on every call; one statement, one row). A service that shows them reads <see cref="Sql"/> on its own connection.

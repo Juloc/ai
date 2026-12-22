@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 namespace Ai;
 
 /// <summary>An app of the family that uses the gateway. Its key is never here, only the last four characters.</summary>
-public sealed record AiApp(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles,
+public sealed record AiApp(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed,
+    [property: JsonPropertyName("dailyTokenLimit")] long? DailyTokens, [property: JsonPropertyName("monthlyTokenLimit")] long? MonthlyTokens, int RatePerMinute, bool AllowFiles,
     DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, string[] Scopes, bool Sensitive, string? FallbackModel, long? SpeechDayChars = null, long? SpeechMonthChars = null, long? ImageDay = null, long? ImageMonth = null);
 
 /// <summary>A refusal with the shape of the contract: status, code, a German text for a log, and what a program may need (scope, resetsAt, Retry-After).</summary>

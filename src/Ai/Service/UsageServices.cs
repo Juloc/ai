@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Base.Accounts;
 using Base.Core;
 using Base.Service;
@@ -7,7 +8,8 @@ namespace Ai;
 public sealed record UsageRow(DateOnly Day, string App, string Provider, string Model, int Requests, int Ok, int Failed, int Aborted, long TokensIn, long TokensOut, int FallbackRequests = 0);
 /// <summary>The label is cut to its first 8 characters HERE: the rest of the person label never leaves the database.</summary>
 public sealed record PersonUsage(string Label, int Requests, long TokensToday, long TokensMonth, bool IsName = false);
-public sealed record UsageView(IReadOnlyList<UsageRow> Rows, IReadOnlyList<PersonUsage> Persons, long? PersonDayTokens, long? PersonMonthTokens);
+public sealed record UsageView(IReadOnlyList<UsageRow> Rows, IReadOnlyList<PersonUsage> Persons,
+    [property: JsonPropertyName("personDayTokenLimit")] long? PersonDayTokens, [property: JsonPropertyName("personMonthTokenLimit")] long? PersonMonthTokens);
 public sealed record PersonLimits(long? DayTokens, long? MonthTokens);
 
 /// <summary>The usage of the last <c>days</c> (1 to 400) per day, app, provider and model, and the usage per person across all apps (the first 8 characters of the label only), with the limits per person. ONE batch. Permission <c>ai.read</c>.</summary>

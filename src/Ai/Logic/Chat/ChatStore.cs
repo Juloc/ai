@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Base.Core;
 using Base.Data;
 using Npgsql;
@@ -7,7 +8,7 @@ namespace Ai;
 public sealed record ChatConversation(Guid Id, Guid UserId, string Title, string Model, string? Effort, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 /// <summary>One message of a chat. <see cref="Role"/> is user, assistant or tool; a tool row has the tool's name, its state, the id of the call and the arguments, and its text is the result (capped).</summary>
-public sealed record ChatMessage(Guid Id, Guid ConversationId, string Role, string Text, string? ToolName, string? ToolState, string? ToolCallId, string? ToolInput, int? InputTokens, int? OutputTokens, DateTimeOffset At);
+public sealed record ChatMessage(Guid Id, Guid ConversationId, string Role, string Text, string? ToolName, string? ToolState, string? ToolCallId, string? ToolInput, [property: JsonPropertyName("inputTokenCount")] int? InputTokens, [property: JsonPropertyName("outputTokenCount")] int? OutputTokens, DateTimeOffset At);
 
 /// <summary>
 /// The chats of the people (tables chat_conversations and chat_messages) for the engine, which is an Execute service and so runs its statements on connections of its own (like <see cref="AiUsageStore"/>). EVERY statement
