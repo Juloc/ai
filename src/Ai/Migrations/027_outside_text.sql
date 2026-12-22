@@ -16,6 +16,6 @@ alter table suggestions add column read_sources text[] not null default '{}', ad
 update chat_conversations c set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier']
 where exists (select 1 from chat_messages m where m.conversation_id = c.id and m.role = 'tool' and coalesce(m.tool_name, '') not in ('find_tools', 'suggest', 'memory_propose'))
    or (select m.role from chat_messages m where m.conversation_id = c.id order by m.seq limit 1) = 'assistant';
---   the chats of agents that could be used in the last 24 hours (a chat lives 24 hours, so: made in the last 48) and the agents used in the last 24 hours (it counts 24 hours from now)
-update mcp_chats set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier'], read_at = now(), foreign_at = now() where created_at > now() - interval '48 hours';
+--   every chat of an agent, however old (an old idle one can be named again by initialize, which takes its marks along), and the agents used in the last 24 hours (it counts 24 hours from now)
+update mcp_chats set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier'], read_at = now(), foreign_at = now();
 update mcp_clients set read_sources = array['ai/earlier'], foreign_sources = array['ai/earlier'], read_at = now(), foreign_at = now() where kind = 'agent' and last_used_at > now() - interval '24 hours';

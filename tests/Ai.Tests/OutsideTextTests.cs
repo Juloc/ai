@@ -595,6 +595,8 @@ public sealed partial class OutsideTextTests
         var key = await NewAgent(s);
         var session = await Initialize(s, key);
         await s.Env.Exec("update mcp_clients set last_used_at = now() - interval '1 hour' where kind = 'agent'");
+        await Initialize(s, key);
+        await s.Env.Exec("update mcp_chats set created_at = now() - interval '10 days' where id in (select id from mcp_chats order by created_at desc limit 1)");          // an old idle chat, which can be resumed
 
         using var script = new StreamReader(typeof(AiHost).Assembly.GetManifestResourceStream("migrations/ai/027_outside_text.sql")!);
         var sql = await script.ReadToEndAsync(TestContext.Current.CancellationToken);
@@ -604,6 +606,7 @@ public sealed partial class OutsideTextTests
         Assert.Equal(2, s.World.Proposals.Count);
         Assert.Empty(s.World.Writes);
         Assert.Equal("Achtung: In diesem Chat wurde schon früher Text aus Apps gelesen.", s.World.Proposals.First().Reason);
+        Assert.Equal(0L, await s.Env.Scalar("select count(*) from mcp_chats where cardinality(foreign_sources) = 0"));
         foreach (var chat in own) Assert.Equal(0L, await s.Env.Scalar("select count(*) from chat_conversations where id = $1 and cardinality(foreign_sources) > 0", chat));
 
         await CallTool(s, key, session, "nas_add_item");          // the agent's chat

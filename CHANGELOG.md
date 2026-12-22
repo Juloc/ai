@@ -19,7 +19,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - For agents: the text an app answers with comes inside `<outside-data>` tags, and a tool call reads the app's tool list first. Für Agenten steht der Text einer App gekennzeichnet in der Antwort.
 - Base 2.0.1-dev.72. The AI's own reads that can hold app text say so to every client, and saving the daily note asks every time (it chooses which provider gets your day). Die Tagesnotiz zu speichern fragt jedes Mal.
 - The suggestion card and the memory card say where the push came from. Die Karten nennen, woher der Anstoß kam.
-- Database (migration 027): only new columns; chats that already hold a step of an app, and the agents used in the last day, count as having read text from outside. Not tried against the real JulOS or a real model.
+- Database (migration 027): only new columns; chats that already hold a step of an app, every chat of an agent however old, and the agents used in the last day, count as having read text from outside. Not tried against the real JulOS or a real model.
 
 ## 0.6.0-dev.12 (2026-12-22, dev release)
 
