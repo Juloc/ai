@@ -6,7 +6,7 @@ namespace Ai.Integrations;
 /// Ein Anbieter ohne Netz und ohne Konto: antwortet mit dem Echo der letzten Nachricht, in Stuecken, und nennt einen Verbrauch. Er ist fuer Tests und fuer das Ausprobieren auf einem
 /// Entwicklungs-Stack da und wird nur mit JULOS_AI_FAKE=on eingetragen (sonst gibt es ihn nicht). Besondere Woerter in der Nachricht: "FAIL" (Fehler), "SLOW" (wartet, bis abgebrochen wird).
 /// </summary>
-public sealed class FakeAiProvider : IAiProvider
+public sealed class FakeAiProvider : IAiProvider, ISpeechProvider
 {
     public string Id => "fake";
     /// <summary>Tests switch it off to see a provider that takes no PDFs (unsupported_input).</summary>
@@ -35,6 +35,34 @@ public sealed class FakeAiProvider : IAiProvider
         Task.FromResult<IReadOnlyList<AiModel>>(Count([new AiModel("echo", "Echo", ["low", "high"], "low"), new AiModel("echo-big", "Echo big", [], null)]));
 
     private AiModel[] Count(AiModel[] models) { Interlocked.Increment(ref ModelCalls); return models; }
+
+    // ---- speech: three made-up models (one with everything, one with nothing but pcm, one paid with fixed voices) ----
+    public static readonly AiSpeechModel[] SpeechModels =
+    [
+        new("voice:free", "Voice", true, ["mp3", "pcm"], [], Clip: true, Instructions: true, 0.5, 2),
+        new("plain:free", "Plain", true, ["pcm"], null, Clip: false, Instructions: false, null, null),
+        new("paid", "Paid", false, ["mp3"], ["anna", "ben"], Clip: false, Instructions: false, null, null),
+    ];
+
+    /// <summary>The speech requests that reached SpeakAsync, newest last; its count is what a refused call must not raise.</summary>
+    public List<AiSpeechRequest> Spoken { get; } = [];
+
+    public Task<IReadOnlyList<AiSpeechModel>> ListSpeechModelsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<AiSpeechModel>>(SpeechModels);
+
+    /// <summary>Words in the text: FAIL (a refusal), BROKEN (accepted, then unusable), TIMEOUT, SLOW (waits until aborted). Else a few bytes of "sound".</summary>
+    public async Task<AiSound> SpeakAsync(AiSpeechRequest request, CancellationToken ct)
+    {
+        lock (Spoken) Spoken.Add(request);
+        if (request.Text.Contains("FAIL", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Der Anbieter meldet einen Fehler.");
+        if (request.Text.Contains("BROKEN", StringComparison.Ordinal)) throw new AiProviderException("provider_error", "Die Antwort des Anbieters ist kein Ton.") { Answered = true };
+        if (request.Text.Contains("TIMEOUT", StringComparison.Ordinal)) throw new AiProviderException("timeout", "Zeit");
+        if (request.Text.Contains("SLOW", StringComparison.Ordinal))
+        {
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            catch (OperationCanceledException) { Interlocked.Increment(ref Aborted); throw; }
+        }
+        return new AiSound([1, 2, 3, 4], request.Format == "mp3" ? "audio/mpeg" : "audio/pcm");
+    }
 
     public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
