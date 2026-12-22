@@ -277,6 +277,24 @@ public sealed partial class OutsideTextTests
     }
 
     [Fact]
+    public async Task A_memory_card_of_a_marked_chat_says_where_it_came_from()
+    {
+        await using var s = await StartAsync();
+        var asked = 0;
+        s.Env.Fake.Script = request => asked++ switch
+        {
+            0 => [new AiChunk(null, null, new AiToolCall("c1", "mail_read_mail", "{}")), new AiChunk(null, new AiUsage(10, 5))],
+            1 => [new AiChunk(null, null, new AiToolCall("c2", MemoryRules.ToolName, """{"kind":"fact","text":"Likes tea"}""")), new AiChunk(null, new AiUsage(10, 5))],
+            _ => [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(10, 5))],
+        };
+        var chat = await NewChat(s.Env);
+        await Turn(s, chat, "look");
+        var page = System.Net.WebUtility.HtmlDecode(await (await s.Env.Http.SendAsync(s.Env.Kit.Get("/chat/" + chat, s.Env.Admin), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("memory-card", page);
+        Assert.Contains("In diesem Chat wurde fremder Text gelesen (mail).", page);
+    }
+
+    [Fact]
     public async Task A_suggestion_card_of_a_marked_chat_says_where_it_came_from_and_so_does_its_proposal()
     {
         await using var s = await StartAsync();

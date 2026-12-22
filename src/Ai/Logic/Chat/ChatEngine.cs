@@ -253,7 +253,8 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
                 {
                     // the tool of the chat itself: it saves nothing, it stores the proposal as a step that the page shows as a card (no grey step line)
                     var (outcome1, kept) = Propose(call.ArgumentsJson, ref proposals);
-                    await store.AddAsync(input.UserId, input.ConversationId, "tool", outcome1.Text, CancellationToken.None, shown, outcome1.State, call.Id, ChatRules.CapToolInput(kept));
+                    var pushed = (await marks.ReadingAsync(new MarkScope(Guid.Empty, input.ConversationId, null), CancellationToken.None)).With(reads.OfType<string>());          // the card says where the push came from
+                    await store.AddAsync(input.UserId, input.ConversationId, "tool", outcome1.Text, CancellationToken.None, shown, outcome1.State, call.Id, ChatRules.CapToolInput(kept), origin: pushed);
                     messages.Add(new AiMessage("tool", outcome1.Text, ToolCallId: call.Id));
                     continue;
                 }

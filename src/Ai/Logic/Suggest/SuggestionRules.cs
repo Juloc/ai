@@ -14,6 +14,7 @@ public sealed record SuggestionRefusal(string Code);
 public sealed record SuggestionRow(Guid Id, Guid UserId, string SourceKind, Guid SourceId, Guid? SourceMessage, string App, string AppName, string Tool, string Title, string ArgumentsJson, string Preview, string State, Guid? Proposal, bool ToldGone, string? ResultCode, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string[]? Read = null, string[]? Foreign = null)
 {
     /// <summary>What the chat or the note had read when the card was made: where the push came from.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public ChatReading Origin => new(Foreign ?? [], Read ?? []);
 }
 

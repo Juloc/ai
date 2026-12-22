@@ -57,6 +57,7 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages, IReadOnlyLis
         h.Open(Tag.Span); h.T("memory.card.head"); h.Text(" \u00b7 "); h.T("memory.kind_one." + p.Kind); h.Close(Tag.Span);
         h.Close(Tag.Div);
         h.Open(Tag.P); h.Class("mc-q"u8); h.T("memory.card.question", "text", p.Text); h.Close(Tag.P);
+        if (ChatMarks.Reason(h.Texts, m.Origin) is { } reason) { h.Open(Tag.P); h.Class("sg-preview"u8); h.Text(reason); h.Close(Tag.P); }          // where the push came from, as on the suggestion card
         h.Open(Tag.Div); h.Class("mc-actions"u8);
         new Form(action + "/keep", new Button("memory.card.keep") { IconName = Ic.Check }) { Layout = "" }.Write(ref h);
         new Form(action + "/no", new Button("memory.card.no", ButtonKind.Quiet)) { Layout = "" }.Write(ref h);

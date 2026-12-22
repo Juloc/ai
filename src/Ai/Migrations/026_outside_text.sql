@@ -7,6 +7,8 @@ alter table mcp_chats add column read_sources text[] not null default '{}', add 
 alter table mcp_clients add column read_sources text[] not null default '{}', add column foreign_sources text[] not null default '{}', add column read_at timestamptz, add column foreign_at timestamptz;
 -- a message of a chat that holds text from outside though it is not a tool step (the daily note a chat goes on from): the model gets it inside the frame
 alter table chat_messages add column outside_source text check (outside_source is null or length(outside_source) <= 100);
+-- what had been read when a memory line was proposed: that card says where the push came from, too
+alter table chat_messages add column read_sources text[] not null default '{}', add column foreign_sources text[] not null default '{}';
 -- what had been read when a suggestion card was made: the card says where the push came from
 alter table suggestions add column read_sources text[] not null default '{}', add column foreign_sources text[] not null default '{}';
 -- What happened before the marks existed is not known: in doubt the person is asked. Once, here; from now on a chat is marked as it reads.
