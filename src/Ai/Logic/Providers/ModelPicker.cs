@@ -45,12 +45,12 @@ public static class ModelPicker
         return sections;
     }
 
-    /// <summary>At most one per kind: the free model with the largest context, the paid model with the lowest price, the model with the most thinking levels (then the largest context).</summary>
+    /// <summary>At most one per kind: the free model with the largest context, the paid model with the lowest price (input and output together), the model with the most thinking levels (then the largest context).</summary>
     public static IEnumerable<PickedModel> Suggest(IReadOnlyList<ModelView> models)
     {
         var free = models.Where(m => m.Free).OrderByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
         if (free is not null) yield return new PickedModel(free, SuggestionKind.Free);
-        var cheap = models.Where(m => !m.Free && m.Price is > 0).OrderBy(m => m.Price).ThenByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
+        var cheap = models.Where(m => !m.Free && m.Price is > 0).OrderBy(m => m.Price + (m.OutputPrice ?? m.Price)).ThenByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
         if (cheap is not null) yield return new PickedModel(cheap, SuggestionKind.Cheap);
         var thinking = models.Where(m => m.Efforts.Length > 0).OrderByDescending(m => m.Efforts.Length).ThenByDescending(m => m.Context ?? 0).ThenBy(m => m.Id, StringComparer.Ordinal).FirstOrDefault();
         if (thinking is not null) yield return new PickedModel(thinking, SuggestionKind.Thinking);

@@ -28,8 +28,8 @@ public static class ModelChoices
         return [.. list];
     }
 
-    /// <summary>The SHORT name of a provider for a model list ("OpenRouter", not the long name of its page, which would fill every row); a provider without a text shows its id.</summary>
-    public static string Provider(ref Html h, string id) => h.Texts.TryGet("models.provider." + id, out _) ? h.Plain("models.provider." + id) : id;
+    /// <summary>The name of a provider; a provider without a text of its own shows its id.</summary>
+    public static string Provider(ref Html h, string id) => h.Texts.TryGet("provider." + id, out _) ? h.Plain("provider." + id) : id;
 
     private static string Title(ref Html h, PickSection s) => s.Kind switch
     {
@@ -39,15 +39,15 @@ public static class ModelChoices
         _ => s.Vendor is { } vendor ? Provider(ref h, s.Provider!) + " · " + vendor : Provider(ref h, s.Provider!),
     };
 
-    /// <summary>The second line: why it is suggested, then the facts the app has (the provider outside its own section, the context window, the price), and the id, which the search reads too.</summary>
+    /// <summary>The second line: why it is suggested, then the facts the app has (the price for input and output, the provider outside its own section, the context window), and the id, which the search reads too. The price stands first: a phone cuts the end of the line.</summary>
     private static string Sub(ref Html h, PickedModel picked, PickSection section)
     {
         var parts = new List<string>(4);
         var m = picked.Model;
         if (picked.Suggestion is { } why) parts.Add(h.Plain(why switch { SuggestionKind.Free => "models.why.free", SuggestionKind.Cheap => "models.why.cheap", _ => "models.why.thinking" }));
+        if (m.Price is { } price && m.OutputPrice is { } output && (price > 0 || output > 0)) parts.Add(h.Plain("models.price").Replace("{in}", Fmt.Number(ref h, (double)price, 2)).Replace("{out}", Fmt.Number(ref h, (double)output, 2)));
         if (section.Kind != "provider") parts.Add(Provider(ref h, m.Provider));
         if (m.Context is { } context) parts.Add(h.Plain("models.context").Replace("{n}", (context >= 1000 ? (context / 1000) + "k" : context.ToString()).ToString()));
-        if (m.Price is { } price && price > 0) parts.Add(h.Plain("models.price").Replace("{price}", Fmt.Number(ref h, (double)price, price < 1 ? 2 : 1)));
         var id = m.Id[(m.Id.IndexOf('/') + 1)..];
         if (section.Kind == "provider" && !string.Equals(id, ModelPicker.Label(m, section.Vendor is not null), StringComparison.OrdinalIgnoreCase)) parts.Add(id);
         return string.Join(" · ", parts);
