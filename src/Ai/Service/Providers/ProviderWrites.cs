@@ -18,7 +18,7 @@ public static class ProviderRules
 [Tool]
 public sealed class SetProviderEnabled(AuditStore audit) : Service<ProviderSwitch, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
     protected override Error? Validate(ProviderSwitch input) => AiRules.ProviderIds.Contains(input.Id) ? null : Error.NotFound();
     protected override ValueTask<Result<None>> Run(Call<ProviderSwitch> c) => c.In.Enabled ? ValueTask.FromResult<Result<None>>(AppRules.NeedsProof) : ProviderSwitchWrite.Run(c, audit);
 }

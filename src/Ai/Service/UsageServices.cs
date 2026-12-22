@@ -80,7 +80,7 @@ internal static class PersonLimitsWrite
 [Tool]
 public sealed class SavePersonLimits(AuditStore audit) : Service<PersonLimits, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
     protected override Error? Validate(PersonLimits input) => PersonLimitsWrite.Check(input);
     protected override ValueTask<Result<None>> Run(Call<PersonLimits> c) => PersonLimitsWrite.Run(c, audit, refuseWidening: true);
 }

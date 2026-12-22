@@ -18,7 +18,7 @@ internal static class AppImagesWrite
 [Tool]
 public sealed class SetAppImages(AuditStore audit) : Service<AppImages, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
     protected override Error? Validate(AppImages input) => AppImagesWrite.Limit.Check(input.DayImages, input.MonthImages);
     protected override ValueTask<Result<None>> Run(Call<AppImages> c) => AppImagesWrite.Limit.WriteAsync(c, c.In.Id, c.In.DayImages, c.In.MonthImages, audit, refuseWidening: true);
 }

@@ -206,35 +206,38 @@ public sealed class OwnToolsTests
     public async Task The_AI_cannot_widen_an_app_a_provider_the_settings_or_the_limits_through_a_tool()
     {
         await using var env = await Start();
-        var (a, tokenA) = await Person(env, "tools-widen");
+        var (a, token) = await Person(env, "tools-widen");
         var app = await env.NewApp("Notes", allowed: ["fake"], daily: 100, monthly: 1000);
-        await Free(env, a, "update_app", "set_provider_enabled", "save_ai_settings", "save_person_limits");
         await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(50, 500));
-
-        var wider = await Call(env, tokenA, "update_app", new { id = app.Id, input = new { name = "Notes", allowed = new[] { "fake" }, dailyTokens = 100, monthlyTokens = 1000, ratePerMinute = 60, allowFiles = true, scopes = new[] { "ai" }, sensitive = false } });
-        Assert.True(wider.Failed);
-        Assert.Contains("widening_needs_proof", wider.Text);
-        var raise = await Call(env, tokenA, "save_person_limits", new { dayTokens = 90, monthTokens = 500 });
-        Assert.True(raise.Failed);
-        Assert.Contains("widening_needs_proof", raise.Text);
-        var on = await Call(env, tokenA, "set_provider_enabled", new { id = "openai", enabled = true });
-        Assert.True(on.Failed);
-        Assert.Contains("widening_needs_proof", on.Text);
-        var reserve = await Call(env, tokenA, "save_ai_settings", new { enabled = true, defaultModel = "", codexReservePercent = 100 });
-        Assert.True(reserve.Failed);
-        Assert.Contains("widening_needs_proof", reserve.Text);
-        await Free(env, a, "set_app_speech", "set_paid_speech");
-        var speak = await Call(env, tokenA, "set_app_speech", new { id = app.Id, dayChars = (long?)null, monthChars = 1000 });          // the app may not speak now: allowing it is the person's
-        Assert.True(speak.Failed);
-        Assert.Contains("widening_needs_proof", speak.Text);
-        var paid = await Call(env, tokenA, "set_paid_speech", new { value = true });
-        Assert.True(paid.Failed);
-        Assert.Contains("widening_needs_proof", paid.Text);
-        var unblock = await Call(env, tokenA, "set_app_active", new { id = app.Id, active = true });
-        Assert.True(unblock.Failed);                    // dangerous: asks first (and unblocking is refused anyway)
-
-        var narrower = await Call(env, tokenA, "save_person_limits", new { dayTokens = 40, monthTokens = 400 });
-        Assert.False(narrower.Failed, narrower.Text);
+        var wider = new AppInput("Notes", ["fake"], 100, 1000, 60, true, ["ai"], false, null);
+        (string Tool, object Arguments)[] calls =
+        [
+            ("update_app", new { id = app.Id, input = new { name = "Notes", allowed = new[] { "fake" }, dailyTokens = 100, monthlyTokens = 1000, ratePerMinute = 60, allowFiles = true, scopes = new[] { "ai" }, sensitive = false } }),
+            ("save_person_limits", new { dayTokens = 90, monthTokens = 500 }),
+            ("set_provider_enabled", new { id = "openai", enabled = true }),
+            ("save_ai_settings", new { enabled = true, defaultModel = "", codexReservePercent = 100 }),
+            ("set_app_speech", new { id = app.Id, dayChars = (long?)null, monthChars = 1000 }),
+            ("set_app_images", new { id = app.Id, dayImages = (long?)null, monthImages = 10 }),
+            ("set_paid_speech", new { value = true }),
+            ("set_app_active", new { id = app.Id, active = true }),
+        ];
+        // all of them are dangerous: the person's own switch frees none of them, so a token never runs one
+        await Free(env, a, calls.Select(c => c.Tool).ToArray());
+        foreach (var (tool, arguments) in calls)
+        {
+            var asked = await Call(env, token, tool, arguments);
+            Assert.True(asked.Failed, tool);
+            Assert.Contains("approval_needed", asked.Text);
+        }
+        // and with the person's yes the service itself still refuses what gives more
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<UpdateApp>(), new AppChange(app.Id, wider))).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SavePersonLimits>(), new PersonLimits(90, 500))).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetProviderEnabled>(), new ProviderSwitch("openai", true))).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SaveAiSettings>(), new AiSettingsInput(true, null, 100))).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetAppSpeech>(), new AppSpeech(app.Id, null, 1000))).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetAppImages>(), new AppImages(app.Id, null, 10))).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetPaidSpeech>(), true)).Error!.Code);
+        Assert.Equal("widening_needs_proof", (await env.Run(env.Svc<SetAppActive>(), new AppActive(app.Id, true))).Error!.Code);
     }
 
     [Fact]
@@ -254,10 +257,9 @@ public sealed class OwnToolsTests
     public async Task The_limits_of_an_app_are_numbers_through_the_tool_door_and_passing_them_back_leaves_them_unchanged()
     {
         await using var env = await Start();
-        var (a, token) = await Person(env, "tools-limits");
+        var (_, token) = await Person(env, "tools-limits");
         var app = await env.NewApp("Notes", allowed: ["fake"], daily: 1234, monthly: 56789);
         await env.Ok(env.Svc<WidenPersonLimits>(), new PersonLimits(50, 500));
-        await Free(env, a, "update_app");
 
         var read = await Call(env, token, "read_app", new { id = app.Id });
         Assert.False(read.Failed, read.Text);
@@ -271,7 +273,7 @@ public sealed class OwnToolsTests
             Assert.DoesNotContain("[removed]", answer.Text);
         }
 
-        var changed = await Call(env, token, "update_app", new
+        var arguments = new
         {
             id = app.Id,
             input = new
@@ -285,8 +287,20 @@ public sealed class OwnToolsTests
                 scopes = shown.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()).ToArray(),
                 sensitive = shown.GetProperty("sensitive").GetBoolean(),
             },
-        });
-        Assert.False(changed.Failed, changed.Text);
+        };
+        // update_app is dangerous and waits for the person's yes: what the tool door binds from these arguments is run here as that yes would run it
+        var bound = JsonSerializer.SerializeToElement(arguments).Deserialize<AppChange>(JsonSerializerOptions.Web)!;
+        await env.Ok(env.Svc<UpdateApp>(), bound);
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where id = $1 and name = 'Notes renamed' and daily_tokens = 1234 and monthly_tokens = 56789", app.Id));
+    }
+
+    [Fact]
+    public async Task What_takes_something_away_that_only_the_person_can_give_back_is_dangerous()
+    {
+        await using var env = await Start();
+        var (_, token) = await Person(env, "tools-danger");
+        var tools = await ListAll(env, token);
+        foreach (var name in new[] { "save_ai_settings", "set_provider_enabled", "set_paid_speech", "set_app_speech", "set_app_images", "update_app", "save_person_limits" })
+            Assert.True(tools[name].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean(), name);
     }
 }

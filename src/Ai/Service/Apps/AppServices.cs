@@ -165,7 +165,7 @@ internal static class AppWrites
 [Tool]
 public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
     protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
     protected override ValueTask<Result<None>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: true);
 }
