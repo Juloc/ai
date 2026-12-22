@@ -57,6 +57,7 @@ public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore set
         // ---- the provider and the model ----
         var provider = (await registry.ActiveAsync(ct, forApps: true)).FirstOrDefault(p => p.Id == providerId);
         if (provider is null) return Gw.Fail(new AiFail(503, "provider_off", "Dieser Anbieter ist nicht eingeschaltet."));
+        if (!model.EndsWith(":free", StringComparison.Ordinal) && await registry.FreeOnlyAsync(providerId, ct)) return Gw.Fail(GatewayProviders.Paid);
         AiSpeechModel? known;
         try { known = (await registry.SpeechModelsAsync(provider, ct)).FirstOrDefault(m => m.Id == model); }
         catch (AiProviderException e) { return Gw.Fail(GatewayChat.FromProvider(e)); }

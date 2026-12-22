@@ -15,10 +15,17 @@ internal static class GatewayProviders
         return (null, unverified ? new AiFail(503, "provider_unverified", "Der Selbsttest des Codex-Containers ist nicht grün; die Brücke bleibt für Apps aus.") : new AiFail(503, "provider_off", "Dieser Anbieter ist nicht eingeschaltet."));
     }
 
-    /// <summary>Whether the provider lists the model (the list kept for a minute: a made-up name reaches neither the provider nor a table).</summary>
+    /// <summary>The refusal for a paid model while "Nur Gratis-Modelle" is on.</summary>
+    public static AiFail Paid => new(403, "paid_not_allowed", "Dieser Anbieter erlaubt nur Gratis-Modelle.");
+
+    /// <summary>Whether the provider lists the model (the list kept for a minute: a made-up name reaches neither the provider nor a table) and, with "Nur Gratis-Modelle", whether it is free.</summary>
     public static async Task<AiFail?> ListedAsync(ProviderRegistry registry, IAiProvider provider, string model, AiFail unknown, CancellationToken ct)
     {
-        try { return (await registry.ModelsAsync(provider, ct)).Any(m => m.Id == model) ? null : unknown; }
+        try
+        {
+            if (!(await registry.AllModelsAsync(provider, ct)).Any(m => m.Id == model)) return unknown;
+            return await registry.PaidRefusedAsync(provider, model, ct) ? Paid : null;
+        }
         catch (AiProviderException e) { return GatewayChat.FromProvider(e); }
         catch (Exception e) when (e is HttpRequestException or IOException) { return new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar."); }
     }

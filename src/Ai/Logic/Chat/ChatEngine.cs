@@ -82,14 +82,17 @@ public sealed class ChatEngine(ChatStore store, ProviderRegistry registry, AiSet
         var provider = (await registry.ActiveAsync(ct)).FirstOrDefault(p => p.Id == providerId);
         if (provider is null) return Gw.Fail(new AiFail(503, "provider_not_ready", "This provider is not switched on."));
         AiModel? known;
+        bool paid;
         try
         {
             if (!(await provider.GetStateAsync(ct)).Ready) return Gw.Fail(new AiFail(503, "provider_not_ready", "This provider is not ready."));
-            known = (await registry.ModelsAsync(provider, ct)).FirstOrDefault(m => m.Id == model);
+            known = (await registry.AllModelsAsync(provider, ct)).FirstOrDefault(m => m.Id == model);
+            paid = known is not null && await registry.PaidRefusedAsync(provider, model, ct);
         }
         catch (AiProviderException e) { return Gw.Fail(GatewayChat.FromProvider(e)); }
         catch (Exception e) when (e is HttpRequestException or IOException) { return Gw.Fail(new AiFail(503, "provider_unavailable", "The provider cannot be reached.")); }
         if (known is null) return Gw.Fail(new AiFail(400, "unknown_model", "The provider does not know this model."));
+        if (paid) return Gw.Fail(new AiFail(403, "paid_not_allowed", "Only free models of this provider may be used."));
         var wantedEffort = input.Effort ?? conversation.Effort ?? "";          // null: keep the chat's own; "": none
         var effort = known.Efforts.Contains(wantedEffort) ? wantedEffort : "";
 

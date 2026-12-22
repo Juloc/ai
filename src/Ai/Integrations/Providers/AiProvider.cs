@@ -2,8 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace Ai.Integrations;
 
-/// <summary>Ein Modell eines Anbieters. Efforts: die Denkstufen, die es kennt (leer: keine).</summary>
-public sealed record AiModel(string Id, string Name, string[] Efforts, string? DefaultEffort, bool Free = false);
+/// <summary>Ein Modell eines Anbieters. Efforts: die Denkstufen, die es kennt (leer: keine).
+/// Price and OutputPrice: US dollars per million input and output tokens (only where the provider tells it, OpenRouter). Context: the context window in tokens (the same).</summary>
+public sealed record AiModel(string Id, string Name, string[] Efforts, string? DefaultEffort, bool Free = false, decimal? Price = null, int? Context = null, decimal? OutputPrice = null);
 
 public sealed record AiImage(string MediaType, string Base64);
 
@@ -61,6 +62,8 @@ public interface IAiProvider
     bool SupportsTools => false;
     Task<AiProviderState> GetStateAsync(CancellationToken ct);
     Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct);
+    /// <summary>Whether the key works: a call that needs the key. A wrong key throws. The model list needs it at OpenAI and Anthropic; OpenRouter's list is public, so it asks the key itself (OpenRouterProvider).</summary>
+    async Task<int> CheckKeyAsync(CancellationToken ct) => (await ListModelsAsync(ct)).Count;
     IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, CancellationToken ct);
 }
 

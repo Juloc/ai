@@ -13,7 +13,7 @@ namespace Ai.Settings;
 /// Turning the AI on or raising the reserve loosens, so those go to the service that asks for the proof (AUTH-15), as before on the providers page.
 /// </summary>
 // Budget: the card reads the switch (one service) and asks the providers for their models (an Execute service that the list cache answers); the appearance card reads nothing (PERF-02).
-[Budget(Calls = 3, Trips = 5)]      // the AI card (state, models), the door of the agents (one read of the agents' page: its switch moved here) and the person's appearance (user test 12 Dec)
+[Budget(Calls = 3, Trips = 6)]      // the AI card (state, models with the person's stars and last used ones), the door of the agents (one read of the agents' page: its switch moved here) and the person's appearance (user test 12 Dec)
 [Page("/settings", Permissions.Session, MaxBody = 4096)]
 public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, SaveAiSettings save, WidenAiSettings widen, ReadMcp readMcp, EnableMcp enableMcp, DisableMcp disableMcp) : Page
 {
@@ -81,7 +81,7 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
             new El(Tag.Div, new Button(s.Enabled ? "settings.ai_turn_off" : "settings.ai_turn_on", s.Enabled ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = s.Enabled ? null : "ai.switch" });
         items.Add(new ProblemNotice(Form.Value("do") == "settings" ? Form.Problem : null));
         items.Add(new Form("/settings", new HiddenField("do", "settings"),
-            new FormSelect("model", "providers.model", Form, ModelChoices(s.DefaultModel), s.DefaultModel ?? "").Hint("providers.model_hint"),
+            new ModelField(Form, "model", "providers.model", _models, s.DefaultModel ?? "", "providers.model_none", "providers.model_hint"),
             new FormControl("reserve", "providers.reserve", Form, ControlKind.Number, start: s.CodexReservePercent.ToString()).Hint("providers.reserve_hint").Range("0", "100"),
             new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Confirms = "ai.switch" });
         return new Card("providers.general", [.. items]);
@@ -96,13 +96,5 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
         items.Add(new Form("/settings", new HiddenField("do", "mcp"), new HiddenField("enabled", on ? "0" : "1"),
             new El(Tag.Div, new Button(on ? "mcp.turn_off" : "mcp.turn_on", on ? ButtonKind.Outline : ButtonKind.Primary) { IconName = "power" }).Class("form-actions")) { Confirms = on ? null : McpPage.McpStepUp });
         return new Card("mcp.title", [.. items]);
-    }
-
-    /// <summary>"None" and every model the providers offer (the current default too when its provider is off, so saving the card never drops it silently).</summary>
-    private Choice[] ModelChoices(string? current)
-    {
-        var ids = _models.Models.Select(m => m.Id).ToList();
-        if (!string.IsNullOrEmpty(current) && !ids.Contains(current)) ids.Insert(0, current);
-        return [new("", "providers.model_none"), .. ids.Select(id => new Choice(id, "providers.model", Text: id))];
     }
 }

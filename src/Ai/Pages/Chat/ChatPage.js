@@ -43,8 +43,31 @@ function start(root) {
     if (effort.selectedOptions[0]?.disabled) effort.value = '';
     effort.hidden = known.length === 0;          // a model without levels has nothing to choose: the picker is not there
   };
-  model?.addEventListener('change', fitEffort);
+  // the star of the chosen model: sent without leaving the page; the option keeps the mark, so the button follows the model
+  const star = form.querySelector('button[value=star]');
+  const paintStar = () => {
+    if (!star || !model) return;
+    const on = model.selectedOptions[0]?.dataset.fav === '1';
+    star.classList.toggle('go', on);
+    star.classList.toggle('ghost', !on);
+    star.setAttribute('aria-pressed', String(on));
+  };
+  star?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const option = model?.selectedOptions[0];
+    if (!option?.value) return;
+    const body = new URLSearchParams(new FormData(form));
+    body.set('do', 'star');
+    try {
+      const res = await fetch(star.getAttribute('formaction'), { method: 'POST', credentials: 'same-origin', body });
+      if (!res.ok) return;
+      if (option.dataset.fav === '1') delete option.dataset.fav; else option.dataset.fav = '1';
+      paintStar();
+    } catch { /* not sent: nothing changed, the button shows what is true */ }
+  });
+  model?.addEventListener('change', () => { fitEffort(); paintStar(); });
   fitEffort();
+  paintStar();
 
   // ---- what is written ----
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -195,6 +218,7 @@ function start(root) {
   }
 
   form.addEventListener('submit', (e) => {
+    if (e.submitter === star) return;
     e.preventDefault();
     const text = box.value.trim();
     if (running || !text) return;

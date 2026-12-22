@@ -13,8 +13,9 @@ public static class McpTags
         var address = origin + Ai.Gateway.McpRoutes.Path;
         return
         [
+            new Muted("mcp.step_terminal"), new CopyText($"claude mcp add --transport http ai {address} --header \"Authorization: Bearer {key}\"", "mcp.copy_example"),
+            new Muted("mcp.step_check"),
             new Muted("mcp.use_address"), new CopyText(address, "mcp.copy_address"),
-            new Muted("mcp.use_example"), new CopyText($"claude mcp add --transport http ai {address} --header \"Authorization: Bearer {key}\"", "mcp.copy_example"),
         ];
     }
 
