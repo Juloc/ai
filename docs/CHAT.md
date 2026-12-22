@@ -11,7 +11,7 @@ Migration `014_chat.sql`:
 | `chat_conversations` | `id`, `user_id` (the owner), `title` (at most 80 characters: the first 60 of the first message, empty while the chat is empty), `model` (`provider/model`), `effort`, `created_at`, `updated_at` |
 | `chat_messages` | `role` user, assistant or tool; `text`; for a tool step `tool_name`, `tool_state`, `tool_call_id` and `tool_input` (the arguments, capped at 4 KB, kept so a later turn can hand the step back to the model); `input_tokens`, `output_tokens` of an answer; `at`; `seq` for the order |
 | `ai_apps` (`builtin`) | the entry **Chat**: the usage of the chat is booked under it, so the usage page and the limits per person see it. It has no usable key and the apps page does not list it. |
-| `read_sources`, `foreign_sources`, `outside_source` (migration 026) | what a chat read from the apps, see "Text of strangers" |
+| `read_sources`, `foreign_sources`, `outside_source` (migration 027) | what a chat read from the apps, see "Text of strangers" |
 | `mcp_clients` (`kind`) | the built-in agent of a person (`kind = 'chat'`, one per person), see "Tools" |
 
 A tool result is shown to the model at most **8 KB** and stored the same size, except a **transient** result (below); longer results are cut with a mark. The text of a chat is the person's own data: it is never written to the log, and the usage counters hold only numbers.
@@ -44,7 +44,7 @@ Without script the form of the page runs the whole turn and comes back (`RunChat
 | `done` | `inputTokens`, `outputTokens` | the turn ended well |
 | `error` | `error`, `message` | a fixed code with a text (`err.<code>`): `provider_error`, `provider_unavailable`, `provider_not_ready`, `plan_limit`, `budget_exceeded`, `timeout`, `stream.failed`, `too_many_rounds` |
 
-What can be refused is refused with a status before the first byte: 404 (not the person's chat), 400 (empty or too long text, no or unknown model), 409 `turn_running` (another turn of this chat is running), 429 `budget_exceeded` (the limits per person apply), 503 (the AI is off, the provider is not ready). The question is stored as soon as the turn is accepted; what the model said is stored even when the turn is stopped or fails. A turn that the person stops (the reader leaves) ends and stores what was said.
+What can be refused is refused with a status before the first byte: 404 (not the person's chat), 400 (empty or too long text, no or unknown model), 403 `paid_not_allowed` (only free models are allowed at OpenRouter), 409 `turn_running` (another turn of this chat is running), 429 `budget_exceeded` (the limits per person apply), 503 (the AI is off, the provider is not ready). The question is stored as soon as the turn is accepted; what the model said is stored even when the turn is stopped or fails. A turn that the person stops (the reader leaves) ends and stores what was said.
 
 The history sent to the model is the newest part of the chat that fits (at most 80 messages and 120 000 characters, starting at a question). Title: the first 60 characters of the first message, no AI call.
 

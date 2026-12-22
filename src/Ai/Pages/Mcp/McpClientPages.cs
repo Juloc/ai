@@ -57,7 +57,7 @@ public sealed class McpNewPage(CreateMcpClient create) : Page
         page.Add(new Card("mcp.new",
             new ProblemNotice(Form.Problem),
             new Form("/mcp/new",
-                new FormControl("name", "mcp.name", Form, maxLength: McpRules.MaxNameLength).Required().Hints("off").Raw(),
+                new FormControl("name", "mcp.name", Form, maxLength: McpRules.MaxNameLength).Required().Hint("mcp.name_hint").Hints("off").Raw().Autofocus(),
                 new FormControl("expires", "mcp.expires", Form, ControlKind.Date).Hint("mcp.expires_hint"),
                 new El(Tag.Div, new Button("mcp.create") { IconName = Ic.Plus }).Class("form-actions"))));
     }

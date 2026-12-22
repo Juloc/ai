@@ -9,7 +9,9 @@ namespace Ai;
 /// </summary>
 public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
 {
-    private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataOff = Attr.Data("off");
+    private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataOff = Attr.Data("off"),
+        DataFav = Attr.Data("fav"), DataSub = Attr.Data("sub"), DataBadge = Attr.Data("badge"), DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"),
+        DataSearchLabel = Attr.Data("search-label"), DataNothing = Attr.Data("nothing");
 
     private static readonly string[] States = ["running", "waiting", "ok", "error", "denied", "ended", "unclear", "not_permitted", "unavailable", "unknown_tool", "blocked"];
     private static readonly string[] Notices = ["tools_text_only", "tools_off", "tools_blocked"];
@@ -80,21 +82,50 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
             h.Close(Tag.Div);
         }
 
-        /// <summary>The model and the effort. The model the chat used last is chosen (else the default of the settings); the efforts a model knows are in its option, so the script can show the right ones; without script all that the models know are offered.</summary>
+        /// <summary>The model: a select the base's dropdown with search covers (sections, a second line, "Gratis"). The efforts and the favourite mark travel on the options, for the script.</summary>
+        private void ModelList(ref Html h, string chosen)
+        {
+            h.Use("c/Dropdown.js");
+            h.Open(Tag.BDropdown); h.Flag(DataSearch); h.Set(DataIcons, h.Icons.File);
+            h.AttrT(DataSearchLabel, "models.search"); h.AttrT(DataNothing, "dropdown.nothing");
+            if (h.Icons.Filled) h.Set(DataPack, "filled");
+            h.Open(Tag.Select); h.Class("select"u8); h.Class("sm"u8); h.Set(Attr.Id, "f-model"); h.Set(Attr.NameOf, "model");
+            string? group = null;
+            var efforts = models.Models.ToDictionary(m => m.Id, m => m.Efforts);
+            foreach (var c in ModelChoices.Build(ref h, models, chosen, null))
+            {
+                if (c.Group != group)
+                {
+                    if (group is not null) h.Close(Tag.Optgroup);
+                    group = c.Group;
+                    if (group is not null) { h.Open(Tag.Optgroup); h.Set(Attr.Label, group); }
+                }
+                h.Open(Tag.Option); h.Set(Attr.Value, c.Value); if (c.Value == chosen) h.Flag(Attr.Selected);
+                if (efforts.TryGetValue(c.Value, out var known)) h.Set(DataEfforts, string.Join(',', known));
+                if (models.Favorites.Contains(c.Value)) h.Set(DataFav, "1");
+                if (c.Sub is not null) h.Set(DataSub, c.Sub);
+                if (c.Badge is not null) h.Set(DataBadge, c.Badge);
+                if (c.Text is not null) h.Text(c.Text); else h.T(c.TextKey);
+                h.Close(Tag.Option);
+            }
+            if (group is not null) h.Close(Tag.Optgroup);
+            h.Close(Tag.Select);
+            h.Close(Tag.BDropdown);
+        }
+
+        /// <summary>The model and the effort. Which model is chosen: <see cref="ModelPicker.Preselect"/>; the efforts a model knows are in its option, so the script can show the right ones; without script all that the models know are offered.</summary>
         private void Choices(ref Html h)
         {
-            var chosen = chat.Model.Length > 0 ? chat.Model : models.DefaultModel ?? "";
+            var chosen = ModelPicker.Preselect(models.Models, chat.Model, models.DefaultModel, models.Recent, models.Favorites);
             var efforts = models.Models.SelectMany(m => m.Efforts).Distinct().ToArray();
             h.Open(Tag.Div); h.Class("composer-choices"u8);
             h.Open(Tag.Label); h.Class("sr-only"u8); h.Set(Attr.For, "f-model"); h.T("chat.model"); h.Close(Tag.Label);
-            h.Open(Tag.Select); h.Class("select"u8); h.Class("sm"u8); h.Set(Attr.Id, "f-model"); h.Set(Attr.NameOf, "model");
-            if (models.Models.Count == 0) { h.Open(Tag.Option); h.Set(Attr.Value, ""); h.T("chat.model_default"); h.Close(Tag.Option); }
-            foreach (var m in models.Models)
+            ModelList(ref h, chosen);
+            if (models.Models.Count > 0)
             {
-                h.Open(Tag.Option); h.Set(Attr.Value, m.Id); h.Set(DataEfforts, string.Join(',', m.Efforts)); if (m.Id == chosen) h.Flag(Attr.Selected);
-                h.Text(m.Id); h.Close(Tag.Option);
+                // the star of the chosen model: without script it posts to the chat's star page (and comes back), with script ChatPage.js sends it and stays
+                new Button("models.star", models.Favorites.Contains(chosen) ? ButtonKind.Primary : ButtonKind.Quiet) { IconName = "star", IconOnly = true, Name = "do", Value = "star", FormAction = $"/chat/{chat.Id}/star", NoValidate = true }.Write(ref h);
             }
-            h.Close(Tag.Select);
             if (efforts.Length > 0)
             {
                 var known = models.Models.FirstOrDefault(m => m.Id == chosen)?.Efforts ?? efforts;

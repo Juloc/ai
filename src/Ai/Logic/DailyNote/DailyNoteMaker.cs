@@ -60,7 +60,11 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         if (!AiRules.TrySplitModel(wanted, out var providerId, out var model)) return NoteOutcome.NoProvider;
         var provider = (await registry.ActiveAsync(ct)).FirstOrDefault(p => p.Id == providerId);
         if (provider is null) return NoteOutcome.NoProvider;
-        try { if (!(await provider.GetStateAsync(ct)).Ready) return NoteOutcome.NoProvider; }
+        try
+        {
+            if (!(await provider.GetStateAsync(ct)).Ready) return NoteOutcome.NoProvider;
+            if (await registry.PaidRefusedAsync(provider, model, ct)) return NoteOutcome.NoProvider;          // "Nur Gratis-Modelle": the note spends no money either
+        }
         catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException) { return NoteOutcome.NoProvider; }
 
         var label = ChatRules.PersonLabel(prefs.UserId);

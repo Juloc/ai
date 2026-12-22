@@ -149,12 +149,17 @@ public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
 
 /// <summary>The models the person can pick (the providers that are on). The call to the providers is an Execute service (kept for a minute).</summary>
 [Tool]
-public sealed class ReadChatModels(ModelCatalog catalog) : Service<None, ModelList>
+public sealed class ReadChatModels(ModelCatalog catalog, ModelMarkStore marks) : Service<None, ModelList>
 {
     // asks the providers the owner set up for their lists; nothing of the caller goes with it
     public override ServiceInfo Info => new(Op.Execute, "ai.chat") { GoesOut = false };
 
-    protected override async ValueTask<Result<ModelList>> Run(Call<None> c) => await catalog.ListAsync(null, c.Ct);
+    protected override async ValueTask<Result<ModelList>> Run(Call<None> c)
+    {
+        var list = await catalog.ListAsync(null, c.Ct);
+        var (favorites, recent) = await marks.ReadAsync(c.UserId, c.Ct);
+        return list with { Favorites = favorites, Recent = recent };
+    }
 }
 
 /// <summary>What the person sends for one turn. The id is the chat (the address); model and effort are the choice of the composer (null: the chat's own).</summary>

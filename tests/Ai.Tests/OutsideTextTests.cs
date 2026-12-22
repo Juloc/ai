@@ -531,7 +531,7 @@ public sealed partial class OutsideTextTests
         var session = await Initialize(s, key);
         await s.Env.Exec("update mcp_clients set last_used_at = now() - interval '1 hour' where kind = 'agent'");
 
-        using var script = new StreamReader(typeof(AiHost).Assembly.GetManifestResourceStream("migrations/ai/026_outside_text.sql")!);
+        using var script = new StreamReader(typeof(AiHost).Assembly.GetManifestResourceStream("migrations/ai/027_outside_text.sql")!);
         var sql = await script.ReadToEndAsync(TestContext.Current.CancellationToken);
         await s.Env.Exec(sql[sql.IndexOf("update chat_conversations c", StringComparison.Ordinal)..]);
 

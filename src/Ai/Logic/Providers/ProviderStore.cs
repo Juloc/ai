@@ -22,6 +22,10 @@ public sealed class ProviderStore(DataSources data, SecretBox box)
         return rows.ToDictionary(r => r.Item1, r => (r.Item2, r.Item3));
     }
 
+    /// <summary>Whether only the free models of this provider may be used (switch "Nur Gratis-Modelle", OpenRouter). Off at the start.</summary>
+    public async Task<bool> FreeOnlyAsync(string id, CancellationToken ct = default) =>
+        await data.Read.ScalarAsync<bool?>("select free_only from ai_providers where id = $1", ct, id) == true;
+
     /// <summary>The plain key for the call at the provider, or null (none stored, cannot be decrypted).</summary>
     public async Task<string?> GetKeyAsync(string id, CancellationToken ct = default) =>
         await data.Read.ScalarAsync<byte[]>("select sealed_key from ai_providers where id = $1", ct, id) is { } sealedKey ? box.Decrypt(sealedKey, Bind(id)) : null;

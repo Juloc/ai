@@ -113,9 +113,10 @@ public sealed class McpPage(ReadMcp read, BeginConnectAsk begin, BaseAppOptions 
     public override void Define(PageBody page)
     {
         page.Title("mcp.title").Sub("mcp.sub");
-        // one tap makes an agent (no fields): the post goes to /mcp/new, which shows the key card; naming it is the quiet link below
-        if (_canWrite) page.Action(new PostButton("/mcp/new", "mcp.agent") { Kind = ButtonKind.Primary, Mini = false, IconName = Ic.Plus, Fields = [("one", "1")] });
-        if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.named", ButtonKind.Quiet));
+        // the name first, then the key card with the steps for Claude Code
+        if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.agent", ButtonKind.Primary) { IconName = Ic.Plus });
+        // the provider keys are not here (a person looked for them on this page): one tap to where they are
+        page.Add(new Notice("info", new T("mcp.providers_hint"), new Text(" "), new El(Tag.A, new T("mcp.providers_link")).Set(Attr.Href, "/providers")));
         if (!_view.Enabled) page.Add(new Notice("warn", new T("mcp.door_off"), new Text(" "), new LinkButton("/settings", "mcp.door_link", ButtonKind.Quiet)));
         if (_show.Length > 0 || _rows.Count >= FilterFrom)
             page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));

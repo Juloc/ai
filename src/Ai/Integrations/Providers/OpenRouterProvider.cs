@@ -5,7 +5,7 @@ namespace Ai.Integrations;
 
 /// <summary>
 /// OpenRouter: the OpenAI chat API at a fixed address, so chat, streaming, usage and errors are the code of <see cref="OpenAiProvider"/>. Only the model list differs: every model of /models, with the free ones
-/// marked (id ends in ":free", or both prices are 0). A 429 (free models: 20 a minute, 50 a day, more after buying credit) is mapped by <see cref="AiHttp"/> to the code plan_limit; nothing here retries.
+/// marked (nothing in its prices costs money, see <see cref="IsFree"/>) and those that answer with more than text. A 429 (free models: 20 a minute, 50 a day, more after buying credit) is mapped by <see cref="AiHttp"/> to the code plan_limit; nothing here retries.
 /// OpenRouter forwards to many third parties, so the provider counts as NOT trusted (<see cref="AiRules.IsTrusted"/>).
 /// </summary>
 public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> keySource, HttpMessageHandler? handler = null)
@@ -22,15 +22,28 @@ public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> ke
             if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
                 foreach (var m in data.EnumerateArray())
                     if (m.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } name)
-                        list.Add(new AiModel(name, m.TryGetProperty("name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null, IsFree(name, m)));
+                        list.Add(new AiModel(name, m.TryGetProperty("name", out var d) && d.GetString() is { Length: > 0 } display ? display : name, [], null, IsFree(name, m), Price(m, "prompt"),
+                            m.TryGetProperty("context_length", out var cl) && cl.ValueKind == JsonValueKind.Number && cl.TryGetInt32(out var tokens) && tokens > 0 ? tokens : null, Price(m, "completion"), TextOnly(m)));
             return [.. list.OrderBy(m => m.Id, StringComparer.Ordinal)];
         }, ct);
     }
 
+    /// <summary>The model list of OpenRouter answers without a key, so a wrong key would look good there: GET key needs it and answers 401 for a wrong one.</summary>
+    public override async Task<int> CheckKeyAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "key", null, ct);
+        return (await ListModelsAsync(ct)).Count;
+    }
+
+    /// <summary>US dollars per million tokens, from "pricing.prompt" (input) or "pricing.completion" (output), told in dollars per token as text; null when not told.</summary>
+    internal static decimal? Price(JsonElement model, string side) =>
+        model.TryGetProperty("pricing", out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty(side, out var v) && v.ValueKind == JsonValueKind.String
+        && decimal.TryParse(v.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x >= 0 && x < 1m ? x * 1_000_000m : null;
+
     /// <summary>The largest sound taken (checked while reading, so a larger answer is never held).</summary>
     public const int MaxSoundBytes = 16 * 1024 * 1024;
 
-    /// <summary>GET audio/speech/models. Free means the id ends in ":free", nothing else (prices do not count here). A parameter that is not named is not supported.</summary>
+    /// <summary>GET audio/speech/models. Free means the id ends in ":free" AND no price the list tells speaks against it (today it tells none). A parameter that is not named is not supported.</summary>
     public async Task<IReadOnlyList<AiSpeechModel>> ListSpeechModelsAsync(CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, "audio/speech/models", null, ct);
@@ -58,7 +71,7 @@ public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> ke
         var formats = Parameter("response_format") is { } format ? Values(format) : [];
         double? min = null, maxSpeed = null;
         if (Parameter("speed") is { } speed && speed.TryGetProperty("min", out var lo) && lo.TryGetDouble(out var low) && speed.TryGetProperty("max", out var hi) && hi.TryGetDouble(out var high)) (min, maxSpeed) = (low, high);
-        return new AiSpeechModel(id, name, id.EndsWith(":free", StringComparison.Ordinal), formats, voices, clip, Parameter("instructions") is not null, min, maxSpeed);
+        return new AiSpeechModel(id, name, id.EndsWith(":free", StringComparison.Ordinal) && IsFree(id, m), formats, voices, clip, Parameter("instructions") is not null, min, maxSpeed);
     }
 
     private static JsonElement? Modality(JsonElement model, string list, string type)
@@ -107,11 +120,33 @@ public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> ke
         return body.ToJsonString();
     }
 
+    /// <summary>
+    /// Free means nothing costs money: EVERY entry of "pricing" is a readable 0 (per token, per request, per search, any other), and "prompt" and "completion" are among them. The ending ":free" may stand in for those
+    /// two when they are not told, never against a price above 0. What cannot be read (a text, a list of price steps) counts as paid.
+    /// </summary>
     internal static bool IsFree(string id, JsonElement model)
     {
-        if (id.EndsWith(":free", StringComparison.Ordinal)) return true;
-        if (!model.TryGetProperty("pricing", out var p) || p.ValueKind != JsonValueKind.Object) return false;
-        static bool Zero(JsonElement p, string n) => p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var x) && x == 0;
-        return Zero(p, "prompt") && Zero(p, "completion");
+        var named = id.EndsWith(":free", StringComparison.Ordinal);
+        if (!model.TryGetProperty("pricing", out var p) || p.ValueKind == JsonValueKind.Null) return named;
+        if (p.ValueKind != JsonValueKind.Object) return false;
+        bool prompt = false, completion = false;
+        foreach (var price in p.EnumerateObject())
+        {
+            var zero = price.Value.ValueKind switch
+            {
+                JsonValueKind.String => double.TryParse(price.Value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && x == 0,
+                JsonValueKind.Number => price.Value.TryGetDouble(out var n) && n == 0,
+                _ => false,
+            };
+            if (!zero) return false;
+            prompt |= price.NameEquals("prompt");
+            completion |= price.NameEquals("completion");
+        }
+        return named || prompt && completion;
     }
+
+    /// <summary>Whether the model answers with text alone ("architecture.output_modalities"; no picture, sound, music or video). A list that does not tell counts as text.</summary>
+    internal static bool TextOnly(JsonElement model) =>
+        !model.TryGetProperty("architecture", out var a) || a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("output_modalities", out var o) || o.ValueKind != JsonValueKind.Array
+        || o.EnumerateArray().All(static x => x.ValueKind == JsonValueKind.String && x.GetString() == "text");
 }

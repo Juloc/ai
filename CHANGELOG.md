@@ -7,9 +7,26 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - **Text from apps is only content.** After a chat read text that is not the family's own state (a mail, a file, a calendar entry, a booking, a web page, a log, a daily note; every app nobody judged) every write in it asks you, also with "yes for this chat" or automatic access, and the request says where the push came from. Nach Text von außen fragt der Chat vor jeder Änderung und nennt, woher der Anstoß kam.
 - A tool that gives something out, or whose danger is not known, is sent to JulOS as dangerous and never becomes a suggestion card. Werkzeuge, die etwas nach außen geben, fragen als gefährlich.
 - For agents: the text an app answers with comes inside `<outside-data>` tags, and a tool call reads the app's tool list first. Für Agenten steht der Text einer App gekennzeichnet in der Antwort.
-- Base 2.0.1-dev.70. The AI's own reads that can hold app text say so to every client, and saving the daily note asks every time (it chooses which provider gets your day). Die Tagesnotiz zu speichern fragt jedes Mal.
+- Base 2.0.1-dev.72. The AI's own reads that can hold app text say so to every client, and saving the daily note asks every time (it chooses which provider gets your day). Die Tagesnotiz zu speichern fragt jedes Mal.
 - The suggestion card and the memory card say where the push came from. Die Karten nennen, woher der Anstoß kam.
-- Database (migration 026): only new columns; chats that already hold a step of an app, and the agents used in the last day, count as having read text from outside. Not tried against the real JulOS or a real model.
+- Database (migration 027): only new columns; chats that already hold a step of an app, and the agents used in the last day, count as having read text from outside. Not tried against the real JulOS or a real model.
+
+## 0.6.0-dev.12 (2026-12-22, dev release)
+
+- No database change since 0.6.0-dev.11.
+- **"Gratis" means nothing costs money.** Music models with a price per request were shown as free and passed "Nur Gratis-Modelle". Now every price of a model must be 0. Gratis heißt: kostet wirklich nichts.
+- The chat, the default model and the daily note no longer offer models that answer with music, pictures, sound or video.
+- An empty chat starts with your default, your last used or a starred model, else with one that costs nothing per message. The suggestion "lowest price" is gone.
+
+## 0.6.0-dev.11 (2026-12-22, dev release)
+
+- Base 2.0.1-dev.71. Database: the addition 011 of the base (large AI orders) besides 026 below; dump first. Update both images together (`ai` and its Codex container).
+- Database: two small additions (026: the switch "only free models" at a provider and each person's starred models); nothing is changed or removed. Dump first.
+- **Connecting a provider takes one button.** Paste the key and press "Verbinden": the app tests the key, stores it only when the test is good and turns the provider on. A wrong key stays in the dialog with a plain sentence. A link leads to the page where the key is made. Anbieter verbinden: Schlüssel einfügen, ein Knopf, fertig.
+- **Choosing a model is quick with hundreds of models:** search, groups by provider (OpenRouter by vendor), a badge "Gratis", your starred and last used models and a few suggestions at the top; the same for the default model and the daily note, and search on the models page. Modellwahl mit Suche, Gruppen, Sternen und Vorschlägen.
+- **New switch "Nur Gratis-Modelle" at OpenRouter** (off): paid models disappear and are refused, in the chat and for every app. Switching it off asks you to confirm.
+- The start page shows three things, each with one sentence: where the answers come from, who uses the AI, and JulOS. "Agent verbinden" asks for the name first and then shows the steps.
+- "Testen" at a provider now really checks the key (OpenRouter lists its models without one).
 
 ## 0.6.0-dev.10 (2026-12-22, dev release)
 

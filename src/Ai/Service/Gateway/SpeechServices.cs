@@ -57,11 +57,15 @@ public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore set
         // ---- the provider and the model ----
         var provider = (await registry.ActiveAsync(ct, forApps: true)).FirstOrDefault(p => p.Id == providerId);
         if (provider is null) return Gw.Fail(new AiFail(503, "provider_off", "Dieser Anbieter ist nicht eingeschaltet."));
+        if (!model.EndsWith(":free", StringComparison.Ordinal) && await registry.FreeOnlyAsync(providerId, ct)) return Gw.Fail(GatewayProviders.Paid);
         AiSpeechModel? known;
-        try { known = (await registry.SpeechModelsAsync(provider, ct)).FirstOrDefault(m => m.Id == model); }
+        try { known = (await registry.AllSpeechModelsAsync(provider, ct)).FirstOrDefault(m => m.Id == model); }
         catch (AiProviderException e) { return Gw.Fail(GatewayChat.FromProvider(e)); }
         catch (Exception e) when (e is HttpRequestException or IOException) { return Gw.Fail(new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar.")); }
         if (known is null || provider is not ISpeechProvider speech) return Gw.Fail(new AiFail(400, "unknown_model", "Dieses Modell kennt der Anbieter nicht (siehe GET /models?kind=speech)."));
+        // the list decides what costs money, not the name alone: a model named ":free" with a price above 0 is paid
+        if (!known.Free && !(await settings.ReadAsync(ct)).PaidSpeech) return Gw.Fail(new AiFail(403, "paid_not_allowed", "Kostenpflichtige Stimmen sind ausgeschaltet."));
+        if (!known.Free && await registry.FreeOnlyAsync(providerId, ct)) return Gw.Fail(GatewayProviders.Paid);
         var format = dto.Format ?? (known.Formats.Contains("mp3") ? "mp3" : "pcm");
         if (Unsupported(known, dto, format) is { } no) return Gw.Fail(new AiFail(400, "unsupported_input", no));
         var request = new AiSpeechRequest(model, dto.Text!, format, dto.Voice, dto.Instructions, dto.Speed,

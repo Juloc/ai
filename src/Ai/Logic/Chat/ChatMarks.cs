@@ -22,7 +22,7 @@ public sealed record ChatReading(IReadOnlyList<string> Foreign, IReadOnlyList<st
 }
 
 /// <summary>
-/// The marks of the chats (docs/CHAT.md, "Text of strangers"; migration 026). A mark is written before the answer it stands for is handed out, and nothing in this app ever removes one: no service, no tool, no page. Only the
+/// The marks of the chats (docs/CHAT.md, "Text of strangers"; migration 027). A mark is written before the answer it stands for is handed out, and nothing in this app ever removes one: no service, no tool, no page. Only the
 /// mark of calls without a session runs out, 24 hours after the latest of them.
 /// </summary>
 public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider time)
@@ -30,7 +30,7 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
     /// <summary>The origin line is at most this long (characters), an app's name in it at most <see cref="MaxName"/>.</summary>
     public const int MaxReason = 200, MaxName = 30;
 
-    /// <summary>The mark of what happened before the marks existed (migration 026).</summary>
+    /// <summary>The mark of what happened before the marks existed (migration 027).</summary>
     public const string Earlier = "ai/earlier";
 
     /// <summary>
