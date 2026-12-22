@@ -4,7 +4,7 @@ Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
 ## Pictures and speech (2026-12-22)
 
-Plan: [MEDIA-PLAN.md](MEDIA-PLAN.md) (pictures by Codex, speech by OpenRouter, one model per task, large jobs). The proof of the pictures is open.
+Plan: [MEDIA-PLAN.md](MEDIA-PLAN.md) (pictures by Codex, speech by OpenRouter, one model per task, large jobs). The proof of the pictures is good (section 2 there).
 
 ## Merging into dev (2026-12-21)
 
