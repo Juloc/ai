@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The page of an app has a card for pictures and voices: the limits per month and day, and the pictures of this month. Die Seite einer App hat die Karte „Bilder und Stimmen“: Grenzen je Monat und Tag, mit den Bildern dieses Monats.
+
 ## 0.6.0-dev.10 (2026-12-22, dev release)
 
 - **Update both images together** (`ai` and its Codex container): the app calls a new command of the Codex container. Database: the additions 024 and 025 below and those of the base 2.0.1-dev.68; dump first.

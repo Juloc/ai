@@ -23,7 +23,7 @@ public sealed class ImageTests
     private static async Task<(Guid Id, string Key)> Painter(Env env, string name = "Novel", long? day = null, long month = 100, string[]? allowed = null, bool files = false, long? dailyTokens = null)
     {
         var app = await env.NewApp(name, allowed: allowed, daily: dailyTokens, files: files);
-        await env.Ok(env.Svc<WidenAppImages>(), new AppImages(app.Id, day, month));
+        await env.AllowImages(app.Id, day, month);
         return app;
     }
 
@@ -205,7 +205,7 @@ public sealed class ImageTests
     {
         await using var env = await Start();
         var (id, key) = await Painter(env, month: 2, dailyTokens: 30);
-        await env.Ok(env.Svc<WidenAppSpeech>(), new AppSpeech(id, null, 50));
+        await env.AllowSpeech(id, null, 50);
         using var cts = new CancellationTokenSource();
         var slowPicture = Draw(env, key, "SLOW", ct: cts.Token);
         var slowSpeech = env.Call(HttpMethod.Post, "/api/ai/v1/speech", key, new { model = "fake/voice:free", text = "SLOW" }, ct: cts.Token);
@@ -263,8 +263,8 @@ public sealed class ImageTests
 
         Assert.Equal("widening_needs_proof", await Plain(null, 100));          // the first allowing
         Assert.Equal((null, null), await Now());
-        await env.Ok(env.Svc<WidenAppImages>(), new AppImages(id, 50, 100));
-        Assert.Equal("ai.app", env.Svc<WidenAppImages>().Info.StepUp);
+        await env.AllowImages(id, 50, 100);
+        Assert.Equal("ai.app", env.Svc<WidenAppMedia>().Info.StepUp);
 
         foreach (var (day, month) in new (long?, long?)[] { (50, 200), (60, 100), (null, 100) }) Assert.Equal("widening_needs_proof", await Plain(day, month));
         Assert.Equal((50, 100), await Now());
@@ -274,8 +274,8 @@ public sealed class ImageTests
         Assert.Equal((null, null), await Now());
 
         foreach (var (day, month) in new (long?, long?)[] { (10, null), (20, 10), (0, 10), (null, 0), (null, -1) })
-            Assert.False((await env.Run(env.Svc<WidenAppImages>(), new AppImages(id, day, month))).Ok, $"{day}/{month}");
-        Assert.False((await env.Run(env.Svc<WidenAppImages>(), new AppImages(Guid.NewGuid(), null, 10))).Ok);
+            Assert.False((await env.Run(env.Svc<WidenAppMedia>(), new AppMedia(id, day, month, null, null))).Ok, $"{day}/{month}");
+        Assert.False((await env.Run(env.Svc<WidenAppMedia>(), new AppMedia(Guid.NewGuid(), null, 10, null, null))).Ok);
         var dump = await env.DumpAsync();
         Assert.Contains("ai.app.images.widen", dump);
     }

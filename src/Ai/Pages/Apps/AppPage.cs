@@ -8,7 +8,7 @@ namespace Ai.Apps;
 /// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
 [Page("/apps/{id:guid}", "ai.read", MaxBody = 8192)]
-public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
+public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppMedia setMedia, WidenAppMedia widenMedia, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
 {
     /// <summary>The purpose of the steps of <see cref="WidenApp"/>, <see cref="UnblockApp"/>, <see cref="RotateAppKey"/> and <see cref="DeleteApp"/>; the form buttons name it (decision 466).</summary>
     internal const string AppStepUp = "ai.app";
@@ -39,6 +39,15 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                 var current = await c.Run(read, id);
                 if (!current.Ok) return PageResult.From(current.Error!);
                 var saved = AppRules.Widens(current.Value.App, input) ? await c.Run(widen, new AppChange(id, input)) : await c.Run(update, new AppChange(id, input));
+                return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
+            }
+            case "media":
+            {
+                // like "save": what loosens either kind goes to the service that asks for the proof
+                var input = MediaForm.Read(id, form);
+                var current = await c.Run(read, id);
+                if (!current.Ok) return PageResult.From(current.Error!);
+                var saved = AppMediaWrite.Widens(current.Value.App, input) ? await c.Run(widenMedia, input) : await c.Run(setMedia, input);
                 return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
             }
             case "block": case "unblock":
@@ -78,10 +87,11 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                     new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" }) { Layout = "", Confirms = a.Active ? null : AppStepUp },
                 new Form("/apps/" + a.Id, new HiddenField("do", "key"), new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }) { Layout = "", Confirms = AppStepUp },
                 new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true }).Class("form-actions").Class("actions-row") : new Text("")));
+        page.Add(MediaForm.Card(Form, _row, _canWrite));
         page.Add(new Card("apps.entry",
             new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
             _canWrite
-                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")]) { Confirms = AppStepUp }
+                ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")]) { Id = "entry", Confirms = AppStepUp }
                 : new El(Tag.P, new T("apps.read_only")).Class("muted")));
     }
 }

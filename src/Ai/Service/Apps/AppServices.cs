@@ -6,8 +6,8 @@ using Npgsql;
 
 namespace Ai;
 
-/// <summary>An app with what it used today and this month (tokens, UTC), for the list.</summary>
-public sealed record AppRow(AiApp App, long DayUsed, long MonthUsed);
+/// <summary>An app with what it used today and this month (tokens, UTC), for the list. The pictures and spoken characters of this month are read for one app only.</summary>
+public sealed record AppRow(AiApp App, long DayUsed, long MonthUsed, long MonthImages = 0, long MonthSpeechChars = 0);
 
 /// <summary>What the form of an app says. The key is never part of it.</summary>
 public sealed record AppInput(string Name, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel);
@@ -87,8 +87,10 @@ public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var rows = await c.Sql.QueryAsync($"""
             select {AiAppStore.Columns}, coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day = $2), 0),
-              coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day >= $3 and day <= $2), 0) from ai_apps where id = $1 and not builtin
-            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(AiAppStore.ColumnCount), r.GetInt64(AiAppStore.ColumnCount + 1)), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
+              coalesce(u.tokens, 0), coalesce(u.images, 0), coalesce(u.chars, 0) from ai_apps
+            left join lateral (select sum(tokens_in + tokens_out)::bigint as tokens, sum(images)::bigint as images, sum(speech_chars)::bigint as chars from ai_usage where app_id = ai_apps.id and day >= $3 and day <= $2) u on true
+            where id = $1 and not builtin
+            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(AiAppStore.ColumnCount), r.GetInt64(AiAppStore.ColumnCount + 1), r.GetInt64(AiAppStore.ColumnCount + 2), r.GetInt64(AiAppStore.ColumnCount + 3)), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
         return rows.Count == 1 ? rows[0] : Error.NotFound();
     }
 }

@@ -21,7 +21,7 @@ public sealed class OwnToolsTests
     private static readonly string[] NeverTools =
     [
         "create_mcp_client", "unblock_mcp_client", "rekey_mcp_client", "enable_mcp", "set_mcp_client_person",
-        "create_app", "widen_app", "unblock_app", "rotate_app_key", "delete_app", "enable_provider", "enable_provider_trust", "set_provider_trusted",
+        "create_app", "widen_app", "set_app_media", "widen_app_media", "unblock_app", "rotate_app_key", "delete_app", "enable_provider", "enable_provider_trust", "set_provider_trusted",
         "set_provider_key", "clear_provider_key", "widen_ai_settings", "widen_person_limits",
         "codex_start_login", "codex_cancel_login", "codex_logout", "run_suggestion", "decline_suggestion",
         "save_memory_proposal", "decline_memory_proposal", "undo_memory_proposal", "continue_daily_note_in_chat",
