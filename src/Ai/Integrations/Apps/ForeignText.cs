@@ -35,17 +35,19 @@ public static class ForeignTools
         ["docker"] = ["container_logs", "read_merged_logs", "terminal_read", "deploy_status", "install_status", "read_install",          // program output
                       "read_updates",          // release notes of images
                       "read_catalog_apps", "read_install_plan", "read_take_in_plan", "list_app_sources", "add_app_source", "fetch_app_source",          // names, texts and errors from other people's catalogs
-                      "review_foreign", "preview_start_foreign"],          // the file of another program
+                      "review_foreign", "preview_start_foreign",          // the file of another program
+                      "read_container_facts"],          // what a container says about itself
         ["caddy"] = ["read_stats", "read_stats_hosts", "read_today_numbers", "read_reader_status",          // statistics
-                     "read_events_page", "read_protection", "read_sign_ins"],          // hosts and paths as strangers asked for them
-        ["nas"] = [],
-        ["todo"] = [],
+                     "read_events_page", "read_protection", "read_sign_ins",          // hosts and paths as strangers asked for them
+                     "read_shield", "refresh_shield"],          // what the outside protection saw and fetched
+        ["nas"] = ["read_history"],
     };
 
     /// <summary>Apps of which only these tools answer with the family's own state.</summary>
     private static readonly Dictionary<string, string[]> OwnOnly = new()
     {
         ["pages"] = ["read_sites"],
+        ["todo"] = ["list_areas"],          // the items come from linked Google lists and can hold a mail's subject or somebody else's words
     };
 
     /// <summary>Whether an answer of the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/> (<c>mail_</c>) holds text of strangers. What could not be read about a tool counts as yes.</summary>
@@ -57,10 +59,6 @@ public static class ForeignTools
         return !OwnOnly.Any(o => IsApp(prefix, o.Key) && o.Value.Contains(tool));
     }
 
-    /// <summary>The prefix of this app: its id, or its id and the hash two apps of one name get (<see cref="McpRules.Prefixes(IEnumerable{string})"/>).</summary>
-    private static bool IsApp(string prefix, string app)
-    {
-        var slug = prefix.TrimEnd('_');
-        return slug.StartsWith(app, StringComparison.Ordinal) && (slug.Length == app.Length || slug.Length >= app.Length + 6 && slug[app.Length..].All(char.IsAsciiHexDigitLower));
-    }
+    /// <summary>The prefix of this app, and only its exact id: a longer name (<c>nasfacade</c>) or the name with the hash two apps of one name get is not this app (in doubt: text of strangers).</summary>
+    private static bool IsApp(string prefix, string app) => prefix.Length == app.Length + 1 && prefix[^1] == '_' && prefix.StartsWith(app, StringComparison.Ordinal);
 }

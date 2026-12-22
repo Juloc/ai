@@ -45,6 +45,8 @@ JulOS 1.0 has no tools of its own and no JSON-RPC door `POST {julos}/api/tools/v
 
 ### Names
 
+**An app the person linked states its id itself** (the id at JulOS comes from the app's own `client_id` when it connected): the name is no proof of what the app is. The list of own state (docs/CHAT.md, "Text of strangers") counts only for an app whose prefix is exactly the listed id.
+
 `<app>_<tool>`: the app part is lower case letters and digits only, from the app's id at JulOS when JulOS's list gives one (`app`, e.g. `finance`, so an app at another host still reads as itself; `school-notes` gives `schoolnotes`), else from the first label of the app's address, at most 20 characters with a hash. It has no underscore, so the first underscore of a name always ends it and `a_b_x` can never be the tool `b_x` of app `a` and the tool `x` of app `a_b`. Two apps with the same label, and the labels `julos` and `ai`, get a hash of their address behind the label (the hash is lengthened until no two prefixes are equal; adding a second app of the same label renames the first's tools). A tool whose name is not letters, digits, `_`, `.`, `-` or would be longer than 64 characters with the prefix is left out of the list.
 
 ## A call to an app
