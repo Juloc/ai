@@ -186,6 +186,95 @@ public sealed class AllToolsTests
         Assert.DoesNotContain("ok", await env.Kit.Data.QueryAsync("select tool_state from chat_messages where tool_name = 'notes_extra_note_add'", r => r.GetString(0), TestContext.Current.CancellationToken));
     }
 
+    /// <summary>An app with 130 main tools that all change something, and one more that only <c>all</c> shows.</summary>
+    private static string FakeManyApp(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var all = doc.RootElement.GetProperty("params").TryGetProperty("all", out var a) && a.ValueKind == JsonValueKind.True;
+        var tools = Enumerable.Range(0, 130).Select(i => Tool("main_" + i.ToString("D3"), "Main tool number " + i + ".")).ToList();
+        if (all) tools.Add(Tool("extra_archive_search", "Search the archive of old notes.", "{\"readOnlyHint\":true}"));
+        return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + string.Join(",", tools) + "]}}";
+    }
+
+    [Fact]
+    public async Task With_130_main_tools_no_more_than_128_definitions_go_to_the_provider_and_the_own_tools_are_all_there()
+    {
+        var (env, julos, admin) = await ChatSetup(); await using var _e = env;
+        julos.ListFor = FakeManyApp;
+        await env.Ok(env.Svc<SetMemoryUse>(), true);
+        var round = 0;
+        env.Fake.Script = request => round++ switch
+        {
+            0 => [new AiChunk(null, null, new AiToolCall("c1", "find_tools", """{"query":"archive"}""")), new AiChunk(null, new AiUsage(5, 2))],
+            _ => [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(5, 2))],
+        };
+        var chat = (await env.Run(env.Svc<CreateChat>(), new None())).Value;
+        await Turn(env, admin, chat, "look around");
+        Assert.Equal(2, env.Fake.Requests.Count);
+        foreach (var request in env.Fake.Requests)
+        {
+            var names = Names(request.Tools!);
+            Assert.InRange(names.Length, 1, ChatToolbox.MaxTools);
+            Assert.Contains("find_tools", names); Assert.Contains("suggest", names); Assert.Contains("memory_propose", names);          // the chat's own tools are never the ones that give way
+            Assert.DoesNotContain("notes_extra_archive_search", names);          // no room: the found tool does not go to the provider
+        }
+        Assert.Contains("no room", ToolTexts(env.Fake.Requests[1]));
+    }
+
+    [Theory]
+    [InlineData("missing")]          // the full list does not hold the tool
+    [InlineData("fails")]          // a page of the full list fails
+    [InlineData("endless")]          // the cursor never ends: more pages than are read
+    [InlineData("ok")]          // the full list holds it, routine: a card is made
+    public async Task A_card_is_made_only_for_a_tool_the_app_says_is_routine(string mode)
+    {
+        var (env, julos, admin) = await ChatSetup(); await using var _e = env;
+        var write = Tool("main_write", "Write something.");
+        julos.ListFor = body =>
+        {
+            using var doc = JsonDocument.Parse(body);
+            var all = doc.RootElement.GetProperty("params").TryGetProperty("all", out var a) && a.ValueKind == JsonValueKind.True;
+            if (!all || mode == "ok") return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + write + "]}}";
+            return mode switch
+            {
+                "fails" => "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"boom\"}}",
+                "endless" => "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + Tool("other", "Other.") + "],\"nextCursor\":\"more\"}}",
+                _ => "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + Tool("other", "Other.") + "]}}",
+            };
+        };
+        var set = await env.Svc<ChatToolbox>().OpenAsync(admin, "admin1", TestContext.Current.CancellationToken);
+        Assert.Contains(set.Tools, t => t.Name == "notes_main_write");
+        var (draft, refusal) = await env.Svc<SuggestionIntake>().PrepareAsync(admin, set, """{"tool":"notes_main_write","title":"Write it","arguments":{}}""", TestContext.Current.CancellationToken);
+        if (mode == "ok") { Assert.NotNull(draft); Assert.Null(refusal); return; }
+        Assert.Null(draft);
+        Assert.Equal("danger_unknown", refusal);
+        Assert.Contains("Call the tool itself", SuggestionRules.Message(refusal!));
+        // the danger itself says "unknown", and the approval flow takes that as routine, as before
+        var agent = (await env.Svc<ChatToolbox>().ActiveAgentAsync(admin, "admin1", TestContext.Current.CancellationToken))!;
+        var danger = await env.Svc<AppSource>().DangerOfAsync(ToolClient.Of(agent), Guid.Parse("6f1c1c8e-7a53-4e4f-9d46-2f3a4b5c6d7e"), Origin, "main_write", TestContext.Current.CancellationToken);
+        Assert.Equal("unknown", danger);
+        Assert.Equal("routine", AppSource.ForApproval(danger));
+    }
+
+    [Fact]
+    public async Task find_tools_called_twice_in_one_turn_lists_the_apps_once()
+    {
+        var (env, julos, admin) = await ChatSetup(); await using var _e = env;
+        var round = 0;
+        env.Fake.Script = request => round++ switch
+        {
+            0 => [new AiChunk(null, null, new AiToolCall("c1", "find_tools", """{"query":"nothing matches this zzzz"}""")), new AiChunk(null, new AiUsage(5, 2))],          // no hit: the "nothing found" way out keeps the state too
+            1 => [new AiChunk(null, null, new AiToolCall("c2", "find_tools", """{"query":"archive"}""")), new AiChunk(null, new AiUsage(5, 2))],
+            2 => [new AiChunk(null, null, new AiToolCall("c3", "find_tools", """{"query":"report"}""")), new AiChunk(null, new AiUsage(5, 2))],
+            _ => [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(5, 2))],
+        };
+        var chat = (await env.Run(env.Svc<CreateChat>(), new None())).Value;
+        await Turn(env, admin, chat, "look around");
+        Assert.Equal(2, ListBodies(julos).Count(b => b.GetProperty("params").TryGetProperty("all", out _)));          // two pages, once; not six
+        var last = Names(env.Fake.Requests[^1].Tools!);
+        Assert.Contains("notes_extra_archive_search", last); Assert.Contains("notes_extra_report", last);
+    }
+
     [Fact]
     public async Task A_name_that_was_never_found_and_is_not_listed_is_unknown_tool_also_when_the_app_has_it()
     {

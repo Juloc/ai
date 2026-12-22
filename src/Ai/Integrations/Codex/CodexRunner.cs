@@ -2,7 +2,7 @@
 namespace Ai.Integrations;
 
 /// <summary>Was die Bruecke vom Codex-Programm will. Immer eine feste Auswahl, nie ein freier Text: ueber den Socket zum eigenen Container geht nur der Name des Befehls.</summary>
-public enum CodexCommand { AppServer, Login, LoginStatus, Logout, Version, SelfTest }
+public enum CodexCommand { AppServer, Login, LoginStatus, Logout, Version, SelfTest, ClearPictures }
 
 /// <summary>Die Angaben des Selbsttests: der Pfad der Kanarien-Datei, wie JulOS ihn sieht, und das Wort darin.</summary>
 public sealed record CodexSelfTestArgs(string CanaryPath, string Word);

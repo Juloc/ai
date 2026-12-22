@@ -71,7 +71,7 @@ public sealed class ReadApps(TimeProvider time) : Service<None, IReadOnlyList<Ap
             select {AiAppStore.Columns}, coalesce(u.day_used, 0), coalesce(u.month_used, 0) from ai_apps
             left join (select app_id, sum(tokens_in + tokens_out) filter (where day = $1) as day_used, sum(tokens_in + tokens_out) as month_used from ai_usage where day >= $2 and day <= $1 group by app_id) u on u.app_id = ai_apps.id
             where not builtin order by lower(name) limit 200
-            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(14), r.GetInt64(15)), c.Ct, today, new DateOnly(today.Year, today.Month, 1));
+            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(AiAppStore.ColumnCount), r.GetInt64(AiAppStore.ColumnCount + 1)), c.Ct, today, new DateOnly(today.Year, today.Month, 1));
         return rows;
     }
 }
@@ -88,7 +88,7 @@ public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
         var rows = await c.Sql.QueryAsync($"""
             select {AiAppStore.Columns}, coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day = $2), 0),
               coalesce((select sum(tokens_in + tokens_out) from ai_usage where app_id = ai_apps.id and day >= $3 and day <= $2), 0) from ai_apps where id = $1 and not builtin
-            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(14), r.GetInt64(15)), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
+            """, r => new AppRow(AiAppStore.Read(r), r.GetInt64(AiAppStore.ColumnCount), r.GetInt64(AiAppStore.ColumnCount + 1)), c.Ct, c.In, today, new DateOnly(today.Year, today.Month, 1));
         return rows.Count == 1 ? rows[0] : Error.NotFound();
     }
 }

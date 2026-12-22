@@ -5,7 +5,7 @@ namespace Ai;
 
 /// <summary>An app of the family that uses the gateway. Its key is never here, only the last four characters.</summary>
 public sealed record AiApp(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles,
-    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, string[] Scopes, bool Sensitive, string? FallbackModel);
+    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, string[] Scopes, bool Sensitive, string? FallbackModel, long? SpeechDayChars = null, long? SpeechMonthChars = null, long? ImageDay = null, long? ImageMonth = null);
 
 /// <summary>A refusal with the shape of the contract: status, code, a German text for a log, and what a program may need (scope, resetsAt, Retry-After).</summary>
 public sealed record AiFail(int Status, string Code, string Message, string? Scope = null, DateTimeOffset? ResetsAt = null, int? RetryAfter = null);
@@ -27,6 +27,20 @@ public sealed record ModelsResponseDto(ApiModelDto[] Models, string? Default, st
 public sealed record UsageDayDto(string Day, string Model, int Requests, long TokensIn, long TokensOut);
 public sealed record UsageResponseDto(string App, BudgetDto Budget, string? Warning, int RatePerMinute, UsageDayDto[] Recent);
 
+// ---- speech: POST /speech and GET /models?kind=speech ----
+public sealed record SpeechReferenceDto(string? MediaType, string? Data, string? Text);
+public sealed record SpeechRequestDto(string? Model, string? Text, string? Voice, string? Instructions, double? Speed, string? Format, SpeechReferenceDto? Reference);
+public sealed record SpeedRangeDto(double Min, double Max);
+/// <summary>voices: left out when the model takes no voice, empty when it takes any name.</summary>
+public sealed record ApiSpeechModelDto(string Id, string Provider, string Name, bool Free, string[] Formats, string[]? Voices, bool Clip, bool Instructions, SpeedRangeDto? Speed);
+public sealed record SpeechModelsResponseDto(ApiSpeechModelDto[] Models, string[] Unavailable);
+
+// ---- pictures: POST /images and GET /models?kind=image ----
+public sealed record ImageReferenceDto(string? MediaType, string? Data);
+public sealed record ImageRequestDto(string? Model, string? Prompt, ImageReferenceDto?[]? References);
+public sealed record ApiImageModelDto(string Id, string Provider, string Name);
+public sealed record ImageModelsResponseDto(ApiImageModelDto[] Models, string[] Unavailable);
+
 // ---- /api/system/apps (the owner's centre makes app entries; scope apps.manage) ----
 public sealed record SystemAppRequest(string? Name, string[]? Allowed, long? DailyTokens, long? MonthlyTokens, int? RatePerMinute, bool? AllowFiles, string[]? Scopes, bool? Sensitive, string? FallbackModel);
 public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel, string? Key = null);
@@ -41,6 +55,10 @@ public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Ac
 [JsonSerializable(typeof(DoneEventDto))]
 [JsonSerializable(typeof(ModelsResponseDto))]
 [JsonSerializable(typeof(UsageResponseDto))]
+[JsonSerializable(typeof(SpeechRequestDto))]
+[JsonSerializable(typeof(SpeechModelsResponseDto))]
+[JsonSerializable(typeof(ImageRequestDto))]
+[JsonSerializable(typeof(ImageModelsResponseDto))]
 [JsonSerializable(typeof(SystemAppRequest))]
 [JsonSerializable(typeof(SystemAppView))]
 public sealed partial class AiJson : JsonSerializerContext;

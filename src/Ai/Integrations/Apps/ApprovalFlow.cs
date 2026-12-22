@@ -105,7 +105,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, IMcpProgress? progress, CancellationToken ct)
     {
         var who = ToolClient.Of(client);
-        var danger = refusal.Code == NeedsStepUp ? "dangerous" : await app.DangerOfAsync(who, sub, target.Origin, tool, ct);
+        var danger = refusal.Code == NeedsStepUp ? "dangerous" : AppSource.ForApproval(await app.DangerOfAsync(who, sub, target.Origin, tool, ct));
         for (var attempt = 0; attempt < 2; attempt++)
         {
             // nothing is proposed for a client that was blocked, expired or switched off meanwhile, or whose person changed (the person would be asked for what cannot run)

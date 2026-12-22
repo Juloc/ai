@@ -18,11 +18,13 @@ public sealed class CodexBridgeOptions
 /// <summary>
 /// Die Codex-Bruecke: ein `codex app-server` (JSON-Zeilen ueber stdio) fuer den ganzen Server. Er laeuft erst, wenn jemand ihn braucht, und wird nach einem Absturz mit wachsender
 /// Wartezeit neu gestartet (beim naechsten Gebrauch, nicht in einer Dauerschleife). Das Programm bekommt keine Umgebung von JulOS (keine Datenbank, keine Schluessel), nur eigene
-/// Ordner im Datenordner, und wird mit einer Argumentliste gestartet, nie ueber eine Shell. Jede Anfrage ist ein eigener, fluechtiger, nur lesender Faden ohne Werkzeuge; mehrere
+/// Ordner im Datenordner, und wird mit einer Argumentliste gestartet, nie ueber eine Shell. Jede Anfrage ist ein eigener, fluechtiger, nur lesender Faden ohne Werkzeuge (einzige Ausnahme: ein Bild-Aufruf,
+/// <see cref="DrawAsync"/>, hat genau das Bild-Werkzeug); mehrere
 /// laufen nebeneinander ueber denselben Prozess (die Ereignisse tragen die Faden-Kennung). Die Anmeldung ist die Geraete-Anmeldung des Programms.
-/// Nicht gegen das echte Programm geprueft: die Form der Nachrichten folgt dem, was Jularr und andere Projekte benutzen, getestet ist sie gegen ein Fake-Programm.
+/// Nicht gegen das echte Programm geprueft: die Form der Nachrichten folgt dem, was Jularr und andere Projekte benutzen, getestet ist sie gegen ein Fake-Programm (den Bild-Aufruf hat das echte
+/// Programm einmal bewiesen, docs/MEDIA-PLAN.md).
 /// </summary>
-public sealed class CodexBridge : IAiProvider, IDisposable
+public sealed class CodexBridge : IAiProvider, IPictureProvider, IDisposable
 {
     private readonly ICodexRunner _runner;
     private readonly TimeProvider _time;
@@ -40,6 +42,15 @@ public sealed class CodexBridge : IAiProvider, IDisposable
         "view_image", "skill_search", "sleep_tool", "tool_suggest", "collaboration_modes", "in_app_browser", "mentions_v2", "workspace_dependencies", "worktrees", "tool_call_mcp_elicitation",
         "write_stdin_approval",
     ];
+
+    private const string PictureInstructions =
+        "Make exactly one picture with the picture tool, following the text of the message. Use the pictures of the message as references. " +
+        "Do not read or name any file of this computer. Do nothing else.";
+    private const int MaxReferences = 4;
+    private const int MaxReferenceBytes = 8 << 20;
+    private const int MaxPictureBytes = 20 << 20;
+    /// <summary>Longest line read from the program: a picture of <see cref="MaxPictureBytes"/> is one line of about 27 million characters.</summary>
+    private const int MaxLine = 28 << 20;
 
     private readonly CodexBridgeOptions _options;
     private readonly SemaphoreSlim _startLock = new(1, 1);
@@ -176,14 +187,157 @@ public sealed class CodexBridge : IAiProvider, IDisposable
     {
         if (request.Messages.Any(m => m.Documents is { Count: > 0 })) throw new AiProviderException("unsupported_input", "Die Codex-Brücke nimmt keine PDFs.");
         if (request.Messages.Any(m => m.Images is { Count: > 0 })) throw new AiProviderException("unsupported_input", "Die Codex-Brücke nimmt keine Bilder.");
+        var (instructions, prompt) = Flatten(request.Messages);
+        var (c, threadId) = await StartThreadAsync(request.Model, instructions, picture: false, ct);
+        var input = new JsonArray(TextInput(prompt));
+
+        AiUsage? usage = null; var any = false;
+        await foreach (var (method, parameters) in TurnAsync(c, threadId, request.Model, input, request.Effort, ct))
+        {
+            switch (method)
+            {
+                case "item/agentMessage/delta" when CodexProtocol.Text(parameters, "delta") is { Length: > 0 } piece:
+                    any = true; yield return new AiChunk(piece);
+                    break;
+                case "thread/tokenUsage/updated":
+                    usage = Usage(parameters) ?? usage;
+                    break;
+                case "item/started" or "item/completed" when !CodexProtocol.IsPlainItem(parameters):
+                    // Fail-closed: ein Werkzeug (Befehl, Datei, Suche ...) ist nie vorgesehen; die Runde wird abgebrochen (TurnAsync unterbricht sie beim Verlassen)
+                    throw ToolRefused();
+                case "turn/completed":
+                    if (!any) throw new AiProviderException("provider_error", "Codex hat nichts geantwortet.");
+                    _failures = 0;
+                    break;
+            }
+        }
+        if (usage is not null) yield return new AiChunk(null, usage);
+    }
+
+    // ---------------------------------------------------------------- Picture
+
+    public async Task<AiPicture> DrawAsync(AiPictureRequest request, CancellationToken ct)
+    {
+        try { return await MakeAsync(request, ct); }
+        // The program keeps a copy of every picture: ask the gate to remove the old ones, without making the caller wait
+        finally { _ = Task.Run(ClearPicturesAsync, CancellationToken.None); }
+    }
+
+    /// <summary>Removes the old copies of made pictures in the container. Never fails: an old gate does not know the command.</summary>
+    public async Task ClearPicturesAsync()
+    {
+        try { await RunAsync(CodexCommand.ClearPictures, CancellationToken.None); }
+        catch (Exception) { }          // it must never spoil a picture
+    }
+
+    private async Task<AiPicture> MakeAsync(AiPictureRequest request, CancellationToken ct)
+    {
+        Check(request);
+        var (c, threadId) = await StartThreadAsync(request.Model, PictureInstructions, picture: true, ct);
+        var effort = await LowEffortAsync(request.Model, ct);
+        var input = new JsonArray(TextInput(request.Prompt));
+        foreach (var r in request.References) input.Add((JsonNode)new JsonObject { ["type"] = "image", ["url"] = $"data:{r.MediaType};base64,{r.Base64}" });
+
+        byte[]? data = null; string? type = null; AiUsage? usage = null;
+        await foreach (var (method, parameters) in TurnAsync(c, threadId, request.Model, input, effort, ct))
+        {
+            switch (method)
+            {
+                case "thread/tokenUsage/updated":
+                    usage = Usage(parameters) ?? usage;
+                    break;
+                case "item/started" or "item/completed" when !CodexProtocol.IsPlainItem(parameters):
+                    if (!CodexProtocol.IsPictureItem(parameters)) throw ToolRefused();
+                    if (data is not null) throw new AiProviderException("provider_error", "Codex wanted to make a second picture.");
+                    var item = parameters.GetProperty("item");
+                    if (UsedFiles(item)) throw new AiProviderException("provider_error", "Codex used a file of its container for the picture; it is refused.");
+                    if (method == "item/completed") (data, type) = ReadPicture(item);
+                    break;
+            }
+        }
+        if (data is null) throw new AiProviderException("provider_error", "Codex made no picture.");
+        _failures = 0;
+        return new AiPicture(type!, data, usage);
+    }
+
+    private static void Check(AiPictureRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Prompt)) throw new AiProviderException("bad_request", "A picture needs a text.");
+        if (request.References.Count > MaxReferences) throw new AiProviderException("bad_request", $"At most {MaxReferences} reference pictures.");
+        long total = 0;
+        foreach (var r in request.References)
+        {
+            if (r.MediaType is not ("image/png" or "image/jpeg" or "image/webp")) throw new AiProviderException("unsupported_input", "A reference picture must be png, jpeg or webp.");
+            if (r.Base64.Length > MaxReferenceBytes * 2L) throw TooLarge();          // before decoding anything huge
+            try { total += Convert.FromBase64String(r.Base64).Length; }
+            catch (FormatException) { throw new AiProviderException("bad_request", "A reference picture is not valid Base64."); }
+            if (total > MaxReferenceBytes) throw TooLarge();
+        }
+
+        static AiProviderException TooLarge() => new("bad_request", "The reference pictures are larger than 8 MiB together.");
+    }
+
+    private static bool UsedFiles(JsonElement item) =>
+        item.TryGetProperty("inputImages", out var files) && files.ValueKind != JsonValueKind.Null
+        && !(files.ValueKind == JsonValueKind.Array && files.GetArrayLength() == 0);
+
+    private static (byte[] Data, string MediaType) ReadPicture(JsonElement item)
+    {
+        if (item.TryGetProperty("failure", out var failure) && failure.ValueKind != JsonValueKind.Null)
+        {
+            var text = failure.ValueKind == JsonValueKind.String ? failure.GetString() : CodexProtocol.Text(failure, "message");
+            if (CodexProtocol.Text(failure, "type") == "usageLimitExceeded" || text == "usageLimitExceeded") throw CodexProtocol.PlanLimit();
+            throw CodexProtocol.PlanLimitIn(text) ?? Refused("Codex could not make the picture.");
+        }
+        if (CodexProtocol.Text(item, "status") != "completed") throw Refused("Codex did not finish the picture.");
+        if (CodexProtocol.Text(item, "result") is not { Length: > 0 } result) throw Refused("Codex sent an empty picture.");
+        if (result.Length > MaxPictureBytes / 3 * 4 + 8) throw TooLarge();
+        byte[] data;
+        try { data = Convert.FromBase64String(result); }
+        catch (FormatException) { throw Refused("Codex sent a picture that cannot be read."); }
+        if (data.Length == 0) throw Refused("Codex sent an empty picture.");
+        if (data.Length > MaxPictureBytes) throw TooLarge();
+        return (data, CodexProtocol.PictureType(data) ?? throw Refused("Codex sent something that is not a picture."));
+
+        static AiProviderException Refused(string message) => new("provider_error", message);
+        static AiProviderException TooLarge() => Refused("The picture is larger than 20 MiB.");
+    }
+
+    /// <summary>"low" when the model says it knows it, else nothing (a model list that cannot be read is not a reason to fail).</summary>
+    private async Task<string?> LowEffortAsync(string model, CancellationToken ct)
+    {
+        try { return (await ListModelsAsync(ct)).Any(m => m.Id == model && m.Efforts.Contains("low")) ? "low" : null; }
+        catch (AiProviderException e) when (e.Code == "provider_error") { return null; }
+    }
+
+    // ---------------------------------------------------------------- Thread and turn
+
+    private static JsonObject TextInput(string text) => new() { ["type"] = "text", ["text"] = text, ["text_elements"] = new JsonArray() };
+
+    private static AiUsage? Usage(JsonElement parameters) =>
+        parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("tokenUsage", out var tu) && tu.TryGetProperty("last", out var last)
+            ? new AiUsage(CodexProtocol.Number(last, "inputTokens"), CodexProtocol.Number(last, "outputTokens")) : null;
+
+    private static AiProviderException ToolRefused() => new("provider_error", "Codex wollte ein Werkzeug benutzen; die Anfrage wurde abgebrochen.");
+
+    /// <summary>
+    /// Sign-in check, connection and a new thread that is read-only and never asks; refused (and nothing sent) when the program does not confirm that.
+    /// Only a picture call has the picture tool, offered directly because the script helper (code_mode_host) stays off.
+    /// </summary>
+    private async Task<(Connection Connection, string ThreadId)> StartThreadAsync(string model, string instructions, bool picture, CancellationToken ct)
+    {
         if (!await IsSignedInAsync(ct)) throw new AiProviderException("not_signed_in", "Das ChatGPT-Konto ist nicht angemeldet.");
         var c = await ConnectAsync(ct);
-        var (instructions, prompt) = Flatten(request.Messages);
 
         var features = new JsonObject(); foreach (var f in OffFeatures) features[f] = false;
+        if (picture)
+        {
+            features["image_generation"] = true;
+            features["code_mode"] = new JsonObject { ["direct_only_tool_namespaces"] = new JsonArray("image_gen") };
+        }
         var thread = await c.RequestAsync("thread/start", new JsonObject
         {
-            ["model"] = request.Model, ["ephemeral"] = true, ["cwd"] = _runner.WorkDirectory, ["sandbox"] = "read-only", ["approvalPolicy"] = "never", ["baseInstructions"] = instructions,
+            ["model"] = model, ["ephemeral"] = true, ["cwd"] = _runner.WorkDirectory, ["sandbox"] = "read-only", ["approvalPolicy"] = "never", ["baseInstructions"] = instructions,
             ["config"] = new JsonObject
             {
                 ["features"] = features, ["web_search"] = "disabled", ["include_apply_patch_tool"] = false, ["include_permissions_instructions"] = false,
@@ -194,15 +348,22 @@ public sealed class CodexBridge : IAiProvider, IDisposable
         if (threadId is null) throw new AiProviderException("provider_error", "Codex hat keinen Faden begonnen.");
         // Fail-closed: was das Programm als wirksam meldet, muss "nur lesend, ohne Freigaben" sein; sonst keine Runde (und das Programm sieht keinen Text)
         if (!CodexProtocol.IsLockedDown(thread)) throw new AiProviderException("provider_error", "Codex hat nicht bestätigt, dass es nur lesend und ohne Freigaben läuft; die Anfrage wurde nicht gesendet.");
+        return (c, threadId);
+    }
 
+    /// <summary>
+    /// Runs one turn and yields its events. An error, the end of the program and a turn that does not complete are thrown here; the last event is turn/completed.
+    /// Leaving early (a refusal of the caller, a cancel) interrupts the turn in the program.
+    /// </summary>
+    private async IAsyncEnumerable<(string Method, JsonElement Parameters)> TurnAsync(Connection c, string threadId, string model, JsonArray input, string? effort, [EnumeratorCancellation] CancellationToken ct)
+    {
         var events = c.Open(threadId);
         string? turnId = null;
         var finished = false;
         try
         {
-            var input = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = prompt, ["text_elements"] = new JsonArray() });
-            var turn = new JsonObject { ["threadId"] = threadId, ["input"] = input, ["model"] = request.Model };
-            if (request.Effort is not null) turn["effort"] = request.Effort;
+            var turn = new JsonObject { ["threadId"] = threadId, ["input"] = input, ["model"] = model };
+            if (effort is not null) turn["effort"] = effort;
             // Die Antwort auf turn/start wird auch nach einem Abbruch abgewartet, damit die Runde danach mit ihrer Kennung unterbrochen werden kann (sonst rechnet sie weiter)
             JsonElement started;
             try { started = await c.RequestAsync("turn/start", turn, _options.ControlTimeout, CancellationToken.None); }
@@ -216,38 +377,29 @@ public sealed class CodexBridge : IAiProvider, IDisposable
             turnId = started.TryGetProperty("turn", out var t) ? CodexProtocol.Text(t, "id") : null;
             ct.ThrowIfCancellationRequested();
 
-            AiUsage? usage = null; var any = false; string? failure = null;
+            string? failure = null;
             while (await events.WaitToReadAsync(ct))
             {
                 while (events.TryRead(out var message))
                 {
-                    var root = message;
-                    var parameters = root.TryGetProperty("params", out var p) ? p : default;
-                    switch (CodexProtocol.Text(root, "method"))
+                    var parameters = message.TryGetProperty("params", out var p) ? p : default;
+                    var method = CodexProtocol.Text(message, "method") ?? "";
+                    if (method == "__ended") throw new AiProviderException("provider_unavailable", "Das Codex-Programm wurde beendet.");
+                    if (method == "error" && parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("error", out var problem))
                     {
-                        case "item/agentMessage/delta" when CodexProtocol.Text(parameters, "delta") is { Length: > 0 } piece:
-                            any = true; yield return new AiChunk(piece);
-                            break;
-                        case "thread/tokenUsage/updated" when parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("tokenUsage", out var tu) && tu.TryGetProperty("last", out var last):
-                            usage = new AiUsage(CodexProtocol.Number(last, "inputTokens"), CodexProtocol.Number(last, "outputTokens"));
-                            break;
-                        case "error" when parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("error", out var problem):
-                            failure = CodexProtocol.Text(problem, "message");
-                            if (CodexProtocol.PlanLimitIn(failure) is { } limit) throw limit;
-                            break;
-                        case "item/started" or "item/completed" when !CodexProtocol.IsPlainItem(parameters):
-                            // Fail-closed: ein Werkzeug (Befehl, Datei, Suche ...) ist nie vorgesehen; die Runde wird abgebrochen (finally unten unterbricht sie)
-                            throw new AiProviderException("provider_error", "Codex wollte ein Werkzeug benutzen; die Anfrage wurde abgebrochen.");
-                        case "__ended":
-                            throw new AiProviderException("provider_unavailable", "Das Codex-Programm wurde beendet.");
-                        case "turn/completed":
-                            var status = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("turn", out var ended) ? CodexProtocol.Text(ended, "status") : null;
-                            if (status != "completed") throw CodexProtocol.PlanLimitIn(failure) ?? new AiProviderException("provider_error", AiText.Safe(failure) is { Length: > 0 } shown ? shown : "Codex hat nicht geantwortet.");
-                            if (!any) throw new AiProviderException("provider_error", "Codex hat nichts geantwortet.");
-                            finished = true; _failures = 0;
-                            if (usage is not null) yield return new AiChunk(null, usage);
-                            yield break;
+                        failure = CodexProtocol.Text(problem, "message");
+                        if (CodexProtocol.PlanLimitIn(failure) is { } limit) throw limit;
+                        continue;
                     }
+                    if (method == "turn/completed")
+                    {
+                        var status = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("turn", out var ended) ? CodexProtocol.Text(ended, "status") : null;
+                        if (status != "completed") throw CodexProtocol.PlanLimitIn(failure) ?? new AiProviderException("provider_error", AiText.Safe(failure) is { Length: > 0 } shown ? shown : "Codex hat nicht geantwortet.");
+                        finished = true;
+                        yield return (method, parameters);
+                        yield break;
+                    }
+                    yield return (method, parameters);
                 }
             }
             throw new AiProviderException("provider_unavailable", "Das Codex-Programm wurde beendet.");
@@ -396,7 +548,7 @@ public sealed class CodexBridge : IAiProvider, IDisposable
         {
             try
             {
-                var lines = new LineReader(new StreamReader(_process.StandardOutput, Encoding.UTF8), 4 << 20);
+                var lines = new LineReader(new StreamReader(_process.StandardOutput, Encoding.UTF8), MaxLine);
                 while (await lines.ReadLineAsync(CancellationToken.None) is { } line)
                 {
                     if (string.IsNullOrWhiteSpace(line)) continue;

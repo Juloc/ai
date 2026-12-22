@@ -95,10 +95,10 @@ public sealed class AiGatewayTests
         }
     }
 
-    internal static async Task<Env> Start(bool enabled = true)
+    internal static async Task<Env> Start(bool enabled = true, Action<IServiceCollection>? replace = null)
     {
         var log = new List<string>();
-        var kit = await AppKit.StartAsync(background: false, b => { b.Configuration["AI_FAKE"] = "on"; b.Logging.AddProvider(new ListLogger(log)); });
+        var kit = await AppKit.StartAsync(background: false, b => { b.Configuration["AI_FAKE"] = "on"; b.Logging.AddProvider(new ListLogger(log)); }, replace);
         var (_, token) = await kit.AddPersonAsync("admin1", Roles.Admin);
         var env = new Env { Kit = kit, Admin = token, Log = log };
         await env.Exec("update sessions set confirmed_at = now()");          // the person just proved it is them (a step with a step-up passes)

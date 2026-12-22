@@ -2,7 +2,7 @@
 
 The contract of the `ai` app for the other apps of the family. It is **the contract of the JulOS gateway, unchanged** (shapes, error codes, headers, booking rules), so the base's AI client changes only its address. Ported from JulOS `docs/AI-GATEWAY.md`; this page is the one that counts for `ai`. Error `message` texts are German (for a person reading a log): a program reads `code`.
 
-Where it lives: `src/Ai/Service/Gateway/GatewayRoutes.cs` (the three ways), `Logic/Gateway/GatewayAccess.cs` (key, lock, scope, rate), `Service/Gateway/GatewayServices.cs` (models, usage, chat), tests in `tests/Ai.Tests/AiGatewayTests.cs`.
+Where it lives: `src/Ai/Service/Gateway/GatewayRoutes.cs` (the ways), `Logic/Gateway/GatewayAccess.cs` (key, lock, scope, rate), `Service/Gateway/GatewayServices.cs` (models, usage, chat), `SpeechServices.cs` (speech) and `ImageServices.cs` (pictures; what speech and pictures share is `UnitCalls.cs`), tests in `tests/Ai.Tests/AiGatewayTests.cs`, `SpeechTests.cs` and `ImageTests.cs`.
 
 ## The API for apps
 
@@ -12,6 +12,10 @@ Base: `https://<this app>/api/ai/v1`. Every call carries `Authorization: Bearer 
 |---|---|
 | `GET /models` | the models this app may use: `{"models":[{"id":"openai/gpt-4.1","provider":"openai","name":"…","efforts":["low","medium","high"],"default":false}],"default":"codex/gpt-5.5","unavailable":[]}` |
 | `POST /chat` | one request, answered as a whole or as a stream |
+| `POST /speech` | a text as sound ([Speech](#speech)) |
+| `GET /models?kind=speech` | the speech models this app may use ([Speech](#speech)) |
+| `POST /images` | one picture from a text ([Pictures](#pictures)) |
+| `GET /models?kind=image` | the models this app may order pictures from ([Pictures](#pictures)) |
 | `GET /usage` | own usage and budget: `{"app":"Notes","budget":{"day":{"used":1200,"limit":200000},"month":{…}},"ratePerMinute":30,"recent":[…7 days…]}` |
 
 **Request** (`POST /chat`):
@@ -56,9 +60,85 @@ curl -sN https://julos.example/api/ai/v1/chat \
 1. **One key per app, with scopes.** Each app has one entry and one key at the gateway (Settings, *KI*, section *Apps am Hub*: the one place to see an app, change its scopes, block it, renew its key, delete it). The owner ticks what the key may do: `ai` (the calls under `/api/ai/v1`), `notify` and `bindings` (both can be stored but have no route yet; the settings say so: *kommt später*). Migration `034` gives every existing app `ai`; the column has at least one scope and only these three values (a table check). The gateway checks the scope right after the key is verified (and after `app_disabled`), **before** AI-off, rate limit, parsing and every provider call, on all three routes: a key without `ai` gets `403 scope_missing` (`scope: "ai"` names the missing scope). The admin API (`POST /api/ai/apps`, `PUT /api/ai/apps/{id}`) takes `scopes` (a list of `ai`, `notify`, `bindings`; unknown or empty is `400 bad_scopes`); when it is left out a new app gets `["ai"]` and an edit keeps what the app has. Saving an entry on the app page keeps the scopes the page does not offer (`notify`, `bindings`); only the system door sets all three. The MCP agent keys are a separate thing and are not merged into this.
 2. **Counting and limits per person, across apps.** `POST /chat` takes an optional header `X-AI-Person: <label>`: a stable id per person chosen by the app, never a name, a mail address or a sign-in token. Apps on base 2.0 send it by default: for a person who signs in through JulOS it is derived from their JulOS id (`j_` and 30 characters of a SHA-256, base decision 393), so the same person has the same label in every app and the limits per person really span all apps; a person without JulOS keeps a random label per app. Shape: 22 to 64 characters of `A-Z a-z 0-9 _ -`; present but invalid (too short or long, another character, empty, given twice) is refused with `400 bad_person` before the body is read and before the provider. The label is stored **only** as the key of a counter (table `ai_usage_person`: day, label, app, provider, model, requests, tokens in and out; deleted with the app and after 400 days), never in the log, the audit trail, an error text, and never sent to the provider. Only `/chat` takes the header; `/usage` and `/models` ignore it. Settings, *KI*, section *Je Person*: tokens per person and day and per month **across all apps** (0 or empty: no limit; day and month in UTC) and a table of usage per label (the first 8 characters only, with today, this month and total; the server never sends more). Over a limit: `429 budget_exceeded` with `scope` `person_day` or `person_month` and `resetsAt`, checked before the provider, after the budget of the app. At 80 % the same warning as for the budget of an app: header `X-AI-Budget-Warning` and field `warning` carry `person_day` or `person_month` (the budget of the app comes first when both would warn). Without the header, or without a limit, there is no extra query.
 
+## Speech
+
+An addition of this app (not part of the JulOS contract). Read in OpenRouter's contract, **not tried against the real OpenRouter**. No page sets the limits or the switch yet, so speech is there and off (docs/MEDIA-PLAN.md, slice S4).
+
+```json
+{"model":"openrouter/fish-audio/s3-pro:free","text":"Hello","voice":"…","instructions":"calm","speed":1.0,"format":"mp3","reference":{"mediaType":"audio/wav","data":"<base64>","text":"what is said in it"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `model` | required, `provider/model`; there is no default model |
+| `text` | required, 1 to 4000 characters |
+| `voice` | optional, a name the model takes (at most 200 characters) |
+| `instructions` | optional, the mood in words, at most 1000 characters |
+| `speed` | optional, inside the range of the model |
+| `format` | `mp3` or `pcm`; left out: `mp3` when the model has it, else `pcm` |
+| `reference` | optional, a voice to copy: `audio/wav` or `audio/mpeg`, at most 4 MiB, `text` at most 1000 characters. Only for apps that may send files. Some models refuse a `voice` and a `reference` together (HeyGen): send one of them |
+
+**Answer:** the sound itself (`audio/…`), whole, never streamed, at most 16 MiB; headers `X-AI-Request`, `X-AI-Model` and, at 80 % of a limit or above, `X-AI-Budget-Warning: day|month`. A failure is a normal error of the contract. One try at the provider, no fallback model, at most 5 minutes.
+
+**Models:** `GET /models?kind=speech` answers `{"models":[{"id","provider","name","free","formats","voices","clip","instructions","speed":{"min","max"}}],"unavailable":[]}`. `voices` is left out when the model takes no voice and empty when it takes any name; `speed` is left out when it cannot be set. A `kind` other than `speech` or `image` is `400`; without `kind` the list of chat models is as before.
+
+**Errors** besides those above (`bad_person`, `request_too_large`, `ai_disabled`, `rate_limited`, `too_many_requests` with the two places shared with chat):
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 403 | `speech_not_allowed` | the app has no month limit for speech |
+| 403 | `model_not_allowed` | as for chat; a `sensitive` app gets no provider that is not trusted, so no OpenRouter |
+| 403 | `paid_not_allowed` | the model id does not end in `:free` and paid voices are off |
+| 403 | `files_not_allowed` | a `reference` from an app that may not send files |
+| 400 | `unsupported_input` | the model does not take this format, voice, instructions, speed or clip |
+| 429 | `budget_exceeded` | the text would pass the day or month limit (`scope`, `resetsAt`) |
+
+**Limits** are in characters (of the text), per app, per UTC day and month, never converted into tokens. A month limit is what allows speech; a day limit is optional and at most the month. The characters are known before the call, so a call that would go over a limit is refused, and running calls hold theirs, so calls at the same time cannot pass it together. **Booked:** the characters of the text after success, an abort, a timeout, or an accepted call whose answer was unusable; a clear refusal by the provider is booked as a failed request with 0 characters. `GET /usage` does not show characters yet; a speech request counts there as a request with 0 tokens. Per person the characters are counted (`X-AI-Person`), without a limit yet.
+
+Who may change what: `SetAppSpeech` / `WidenAppSpeech` (first allowing, a higher or removed limit need the proof) and `SetPaidSpeech` / `WidenPaidSpeech` (switching paid voices on needs the proof), all `ai.write` and in the history. Saving an app's form and the system door leave the speech limits as they are.
+
+**Privacy:** the text, instructions, voice and clip go to the provider (OpenRouter forwards them to third parties) and are neither stored nor logged here; a clip is the voice of a person. Only counts are stored.
+
+## Pictures
+
+An addition of this app (not part of the JulOS contract). One picture per call, made by the Codex bridge within the ChatGPT plan; the bridge's picture call was tried once with the real program (docs/MEDIA-PLAN.md), **this way as a whole not**. No page sets the limits yet, so pictures are there and off (slice S4).
+
+```json
+{"model":"codex/<model>","prompt":"a red fox in the snow","references":[{"mediaType":"image/png","data":"<base64>"}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `model` | required, `provider/model` of a provider that can draw; there is no default model |
+| `prompt` | required, 1 to 8000 characters, not only blanks. A wish for the size goes into the text |
+| `references` | optional, at most 4 pictures to follow: `image/png`, `image/jpeg` or `image/webp`, at most 8 MiB decoded together. Only for apps that may send files |
+
+**Answer:** the picture itself, whole (`image/png`, `image/jpeg` or `image/webp`, read from its first bytes, at most 20 MiB), with `X-Content-Type-Options: nosniff`, `X-AI-Request`, `X-AI-Model` and, at 80 % of a limit or above, `X-AI-Budget-Warning: day|month`. A failure is a normal error of the contract. One try at the provider, no fallback model, at most 5 minutes (a picture took 47 to 61 seconds in the proof).
+
+**Models:** `GET /models?kind=image` answers `{"models":[{"id","provider","name"}],"unavailable":[]}`: the models of the providers that can draw, filtered like the speech models. The reserve of the owner does not change the list.
+
+**Errors** besides those above (`bad_person`, `ai_disabled`, `rate_limited`, `too_many_requests` with the two places shared with chat and speech):
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 403 | `image_not_allowed` | the app has no month limit for pictures |
+| 403 | `model_not_allowed` | as for chat; a `sensitive` app gets no provider that is not trusted |
+| 403 | `files_not_allowed` | `references` from an app that may not send files |
+| 413 | `request_too_large` | the references are more than 8 MiB together, or the body is over the limit of chat (320 KiB, 12 MiB with files) |
+| 503 | `provider_unverified`, `provider_off` | as for chat |
+| 400 | `unknown_model` | the provider cannot draw or does not list the model |
+| 429 | `plan_limit` | the owner's reserve of the Codex plan (with `resetsAt`, before the bridge is called), or the limit at the provider |
+| 429 | `budget_exceeded` | the day or month limit is used up (`scope`, `resetsAt`) |
+
+**Limits** are in pieces (one call is one), per app, per UTC day and month, never converted into tokens or characters. A month limit is what allows pictures; a day limit is optional and at most the month. Running calls hold their piece, so calls at the same time cannot pass a limit together. **Booked:** 1 piece after success, an abort, a timeout, or an accepted call whose answer was unusable; 0 after a clear refusal (a failed request). The Codex bridge does not mark a picture that arrived and was then refused by the bridge as accepted, so that one books 0. The tokens a provider names for a picture are not booked. `GET /usage` does not show pieces yet; a picture request counts there as a request with 0 tokens. Per person the pieces are counted (`X-AI-Person`), without a limit yet.
+
+Who may change what: `SetAppImages` / `WidenAppImages` (first allowing, a higher or removed limit need the proof), `ai.write` and in the history. Saving an app's form and the system door leave the picture limits as they are.
+
+**Privacy:** the prompt and the references go to OpenAI within the ChatGPT plan and are neither stored nor logged here; a copy of a made picture stays in the Codex container for up to about an hour. Only counts are stored.
+
 ## Security
 
-- The key opens these three calls and **nothing else** in the gateway: no host, no files, no settings, no other API (`/api/ai/v1` is the one reasoned exception to "every API needs a session", `ApiGuard` lets exactly this path through and the gateway checks the key). Checked by tests, and by the route list test (`RouteSecurityTests`).
+- The key opens these calls and **nothing else** in the gateway: no host, no files, no settings, no other API (`/api/ai/v1` is the one reasoned exception to "every API needs a session", `ApiGuard` lets exactly this path through and the gateway checks the key). Checked by tests, and by the route list test (`RouteSecurityTests`).
 - Keys have 256 bits of randomness and are stored as a SHA-256; the check compares against every stored hash in constant time. **Wrong keys are limited per address** (20 a minute): a missing key, a key of the wrong shape and a key that matches no app are counted, and while an address is blocked they are refused with `rate_limited` (`Retry-After`). **A key that is right is never refused by the block** (decision D-4 of 15 Dec: behind the proxy all apps can share one address, so one app with an old key must not lock Mail, Finance and To-Do out); to know that, a blocked address's key of the right shape (`jos_ai_...`) is still looked up with the same constant-time comparison of the stored hashes (no own cryptography; a blocked address gets the same `rate_limited` for a wrong key as for no key, so the answer tells nothing, and a key of 256 bits cannot be guessed). The lookup costs one small read per such request. A key is shown once and never again, not in an answer, a log or the audit trail.
 - Requests from the server go only to the fixed provider addresses (no setting, no redirect, no proxy from the environment): no freely chosen target, so no SSRF.
 - Errors of a provider are shortened to 200 characters and anything that looks like a key is cut out before an app sees them.

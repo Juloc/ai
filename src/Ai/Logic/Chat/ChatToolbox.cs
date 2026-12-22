@@ -96,6 +96,8 @@ public sealed record ChatToolResult(string State, string Text, bool Transient = 
 public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings, McpClientAppStore seen, McpAuditStore audit, AppSource apps, TimeProvider time, ILogger<ChatToolbox> log)
 {
     public const int MaxTools = 128;
+    /// <summary>Room kept for the chat's own tools (<c>memory_propose</c>, <c>suggest</c>, <c>find_tools</c>) that the engine adds after the tools of the apps: the main tools of the apps fill at most <see cref="MaxTools"/> minus this, so everything that goes to the provider stays within <see cref="MaxTools"/>.</summary>
+    public const int OwnToolRoom = 3;
 
     private async Task<bool> AuditAsync(McpClient client, string tool, string result)
     {
@@ -128,10 +130,10 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var tools = new List<ChatTool>();
         foreach (var t in listing.Tools)
         {
-            if (tools.Count >= MaxTools) break;
+            if (tools.Count >= MaxTools - OwnToolRoom) break;
             if (ToChatTool(t) is { } tool) tools.Add(tool);
         }
-        return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null);
+        return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null, new FindState());
     }
 
     /// <summary>One tool of a list as the model sees it; null for an entry without a name.</summary>
@@ -175,6 +177,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     public async Task<(ChatToolResult Result, ChatToolSet Set)> FindAsync(ChatToolSet set, string argumentsJson, CancellationToken ct)
     {
         if (set.Client is not { } client) return (new ChatToolResult("blocked", "Tools are not available in this chat."), set);
+        if (set.Find is null) set = set with { Find = new FindState() };          // one state for the whole turn: every set this call gives back carries the same one (the list is asked once)
         string? query = null, app = null;
         try
         {
@@ -189,7 +192,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var words = Words(query is { Length: > 200 } ? query[..200] : query);
         if (words.Count == 0) return (new ChatToolResult("error", "query is needed: a few words of what you need."), set);
 
-        var state = set.Find ?? new FindState();
+        var state = set.Find;
         if (state.Listing is null)
         {
             try { state.Listing = await apps.ListAsync(client, all: true, ct); }
