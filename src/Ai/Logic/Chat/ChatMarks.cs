@@ -40,7 +40,7 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
     public static string Entry(string source, string? appName)
     {
         if (appName is null || appName.Contains("://", StringComparison.Ordinal)) return source;
-        var name = string.Join(' ', new string([.. appName.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '_' or '.' or '-')]).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var name = string.Join(' ', new string([.. appName.Select(c => char.IsWhiteSpace(c) ? ' ' : c).Where(c => char.IsLetterOrDigit(c) || c is ' ' or '_' or '.' or '-')]).Split(' ', StringSplitOptions.RemoveEmptyEntries));
         if (name.Length > MaxName) name = ChatRules.Fit(name, MaxName).TrimEnd();
         return name.Any(char.IsLetterOrDigit) ? source + " " + name : source;
     }
