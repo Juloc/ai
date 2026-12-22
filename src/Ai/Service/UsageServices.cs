@@ -67,7 +67,7 @@ internal static class PersonLimitsWrite
         var month = AiRules.ValidatePersonLimit(c.In.MonthTokens).Limit;
         if (refuseWidening)
         {
-            var now = await c.Tx.QueryAsync("select person_day_tokens, person_month_tokens from ai_settings where id", r => (Day: r.IsDBNull(0) ? (long?)null : r.GetInt64(0), Month: r.IsDBNull(1) ? (long?)null : r.GetInt64(1)), c.Ct);
+            var now = await c.Tx.QueryAsync("select person_day_tokens, person_month_tokens from ai_settings where id for update", r => (Day: r.IsDBNull(0) ? (long?)null : r.GetInt64(0), Month: r.IsDBNull(1) ? (long?)null : r.GetInt64(1)), c.Ct);
             if (now.Count == 1 && (Loosens(now[0].Day, day) || Loosens(now[0].Month, month))) return AppRules.NeedsProof;
         }
         await c.Tx.ExecAsync("update ai_settings set person_day_tokens = $1, person_month_tokens = $2 where id", c.Ct, day, month);

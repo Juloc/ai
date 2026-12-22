@@ -149,7 +149,7 @@ internal static class AppWrites
         var i = c.In.Input;
         if (refuseWidening)
         {
-            var rows = await c.Tx.QueryAsync($"select {AiAppStore.Columns} from ai_apps where id = $1", r => AiAppStore.Read(r), c.Ct, c.In.Id);
+            var rows = await c.Tx.QueryAsync($"select {AiAppStore.Columns} from ai_apps where id = $1 for update", r => AiAppStore.Read(r), c.Ct, c.In.Id);          // locked: nobody changes the entry between this check and the write
             if (rows.Count != 1) return Error.NotFound();
             if (AppRules.Widens(rows[0], i)) return AppRules.NeedsProof;
         }

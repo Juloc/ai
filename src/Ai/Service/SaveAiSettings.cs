@@ -22,7 +22,7 @@ internal static class AiSettingsWrite
     {
         if (refuseWidening)
         {
-            var now = (await c.Tx.QueryAsync(AiSettingsStore.Sql, AiSettingsStore.Read, c.Ct))[0];
+            var now = (await c.Tx.QueryAsync(AiSettingsStore.Sql + " for update", AiSettingsStore.Read, c.Ct))[0];          // locked until the write below
             // switching the AI ON, or a higher reserve mark (apps may use more of the plan), loosens
             if (!now.Enabled && c.In.Enabled || c.In.CodexReservePercent > now.CodexReservePercent) return AppRules.NeedsProof;
         }
