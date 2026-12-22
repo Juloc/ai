@@ -39,12 +39,13 @@ public sealed record ApprovalRefusal(string Code, string? Preview);
 /// <item>WAITS INSIDE THE CALL until the person answers (a long poll of at most 25 seconds at a time; the request expires <see cref="RequestLife"/> after it was made, decision D-2 of 15 Dec: it is then ended at JulOS and nothing runs), telling the agent with a progress notice at least every 60 seconds;</item>
 /// <item>on <b>Allow</b> asks for the statement for the approved request with the SAME arguments, calls the app (once; never again after an unclear failure) and tells JulOS the end (<c>end</c>) with a short code, never an answer;</item>
 /// <item>on <b>Deny</b> (or any other end) answers the agent that nothing was done;</item>
-/// <item>when the agent's call ends first (stopped, closed, timed out) says <c>gone</c> to JulOS: <see cref="ApprovalWorker"/> then runs the request when the person allows it later.</item>
+/// <item>when the agent's call ends first (stopped, closed, timed out) says <c>gone</c> to JulOS: <see cref="ApprovalWorker"/> then runs the request when the person allows it later;</item>
+/// <item>when this app begins to stop, the waiting call ends the same way and is answered at once with <c>approval_open</c> and the id (a run that was already allowed is finished when it ends in time).</item>
 /// </list>
 /// A dangerous tool that was proposed as routine is refused by the app with <c>step_up_needed</c> after the approval; the request is then proposed again as dangerous (once), so the person approves it with the second factor. The agent never sees the values of
 /// any of this in the history: the codes are <c>approval_waiting</c>, <c>approval_denied</c>, <c>approval_done</c>, <c>approval_gone</c>, <c>approval_ended</c>, <c>approval_expired</c>.
 /// </summary>
-public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ChatMarks marks, ApprovalTiming timing, TimeProvider time, ILogger<ApprovalFlow> log)
+public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, McpRunGate gate, McpAuditStore audit, ChatMarks marks, ApprovalTiming timing, TimeProvider time, IHostApplicationLifetime host, ILogger<ApprovalFlow> log)
 {
     public const string NeedsApproval = "approval_needed", NeedsStepUp = "step_up_needed";
     private const int MaxPreview = 4000;
@@ -57,6 +58,15 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
 
     /// <summary>The code JulOS is told when a request expired, and the history line and result code of the agent.</summary>
     public const string ExpiredCode = "expired";
+
+    /// <summary>The answer of a call that ends before the person answered, while it can still be heard (the app is stopping): the request stays open and a later Allow runs it.</summary>
+    public const string OpenCode = "approval_open";
+
+    private static SourceReply StillOpen(Guid request) =>
+        Said(OpenCode, $"The request {request} is still open: the person can still allow it and it then runs by itself. Do not call the tool again; ask {McpRules.ApprovalWaitTool} with this id.", OpenCode);
+
+    /// <summary>How long telling JulOS "gone" may take while the app is stopping (Docker kills after 10 seconds; a worker tells it later when this is not enough).</summary>
+    private static readonly TimeSpan StoppingLimit = TimeSpan.FromSeconds(2);
 
     /// <summary>Whether a request made at <paramref name="madeAt"/> is past its life at <paramref name="now"/>. Pure.</summary>
     public static bool IsExpired(DateTimeOffset madeAt, DateTimeOffset now, TimeSpan life) => now - madeAt >= life;
@@ -126,13 +136,15 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (progress is not null) await progress.WaitingAsync(id, ct);
 
             ProposalState? state;
-            try { state = await WaitAsync(who, id, madeAt, progress, ct); }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct, host.ApplicationStopping);
+            try { state = await WaitAsync(who, id, madeAt, progress, ct, leave.Token); }
+            catch (OperationCanceledException) when (leave.IsCancellationRequested)
             {
-                // the agent stopped waiting: the request is "gone" and a later Allow still runs it (the worker). Nothing else is done here, and the agent is not there to hear it.
+                // the wait ends before the person answered: the request is "gone" and a later Allow still runs it (the worker). An agent that stopped waiting is not there to hear it; one whose app is stopping is told the request is still open.
                 await GoneAsync(who, id);
                 await Line(client.Name, shownName, "approval_gone");
-                throw;
+                if (ct.IsCancellationRequested) throw;
+                return StillOpen(id);
             }
             if (state is null) { await GoneAsync(who, id); await Line(client.Name, shownName, "approval_gone"); return SourceReply.Unavailable; }          // JulOS was away too long: the request stays, the worker looks after it
             if (state.State == ExpiredCode)
@@ -194,9 +206,9 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
 
     /// <summary>
     /// Waits until the person answered: long polls of JulOS, a progress notice and the heartbeat at every turn. Null when JulOS could not be reached for <see cref="ApprovalTiming.GiveUpAfter"/> in a row (the request stays; the worker finds it again).
-    /// The state is the answer of JulOS: <c>approved</c> or one that ended it. Cancelled: the call of the agent ended.
+    /// The state is the answer of JulOS: <c>approved</c> or one that ended it. Cancelled (<paramref name="ct"/>): the call of the agent ended or the wait has to end; the progress notices go out with the token of the call (<paramref name="call"/>).
     /// </summary>
-    private async Task<ProposalState?> WaitAsync(ToolClient who, Guid id, DateTimeOffset madeAt, IMcpProgress? progress, CancellationToken ct)
+    private async Task<ProposalState?> WaitAsync(ToolClient who, Guid id, DateTimeOffset madeAt, IMcpProgress? progress, CancellationToken call, CancellationToken ct)
     {
         var lastReport = time.GetUtcNow();
         DateTimeOffset? failingSince = null;
@@ -224,7 +236,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery)
             {
                 lastReport = time.GetUtcNow();
-                await progress.ReportAsync($"Waiting for the person to answer request {id} ({++turn})", ct);
+                await progress.ReportAsync($"Waiting for the person to answer request {id} ({++turn})", call);
             }
             if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, ct);          // JulOS answered at once: never hammer it
         }
@@ -235,6 +247,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     {
         await store.MarkGoneAsync(id, CancellationToken.None);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stopping = host.ApplicationStopping.Register(() => limit.CancelAfter(StoppingLimit));          // at once when the app is already stopping
         try
         {
             if ((await julos.GoneAsync(who, id, limit.Token)).Ok) await store.ToldGoneAsync(id, CancellationToken.None);
@@ -257,17 +270,30 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         var until = time.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, McpRules.MaxWaitMinutes));
         var lastReport = time.GetUtcNow();
         var turn = 0;
-        while (true)
+        var known = false;          // whether JulOS or this app said the request is this client's
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct, host.ApplicationStopping);
+        try
         {
-            var started = time.GetUtcNow();
-            var left = (int)Math.Clamp((until - started).TotalSeconds, 0, timing.PollSeconds);
-            var answer = await julos.StateAsync(who, request, left, ct);
-            if (!answer.Ok && answer.Status == 404) return Said("unknown_request", "JulOS does not know this request for this client.", "ok");
-            if (answer.Ok && (answer.Value!.State != "waiting" || time.GetUtcNow() >= until))
-                return Text($$"""{"id":"{{request}}","state":"{{Safe(answer.Value.State)}}","gone":{{(answer.Value.Gone ? "true" : "false")}}}""");
-            if (!answer.Ok && time.GetUtcNow() >= until) return Said("source_unavailable", "JulOS could not be reached.", "source_unavailable");
-            if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery) { lastReport = time.GetUtcNow(); await progress.ReportAsync($"Waiting for the person to answer request {request} ({++turn})", ct); }
-            if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, ct);
+            while (true)
+            {
+                var started = time.GetUtcNow();
+                var left = (int)Math.Clamp((until - started).TotalSeconds, 0, timing.PollSeconds);
+                var answer = await julos.StateAsync(who, request, left, leave.Token);
+                known |= answer.Ok;
+                if (!answer.Ok && answer.Status == 404) return Said("unknown_request", "JulOS does not know this request for this client.", "ok");
+                if (answer.Ok && (answer.Value!.State != "waiting" || time.GetUtcNow() >= until))
+                    return Text($$"""{"id":"{{request}}","state":"{{Safe(answer.Value.State)}}","gone":{{(answer.Value.Gone ? "true" : "false")}}}""");
+                if (!answer.Ok && time.GetUtcNow() >= until) return Said("source_unavailable", "JulOS could not be reached.", "source_unavailable");
+                if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery) { lastReport = time.GetUtcNow(); await progress.ReportAsync($"Waiting for the person to answer request {request} ({++turn})", ct); }
+                if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, leave.Token);
+                leave.Token.ThrowIfCancellationRequested();
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && host.ApplicationStopping.IsCancellationRequested)
+        {
+            // an unknown id is never called open: without an answer of JulOS only a row of this client counts
+            return known || await store.GetAsync(request, CancellationToken.None) is { } row && row.ClientId == client.Id
+                ? StillOpen(request) : Said("source_unavailable", "The app is stopping. Ask again in a moment.", "source_unavailable");
         }
     }
 

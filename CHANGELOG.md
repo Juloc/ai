@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A waiting request is answered when the app stops (an update, a restart): the agent hears that it is still open and runs after your yes, instead of a cut connection. Eine wartende Anfrage wird beim Neustart beantwortet: sie bleibt offen.
 - **Text from apps is only content.** After a chat read text that is not the family's own state (a mail, a file, a calendar entry, a booking, a web page, a log, a daily note; every app nobody judged) every write in it asks you, also with "yes for this chat" or automatic access, and the request says where the push came from. Nach Text von außen fragt der Chat vor jeder Änderung und nennt, woher der Anstoß kam.
 - A tool that gives something out, or whose danger is not known, is sent to JulOS as dangerous and never becomes a suggestion card. Werkzeuge, die etwas nach außen geben, fragen als gefährlich.
 - For agents: the text an app answers with comes inside `<outside-data>` tags, and a tool call reads the app's tool list first. Für Agenten steht der Text einer App gekennzeichnet in der Antwort.

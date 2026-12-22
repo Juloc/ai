@@ -595,6 +595,33 @@ public sealed class StatementTests
         _ = env;
     }
 
+    // ---------------------------------------------------------------- the app stops
+
+    private static JsonElement Refused(JsonElement answer) => JsonDocument.Parse(ResultText(answer)).RootElement;
+
+    [Fact]
+    public async Task A_stopping_app_answers_the_waiting_calls_with_approval_open_and_the_id_and_the_request_still_runs_once()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var call = Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}"""));
+        var p = await world.NextProposalAsync(0, env);
+        var wait = Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, $$"""{"id":"{{p.Id}}","minutes":10}"""));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        env.Kit.App.Lifetime.StopApplication();
+        foreach (var answer in new[] { await J(await call), await J(await wait) })
+        {
+            Assert.Equal("approval_open", Refused(answer).GetProperty("error").GetString());
+            Assert.Contains(p.Id.ToString(), Refused(answer).GetProperty("message").GetString());
+        }
+        Assert.True(since.Elapsed < TimeSpan.FromSeconds(3), since.Elapsed.ToString());
+        Assert.True(p.Gone);
+        Assert.Equal("gone", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        world.Decide(p.Id, "approved");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+    }
+
     // ---------------------------------------------------------------- hidden, no person, names
 
     [Fact]
