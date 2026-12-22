@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - The agents door now lists every tool of every app, not only the main ones. The built-in chat has a new tool `find_tools` that searches the tools it was not given at the start and loads the best matches into the running answer: Der Chat findet jetzt auch Werkzeuge, die nicht zu den wichtigsten einer App gehören.
 - **The AI's own actions are tools (owner's decision of 22 Dec).** Chats: `read_chats`, `read_chat`, `create_chat`, `rename_chat`, `delete_chat` (dangerous, to the bin), `restore_chat`; the list of all tools is in docs/TOOLS.md. Every write waits for the person's yes at JulOS. Deleting a chat, a line of the memory or the whole memory is marked dangerous. Die eigenen Handlungen der KI sind jetzt Werkzeuge: Chats lesen, anlegen, umbenennen, löschen (gefährlich, Papierkorb) und zurückholen.
+- Memory tools: `read_memory`, `add_memory`, `edit_memory`, `revert_memory`, `delete_memory` and `clear_memory` (dangerous, to the bin), `restore_memory`, `restore_all_memory`, `set_memory_use`; the cards of the chat ("Merken") stay the person's own press. Gedächtnis-Werkzeuge: lesen, merken, ändern, löschen und zurückholen.
 
 ## 0.6.0-dev.9 (2026-12-21, dev release)
 

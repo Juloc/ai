@@ -12,3 +12,9 @@ Every tool has an English line in `src/Ai/Texts/tools.en.txt` (one line per argu
 | `rename_chat` | write | routine | |
 | `delete_chat` | write (to the bin) | dangerous | `restore_chat` brings it back for 30 days |
 | `restore_chat` | write | routine | |
+| `read_memory` (main) | read | | |
+| `add_memory` | write | routine | `delete_memory` |
+| `edit_memory` | write | routine | `revert_memory` |
+| `revert_memory`, `restore_memory`, `restore_all_memory`, `set_memory_use` | write | routine | |
+| `delete_memory` | write (to the bin) | dangerous | `restore_memory` |
+| `clear_memory` | write (to the bin) | dangerous | `restore_all_memory` with the number it answers |
