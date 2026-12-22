@@ -36,6 +36,17 @@ public static class ChatHistory
     }
 
     /// <summary>
+    /// An earlier tool step as the model gets it again: what came from outside (the answer of an app's tool, the hits of <c>find_tools</c>) goes through the frame anew, also a row stored before the frame or with an older one;
+    /// the lines of this app's own tools stay as they are.
+    /// </summary>
+    private static string Step(ChatMessage row)
+    {
+        if (row.ToolName == ChatToolbox.FindToolName) return row.Text.StartsWith("<" + ChatRules.OutsideTag, StringComparison.Ordinal) ? ChatRules.Framed("find_tools", row.Text) : row.Text;
+        var app = row.ToolName != MemoryRules.ToolName && row.ToolState is "ok" or "error" && McpRules.SplitAppTool(row.ToolName) is not null;
+        return app ? ChatRules.Framed(ChatRules.Source(row.ToolName), row.Text) : row.Text;
+    }
+
+    /// <summary>
     /// The messages for the provider: a question of the person is a user message; an answer followed by tool steps is ONE assistant message with its tool calls and then one tool message per step (the shape the APIs need);
     /// an answer without a step is plain; an answer with no text and no step is left out. Names are taken through <paramref name="safe"/> (the provider's form of a tool name).
     /// </summary>
@@ -50,11 +61,12 @@ public static class ChatHistory
                 case "user": list.Add(new AiMessage("user", row.Text)); break;
                 case "assistant":
                 {
+                    var said = row.OutsideSource is { } from ? ChatRules.Framed(from, row.Text) : row.Text;          // a note the chat goes on from is content, not the model's own words
                     var steps = new List<ChatMessage>();
                     while (i + 1 < rows.Count && rows[i + 1].Role == "tool") steps.Add(rows[++i]);
-                    if (steps.Count == 0) { if (row.Text.Length > 0) list.Add(new AiMessage("assistant", row.Text)); break; }
-                    list.Add(new AiMessage("assistant", row.Text, ToolCalls: [.. steps.Select(s => new AiToolCall(s.ToolCallId ?? "call_" + s.Id.ToString("N")[..12], safe(s.ToolName ?? "tool"), ChatRules.CapToolInput(s.ToolInput)))]));
-                    foreach (var s in steps) list.Add(new AiMessage("tool", s.Text, ToolCallId: s.ToolCallId ?? "call_" + s.Id.ToString("N")[..12]));
+                    if (steps.Count == 0) { if (said.Length > 0) list.Add(new AiMessage("assistant", said)); break; }
+                    list.Add(new AiMessage("assistant", said, ToolCalls: [.. steps.Select(s => new AiToolCall(s.ToolCallId ?? "call_" + s.Id.ToString("N")[..12], safe(s.ToolName ?? "tool"), ChatRules.CapToolInput(s.ToolInput)))]));
+                    foreach (var s in steps) list.Add(new AiMessage("tool", Step(s), ToolCallId: s.ToolCallId ?? "call_" + s.Id.ToString("N")[..12]));
                     break;
                 }
                 // a tool step with no answer before it cannot be told to a provider

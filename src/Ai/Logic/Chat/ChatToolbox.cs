@@ -219,7 +219,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var sb = new StringBuilder();
         foreach (var t in kept)
             sb.Append("- ").Append(t.Name).Append(" (").Append(Effect(t)).Append("): ").Append(t.Description.Length > 300 ? t.Description[..300] : t.Description).Append('\n');
-        var text = ChatRules.OutsideData("find_tools", ChatRules.CapToolResult(sb.ToString().TrimEnd(), ChatRules.OutsideOverhead("find_tools"))) + "\nThese tools can be called now.";
+        var text = ChatRules.OutsideData("find_tools", ChatRules.CapToolResult(sb.ToString().TrimEnd(), ChatRules.OutsideOverhead("find_tools"))) + "\n" + ChatRules.FoundToolsLine;
         return (new ChatToolResult("ok", text), next);
     }
 
