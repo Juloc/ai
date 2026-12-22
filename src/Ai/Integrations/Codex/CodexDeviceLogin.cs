@@ -1,9 +1,11 @@
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace Ai.Integrations;
 
 /// <summary>Stand einer Geraete-Anmeldung: starting, waiting (Adresse und Code stehen), succeeded, failed, cancelled, expired.</summary>
-public sealed record CodexLoginState(string State, string? Url, string? Code);
+/// <remarks>Address and code are for the page only: the sign-in belongs to the person, so they are never serialised (a tool's answer says the state alone).</remarks>
+public sealed record CodexLoginState(string State, [property: JsonIgnore] string? Url, [property: JsonIgnore] string? Code);
 
 /// <summary>
 /// Ein laufendes `codex login --device-auth`: JulOS zeigt Adresse und Code, die Person meldet sich im eigenen Browser an, JulOS sieht nur, wie der Prozess endet. Kein Passwort

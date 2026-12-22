@@ -1,6 +1,8 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text;
+using Ai.Integrations;
 using Base.Accounts;
 using Base.Core;
 using Base.Data;
@@ -339,5 +341,56 @@ public sealed class OwnToolsTests
         Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals where id = $1 and state = 'waiting'", own));          // cancelled (the worker may have ended and removed it already)
 
         await env.Ok(env.Svc<CancelMcpApproval>(), theirs);          // the administrator's own press on the page reaches anybody's, as before
+    }
+
+    private const string SignInAddress = "https://auth.openai.com/codex/device", SignInCode = "ABCD-12345";
+
+    /// <summary>A Codex program whose device sign-in prints its address and code and then waits for the person; every other command ends with a failure.</summary>
+    private sealed class SigningIn : ICodexRunner
+    {
+        public bool Available => true;
+        public string? Version => "0";
+        public string WorkDirectory => "/work";
+        public Task RefreshAsync(CancellationToken ct) => Task.CompletedTask;
+        public ICodexProcess Start(CodexCommand command, CodexSelfTestArgs? selfTest = null) =>
+            command == CodexCommand.Login ? new Program(SignInAddress + "\n" + SignInCode + "\n", waits: true) : new Program("", waits: false);
+
+        private sealed class Program(string output, bool waits) : ICodexProcess
+        {
+            public Stream StandardInput { get; } = new MemoryStream();
+            public Stream StandardOutput { get; } = new MemoryStream(Encoding.UTF8.GetBytes(output));
+            public async Task<int> WaitForExitAsync(CancellationToken ct) { if (waits) await Task.Delay(Timeout.Infinite, ct); return 1; }
+            public void Kill() { }
+            public void Dispose() { }
+        }
+    }
+
+    [Fact]
+    public async Task No_tool_hands_out_the_address_or_the_code_of_a_running_ChatGPT_sign_in()
+    {
+        await using var env = await Start(replace: s => s.AddSingleton<ICodexRunner>(new SigningIn()));
+        var (a, token) = await Person(env, "tools-signin");
+        await env.Exec("insert into ai_providers (id, enabled) values ('codex', true) on conflict (id) do update set enabled = true");
+        var bridge = env.Svc<ProviderRegistry>().Codex;
+        bridge.StartLogin();
+        for (var i = 0; i < 300 && bridge.LoginState().State != "waiting"; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Equal((SignInAddress, SignInCode), (bridge.LoginState().Url, bridge.LoginState().Code));          // what the page shows
+        await Free(env, a, "read_codex_reserve", "codex_self_test_now", "test_provider", "read_chat_models");
+
+        var overview = await Call(env, token, "read_ai_overview");
+        Assert.False(overview.Failed, overview.Text);
+        Assert.Contains("\"state\":\"waiting\"", overview.Text);          // that a sign-in is running
+        (string Tool, object Arguments)[] calls =
+        [
+            ("read_ai_overview", new { }), ("read_codex_reserve", new { }), ("codex_self_test_now", new { }), ("test_provider", new { value = "codex" }),
+            ("read_ai_totals", new { }), ("read_mcp", new { }), ("read_models", new { }), ("read_chat_models", new { }),
+        ];
+        foreach (var (tool, arguments) in calls)
+        {
+            var raw = (await Rpc(env, token, "tools/call", new { name = tool, arguments })).ToString();
+            Assert.DoesNotContain("approval_needed", raw);
+            Assert.DoesNotContain(SignInCode, raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("auth.openai.com", raw, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }
