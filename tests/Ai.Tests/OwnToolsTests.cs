@@ -191,8 +191,10 @@ public sealed class OwnToolsTests
             Assert.False(read.Failed, read.Text);
             Assert.Contains("Claude Code", read.Text);
             Assert.DoesNotContain(created.Value.Key, read.Text);
-            Assert.DoesNotContain(AiRules.HashKey(created.Value.Key), read.Text);
-            Assert.DoesNotContain("keyHash", read.Text, StringComparison.OrdinalIgnoreCase);
+            var hash = AiRules.HashKey(created.Value.Key);
+            Assert.DoesNotContain(Convert.ToHexString(hash), read.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(Convert.ToBase64String(hash), read.Text);
+            Assert.DoesNotContain("keyHash\":\"", read.Text, StringComparison.OrdinalIgnoreCase);          // the hashes of the keys of the JulOS connection are no part of the answer
         }
         var asked = await Call(env, tokenA, "block_mcp_client", new { id = created.Value.Id });
         Assert.True(asked.Failed);
@@ -221,6 +223,13 @@ public sealed class OwnToolsTests
         var reserve = await Call(env, tokenA, "save_ai_settings", new { enabled = true, defaultModel = "", codexReservePercent = 100 });
         Assert.True(reserve.Failed);
         Assert.Contains("widening_needs_proof", reserve.Text);
+        await Free(env, a, "set_app_speech", "set_paid_speech");
+        var speak = await Call(env, tokenA, "set_app_speech", new { id = app.Id, dayChars = (long?)null, monthChars = 1000 });          // the app may not speak now: allowing it is the person's
+        Assert.True(speak.Failed);
+        Assert.Contains("widening_needs_proof", speak.Text);
+        var paid = await Call(env, tokenA, "set_paid_speech", new { value = true });
+        Assert.True(paid.Failed);
+        Assert.Contains("widening_needs_proof", paid.Text);
         var unblock = await Call(env, tokenA, "set_app_active", new { id = app.Id, active = true });
         Assert.True(unblock.Failed);                    // dangerous: asks first (and unblocking is refused anyway)
 

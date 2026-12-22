@@ -15,7 +15,7 @@ internal static class AppSpeechWrite
 }
 
 /// <summary>Sets the speech limits of an app, only what does not loosen (else <c>widening_needs_proof</c>). Permission <c>ai.write</c>.</summary>
-[NoTool("it changes the limits of an app")]
+[Tool]
 public sealed class SetAppSpeech(AuditStore audit) : Service<AppSpeech, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -24,7 +24,7 @@ public sealed class SetAppSpeech(AuditStore audit) : Service<AppSpeech, None>
 }
 
 /// <summary>The same when it loosens: a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
-[NoTool("it lets an app speak, or speak more (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class WidenAppSpeech(AuditStore audit) : Service<AppSpeech, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
@@ -43,7 +43,7 @@ internal static class PaidSpeechWrite
 }
 
 /// <summary>Switches paid voices off; switching on is <see cref="WidenPaidSpeech"/>. Permission <c>ai.write</c>.</summary>
-[NoTool("it changes whether paid voices are used")]
+[Tool]
 public sealed class SetPaidSpeech(AuditStore audit) : Service<bool, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -51,7 +51,7 @@ public sealed class SetPaidSpeech(AuditStore audit) : Service<bool, None>
 }
 
 /// <summary>Switches paid voices on (they cost money): a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
-[NoTool("it lets paid voices be used (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class WidenPaidSpeech(AuditStore audit) : Service<bool, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.switch" };

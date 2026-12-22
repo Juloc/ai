@@ -7,6 +7,7 @@ namespace Ai;
 // Pictures of the contract for apps (docs/GATEWAY.md): POST /images and GET /models?kind=image. Services of the area Door like the chat and speech.
 
 /// <summary>GET /models?kind=image: the models of the providers that can draw and that this app may use.</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewayImageModels(ModelCatalog catalog, AiSettingsStore settings) : Service<GatewayCall, ImageModelsResponseDto>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
@@ -29,6 +30,7 @@ public sealed record ImageOutcome(string Id, string Model, string? Warning, AiPi
 /// POST /images: one picture per call, counted as one piece (day and month, no month limit: not allowed). The tokens a provider names are not booked: a picture is counted in pieces only. No fallback model.
 /// Neither the prompt nor a reference is stored or logged; a refused request never reaches a provider.
 /// </summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewayImages(ProviderRegistry registry, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, PictureReservations held, CodexReserve reserve, TimeProvider time, ILogger<GatewayImages> log) : Service<ImageCall, ImageOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);

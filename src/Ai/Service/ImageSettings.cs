@@ -15,7 +15,7 @@ internal static class AppImagesWrite
 }
 
 /// <summary>Sets the picture limits of an app, only what does not loosen (else <c>widening_needs_proof</c>). Permission <c>ai.write</c>.</summary>
-[NoTool("it changes the limits of an app")]
+[Tool]
 public sealed class SetAppImages(AuditStore audit) : Service<AppImages, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write");
@@ -24,7 +24,7 @@ public sealed class SetAppImages(AuditStore audit) : Service<AppImages, None>
 }
 
 /// <summary>The same when it loosens: a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
-[NoTool("it lets an app order pictures, or more of them (step-up)")]
+[NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class WidenAppImages(AuditStore audit) : Service<AppImages, None>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };

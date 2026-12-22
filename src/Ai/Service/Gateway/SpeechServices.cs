@@ -7,6 +7,7 @@ namespace Ai;
 // Speech of the contract for apps (docs/GATEWAY.md): POST /speech and GET /models?kind=speech. Services of the area Door like the chat (GatewayServices.cs): the same access, the same way to refuse.
 
 /// <summary>GET /models?kind=speech: the speech models this app may use, also the paid ones (marked free = false; they are refused while paid speech is off).</summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewaySpeechModels(ModelCatalog catalog, AiSettingsStore settings) : Service<GatewayCall, SpeechModelsResponseDto>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
@@ -30,6 +31,7 @@ public sealed record SpeechOutcome(string Id, string Model, string? Warning, AiS
 /// POST /speech: a text becomes sound, whole. Limits in characters per app (day and month, no month limit: not allowed), checked and reserved in one step so that calls at the same time cannot pass together. The characters are
 /// known before the call, so a call that would go over a limit is refused. No fallback model. Neither the text nor a voice clip is stored or logged; a refused request never reaches a provider.
 /// </summary>
+[NoTool("a door for other apps, never a tool")]
 public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, SpeechReservations held, TimeProvider time, ILogger<GatewaySpeech> log) : Service<SpeechCall, SpeechOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
