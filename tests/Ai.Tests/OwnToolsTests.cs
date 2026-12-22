@@ -26,9 +26,9 @@ public sealed class OwnToolsTests
     ];
 
     /// <summary>A person with a token for the tool door (the token is shown once: here it is made straight in the table).</summary>
-    private static async Task<(Guid Id, string Token)> Person(Env env, string name, bool readOnly = false)
+    private static async Task<(Guid Id, string Token)> Person(Env env, string name, bool readOnly = false, string role = "owner")
     {
-        var (id, _) = await env.Kit.AddPersonAsync(name, "owner");
+        var (id, _) = await env.Kit.AddPersonAsync(name, role);
         var token = AccessTokenStore.NewToken();
         await env.Exec("insert into access_tokens (id, user_id, name, hash, read_only, created_at, created_by, expires_at) values ($1, $2, 'test', $3, $4, now(), $2, now() + interval '1 day')", Guid.NewGuid(), id, AccessTokenStore.Hash(token), readOnly);
         return (id, token);
@@ -302,5 +302,35 @@ public sealed class OwnToolsTests
         var tools = await ListAll(env, token);
         foreach (var name in new[] { "save_ai_settings", "set_provider_enabled", "set_paid_speech", "set_app_speech", "set_app_images", "update_app", "save_person_limits" })
             Assert.True(tools[name].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean(), name);
+    }
+
+    /// <summary>An agent of a person with one request that waits; returns the request.</summary>
+    private static async Task<Guid> Waiting(Env env, Guid person, string agent)
+    {
+        var client = Guid.NewGuid();
+        var request = Guid.NewGuid();
+        await env.Exec("insert into mcp_clients (id, name, key_hash, key_hint, user_id) values ($1, $2, sha256($2::text::bytea), 'abcd', $3)", client, agent, person);
+        await env.Exec("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool) values ($1, $2, $3, $4, 'https://notes.example', 'add_item')", request, client, agent, person);
+        return request;
+    }
+
+    [Fact]
+    public async Task Through_the_tool_door_an_administrator_ends_only_the_requests_of_their_own_agents()
+    {
+        await using var env = await Start();
+        var (admin, token) = await Person(env, "tools-cancel-admin", role: Roles.Admin);
+        var (other, _) = await Person(env, "tools-cancel-other");
+        var own = await Waiting(env, admin, "own agent");
+        var theirs = await Waiting(env, other, "their agent");
+        await Free(env, admin, "cancel_mcp_approval");
+
+        var refused = await Call(env, token, "cancel_mcp_approval", new { id = theirs });
+        Assert.True(refused.Failed, refused.Text);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_approvals where id = $1 and state = 'waiting'", theirs));
+        var done = await Call(env, token, "cancel_mcp_approval", new { id = own });
+        Assert.False(done.Failed, done.Text);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals where id = $1 and state = 'waiting'", own));          // cancelled (the worker may have ended and removed it already)
+
+        await env.Ok(env.Svc<CancelMcpApproval>(), theirs);          // the administrator's own press on the page reaches anybody's, as before
     }
 }

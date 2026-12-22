@@ -260,7 +260,7 @@ public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPers
 
 /// <summary>
 /// Cancels a request an agent waits for (the button "Cancel" on the agent's page): only for the agent's own person or an administrator, only while it waits or its agent is gone; a request that is being run ("taking") cannot be stopped. It is marked <c>cancel</c>
-/// as a block does, and the worker ends it at JulOS (<c>client_blocked</c>) at once after the commit, so the person is never asked for it. A narrowing: no proof. Permission <c>ai.write</c>.
+/// as a block does, and the worker ends it at JulOS (<c>client_blocked</c>) at once after the commit, so the person is never asked for it. A narrowing: no proof. Through the tool door an administrator reaches only the requests of their OWN agents, as anybody else (an AI is no administrator of others); the page keeps the administrator's reach. Permission <c>ai.write</c>.
 /// </summary>
 [Tool]
 public sealed class CancelMcpApproval(AuditStore audit) : Service<Guid, None>
@@ -269,11 +269,12 @@ public sealed class CancelMcpApproval(AuditStore audit) : Service<Guid, None>
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
+        var anyones = c.Caller.Role == Permissions.AdminRole && c.Caller.Via == Via.Browser;          // only the person's own press on the page
         var done = await c.Tx.QueryAsync("update mcp_approvals a set state = 'cancel', updated_at = now() from mcp_clients k where a.id = $1 and k.id = a.client_id and a.state in ('waiting', 'gone') and (k.user_id = $2 or $3) returning k.name || ': ' || a.tool",
-            r => r.GetString(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);
+            r => r.GetString(0), c.Ct, c.In, c.UserId, anyones);
         if (done.Count == 1) { await audit.AddAsync(c.Caller.Name, "mcp.approval.cancel", c.Client.Address, done[0], c.Ct); return new None(); }
         // not changed: running (the person may know it, so it is said), or not there / not theirs (the same answer for both)
-        var running = await c.Tx.QueryAsync("select 1 from mcp_approvals a join mcp_clients k on k.id = a.client_id where a.id = $1 and a.state = 'taking' and (k.user_id = $2 or $3)", r => r.GetInt32(0), c.Ct, c.In, c.UserId, c.Caller.Role == Permissions.AdminRole);
+        var running = await c.Tx.QueryAsync("select 1 from mcp_approvals a join mcp_clients k on k.id = a.client_id where a.id = $1 and a.state = 'taking' and (k.user_id = $2 or $3)", r => r.GetInt32(0), c.Ct, c.In, c.UserId, anyones);
         return running.Count == 1 ? Error.Conflict("approval_running", "This request is being run and cannot be cancelled.") : Error.NotFound();
     }
 }
