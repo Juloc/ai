@@ -11,7 +11,7 @@ internal static class ModelsForm
     {
         var intro = new El(Tag.P, new T("apps.models_sub")).Class("muted");
         if (!canWrite)
-            return new Card("apps.models", new El(Tag.Div, intro, new El(Tag.Div, [.. row.Purposes!.Select(p => (IComponent)new ReadLine(p))]).Class("stack")).Class("stack").Class("l"));
+            return new Card("apps.models", new El(Tag.Div, intro, new El(Tag.Div, [.. row.Purposes!.Select(p => (IComponent)new ReadLine(p))]).Class("stack")).Class("stack"));
 
         var parts = new List<IComponent> { new HiddenField("do", "models") };
         foreach (var p in row.Purposes!)
@@ -23,7 +23,7 @@ internal static class ModelsForm
         }
         parts.Add(new ProblemNotice(state.Value("do") == "models" ? state.Problem : null));
         parts.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"));
-        return new Card("apps.models", new El(Tag.Div, intro, new Form("/apps/" + row.App.Id, [.. parts]) { Id = "models" }).Class("stack").Class("l"));
+        return new Card("apps.models", new El(Tag.Div, intro, new Form("/apps/" + row.App.Id, [.. parts]) { Id = "models" }).Class("stack"));
     }
 
     /// <summary>For who may only read: the task's name (data of another app, written escaped) and its model.</summary>

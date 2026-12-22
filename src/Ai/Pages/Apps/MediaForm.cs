@@ -20,10 +20,10 @@ internal static class MediaForm
     {
         var a = row.App;
         var used = new El(Tag.P, new Say(row.MonthImages == 1 ? "apps.media_used.one" : "apps.media_used.other", ("n", row.MonthImages.ToString(CultureInfo.InvariantCulture)))).Class("muted");
-        // the intro stands a step further from the first label than the fields from each other (base's "stack l")
+        // the intro stands apart from the first label by base's stack step
         if (!canWrite)
             return new Card("apps.media", new El(Tag.Div, used,
-                new El(Tag.Div, Limits("apps.media_read_images", a.ImageDay, a.ImageMonth), Limits("apps.media_read_speech", a.SpeechDayChars, a.SpeechMonthChars)).Class("stack")).Class("stack").Class("l"));
+                new El(Tag.Div, Limits("apps.media_read_images", a.ImageDay, a.ImageMonth), Limits("apps.media_read_speech", a.SpeechDayChars, a.SpeechMonthChars)).Class("stack")).Class("stack"));
 
         FormControl Number(string name, string label, string hint, long? value) =>
             new FormControl(name, label, state, ControlKind.Number, start: value?.ToString(CultureInfo.InvariantCulture) ?? "").Hint(hint);
@@ -36,7 +36,7 @@ internal static class MediaForm
                 Number("imageDay", "apps.image_day", "apps.day_hint", a.ImageDay),
                 speech,
                 new ProblemNotice(state.Value("do") == "media" ? state.Problem : null),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Id = FormId, Confirms = AppPage.AppStepUp }).Class("stack").Class("l"));
+                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")) { Id = FormId, Confirms = AppPage.AppStepUp }).Class("stack"));
     }
 
     private static IComponent Limits(string key, long? day, long? month) =>
@@ -52,7 +52,7 @@ internal static class MediaForm
             var sub = row.App.SpeechMonthChars is { } month
                 ? h.Plain("apps.speech_on").Replace("{month}", month.ToString(CultureInfo.InvariantCulture)).Replace("{used}", row.MonthSpeechChars.ToString(CultureInfo.InvariantCulture))
                 : h.Plain("apps.speech_off");
-            new FoldCard("apps.speech", fields) { SubText = sub, Open = open }.Write(ref h);
+            new FoldCard("apps.speech", new El(Tag.Div, fields).Class("stack")) { SubText = sub, Open = open }.Write(ref h);
         }
     }
 }
