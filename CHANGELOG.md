@@ -5,6 +5,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - Database (migration 024): speech limits per app in characters, spoken characters in the usage, a switch for paid voices (off). Only new columns; nothing is changed or removed.
+- Apps can get speech: `POST /api/ai/v1/speech` and `GET /models?kind=speech` (OpenRouter), limited in characters per app. Off for every app until an admin allows it; no page for that yet. Not tried against the real OpenRouter.
 
 ## 0.6.0-dev.9 (2026-12-21, dev release)
 

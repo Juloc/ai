@@ -30,4 +30,23 @@ public sealed class ModelCatalog(ProviderRegistry registry, AiSettingsStore sett
         }
         return new ModelList(models, down, defaultModel, row.Enabled);
     }
+
+    /// <summary>The speech models an app may use, of the providers that can speak; the same rules as for chat models.</summary>
+    public async Task<(IReadOnlyList<(string Provider, AiSpeechModel Model)> Models, IReadOnlyList<string> Unavailable)> ListSpeechAsync(IReadOnlyList<string> allowed, bool sensitive, CancellationToken ct)
+    {
+        var models = new List<(string, AiSpeechModel)>(); var down = new List<string>();
+        foreach (var p in await registry.ActiveAsync(ct, forApps: true))
+        {
+            if (p is not ISpeechProvider || sensitive && !AiRules.IsTrusted(p.Id)) continue;
+            if (!allowed.Any(a => a == p.Id || a.StartsWith(p.Id + "/", StringComparison.Ordinal))) continue;
+            try
+            {
+                if (!(await p.GetStateAsync(ct)).Ready) { down.Add(p.Id); continue; }
+                foreach (var m in await registry.SpeechModelsAsync(p, ct))
+                    if (AiRules.Allows(allowed, p.Id + "/" + m.Id)) models.Add((p.Id, m));
+            }
+            catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException or TimeoutException) { down.Add(p.Id); }
+        }
+        return (models, down);
+    }
 }
