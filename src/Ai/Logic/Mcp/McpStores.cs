@@ -110,7 +110,8 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
 
     /// <summary>Ends every open chat of a client (blocked, re-keyed, deleted: in the transaction that shuts the door; deleting the client removes the rows by the foreign key, so the ids are read here, before). Returns the derived chat ids (none for rows made before migration 013) so JulOS can be told after the commit.</summary>
     public static async Task<IReadOnlyList<string>> EndOfClientAsync(Base.Data.SqlTx tx, Guid clientId, CancellationToken ct) =>
-        [.. (await tx.QueryAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null returning chat", r => r.IsDBNull(0) ? null : r.GetString(0), ct, clientId)).OfType<string>()];
+        // a marked chat stays past seven days for its marks; JulOS hears nothing about it again (its "yes for this chat" ended long ago)
+        [.. (await tx.QueryAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null returning case when created_at > now() - interval '7 days' then chat end", r => r.IsDBNull(0) ? null : r.GetString(0), ct, clientId)).OfType<string>()];
 
 }
 
