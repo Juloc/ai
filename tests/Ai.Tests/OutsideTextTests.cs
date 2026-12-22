@@ -444,6 +444,7 @@ public sealed partial class OutsideTextTests
     [InlineData("paper_", "read", true, true)]
     [InlineData("schoolnotes_", "read", true, true)]
     [InlineData("remote_", "read", true, true)]
+    [InlineData("remotedesk_", "read", true, true)]
     [InlineData("docker_", "container_logs", true, true)]
     [InlineData("docker_", "read_merged_logs", true, true)]
     [InlineData("docker_", "terminal_read", true, true)]

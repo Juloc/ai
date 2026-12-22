@@ -25,11 +25,11 @@ public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, 
 
 /// <summary>
 /// Which tool answers hold text of strangers (docs/CHAT.md, "Text of strangers"). The app says it with <c>_meta.foreignText</c> in its tool list. Until the apps carry that mark, the ONE table below says it for them, and only here:
-/// every read of the apps mail, files, calendar, receipts, paper, schoolnotes and remote, and the logs and the terminal of docker. An error answer of such a tool counts like any answer.
+/// every read of the apps mail, files, calendar, receipts, paper, schoolnotes and remote (also as <c>remote-desk</c>), and the logs and the terminal of docker. An error answer of such a tool counts like any answer.
 /// </summary>
 public static class ForeignTools
 {
-    private static readonly string[] EveryRead = ["mail", "files", "calendar", "receipts", "paper", "schoolnotes", "remote"];
+    private static readonly string[] EveryRead = ["mail", "files", "calendar", "receipts", "paper", "schoolnotes", "remote", "remotedesk"];
     private static readonly string[] DockerLogs = ["container_logs", "read_merged_logs", "terminal_read"];
     private const string Docker = "docker";
 
