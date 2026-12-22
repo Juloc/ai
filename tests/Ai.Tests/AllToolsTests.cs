@@ -187,6 +187,25 @@ public sealed class AllToolsTests
     }
 
     [Fact]
+    public async Task find_tools_called_twice_in_one_turn_lists_the_apps_once()
+    {
+        var (env, julos, admin) = await ChatSetup(); await using var _e = env;
+        var round = 0;
+        env.Fake.Script = request => round++ switch
+        {
+            0 => [new AiChunk(null, null, new AiToolCall("c1", "find_tools", """{"query":"nothing matches this zzzz"}""")), new AiChunk(null, new AiUsage(5, 2))],          // no hit: the "nothing found" way out keeps the state too
+            1 => [new AiChunk(null, null, new AiToolCall("c2", "find_tools", """{"query":"archive"}""")), new AiChunk(null, new AiUsage(5, 2))],
+            2 => [new AiChunk(null, null, new AiToolCall("c3", "find_tools", """{"query":"report"}""")), new AiChunk(null, new AiUsage(5, 2))],
+            _ => [new AiChunk("done", null, null), new AiChunk(null, new AiUsage(5, 2))],
+        };
+        var chat = (await env.Run(env.Svc<CreateChat>(), new None())).Value;
+        await Turn(env, admin, chat, "look around");
+        Assert.Equal(2, ListBodies(julos).Count(b => b.GetProperty("params").TryGetProperty("all", out _)));          // two pages, once; not six
+        var last = Names(env.Fake.Requests[^1].Tools!);
+        Assert.Contains("notes_extra_archive_search", last); Assert.Contains("notes_extra_report", last);
+    }
+
+    [Fact]
     public async Task A_name_that_was_never_found_and_is_not_listed_is_unknown_tool_also_when_the_app_has_it()
     {
         var (env, julos, admin) = await ChatSetup(); await using var _e = env;

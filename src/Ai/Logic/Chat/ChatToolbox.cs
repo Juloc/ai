@@ -131,7 +131,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             if (tools.Count >= MaxTools) break;
             if (ToChatTool(t) is { } tool) tools.Add(tool);
         }
-        return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null);
+        return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null, new FindState());
     }
 
     /// <summary>One tool of a list as the model sees it; null for an entry without a name.</summary>
@@ -175,6 +175,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     public async Task<(ChatToolResult Result, ChatToolSet Set)> FindAsync(ChatToolSet set, string argumentsJson, CancellationToken ct)
     {
         if (set.Client is not { } client) return (new ChatToolResult("blocked", "Tools are not available in this chat."), set);
+        if (set.Find is null) set = set with { Find = new FindState() };          // one state for the whole turn: every set this call gives back carries the same one (the list is asked once)
         string? query = null, app = null;
         try
         {
@@ -189,7 +190,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var words = Words(query is { Length: > 200 } ? query[..200] : query);
         if (words.Count == 0) return (new ChatToolResult("error", "query is needed: a few words of what you need."), set);
 
-        var state = set.Find ?? new FindState();
+        var state = set.Find;
         if (state.Listing is null)
         {
             try { state.Listing = await apps.ListAsync(client, all: true, ct); }
