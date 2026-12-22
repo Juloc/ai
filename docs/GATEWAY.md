@@ -74,7 +74,7 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 | `instructions` | optional, the mood in words, at most 1000 characters |
 | `speed` | optional, inside the range of the model |
 | `format` | `mp3` or `pcm`; left out: `mp3` when the model has it, else `pcm` |
-| `reference` | optional, a voice to copy: `audio/wav` or `audio/mpeg`, at most 4 MiB, `text` at most 1000 characters. Only for apps that may send files |
+| `reference` | optional, a voice to copy: `audio/wav` or `audio/mpeg`, at most 4 MiB, `text` at most 1000 characters. Only for apps that may send files. Some models refuse a `voice` and a `reference` together (HeyGen): send one of them |
 
 **Answer:** the sound itself (`audio/…`), whole, never streamed, at most 16 MiB; headers `X-AI-Request`, `X-AI-Model` and, at 80 % of a limit or above, `X-AI-Budget-Warning: day|month`. A failure is a normal error of the contract. One try at the provider, no fallback model, at most 5 minutes.
 

@@ -11,6 +11,7 @@ public sealed class CodexVerification(CodexBridge bridge, AiSettingsStore settin
     private static readonly TimeSpan Every = TimeSpan.FromHours(24), RedAgain = TimeSpan.FromMinutes(10);
     private readonly SemaphoreSlim _running = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0, 1);
+    private DateTimeOffset _cleared;
 
     /// <summary>The folder the app and the container share by the canary file (see CodexSelfTest): the data folder of the app.</summary>
     private string? DataDir => configuration["BASE_DATA"] is { Length: > 0 } d ? d : "data";
@@ -41,6 +42,8 @@ public sealed class CodexVerification(CodexBridge bridge, AiSettingsStore settin
             {
                 var woken = await _wake.WaitAsync(TimeSpan.FromMinutes(1), stop);
                 if (!(await settings.ReadAsync(stop)).Enabled || !(await providers.ListAsync(stop)).TryGetValue("codex", out var f) || !f.Enabled) { await readiness.CheckAsync(stop); continue; }          // off: the open phase ends
+                // Once an hour while the bridge runs: the copy of the last picture is too young to be removed right after it
+                if (bridge.Running && time.GetUtcNow() - _cleared >= TimeSpan.FromHours(1)) { _cleared = time.GetUtcNow(); await bridge.ClearPicturesAsync(); }
                 var last = await checks.ReadAsync(stop);
                 var age = last is null ? TimeSpan.MaxValue : time.GetUtcNow() - last.At;
                 // Without asking the container it would never be seen as "back": for a minute only a look at the version

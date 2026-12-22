@@ -7,7 +7,7 @@ namespace Ai.Integrations;
 
 /// <summary>
 /// Das Programm im eigenen Container (docs/CODEX-SIDECAR.md): eine Verbindung zum Unix-Socket des Tores (codex-gate) je Aufruf. Die erste Zeile ist {"cmd":"app-server"} (oder login,
-/// login-status, logout, version, selftest); danach gehen rohe Bytes in beide Richtungen. Das Tor schliesst die Verbindung, wenn das Programm endet, und schickt davor eine Zeile
+/// login-status, logout, version, selftest, clear-pictures); danach gehen rohe Bytes in beide Richtungen. Das Tor schliesst die Verbindung, wenn das Programm endet, und schickt davor eine Zeile
 /// "\u001e{"exit":N}" (Satztrenner zuerst); sie wird hier abgetrennt. Ohne diese Zeile gilt der Aufruf als abgebrochen (Exit -1). Kill schliesst die Verbindung; das Tor beendet dann das Programm.
 /// Es gibt keinen freien Text zum Tor: nur der Name des Befehls (und beim Selbsttest Pfad und Wort).
 /// </summary>
@@ -36,7 +36,7 @@ public sealed class CodexSocketRunner(string socketPath, TimeProvider? clock = n
     public static string CommandName(CodexCommand c) => c switch
     {
         CodexCommand.AppServer => "app-server", CodexCommand.Login => "login", CodexCommand.LoginStatus => "login-status", CodexCommand.Logout => "logout",
-        CodexCommand.Version => "version", CodexCommand.SelfTest => "selftest", _ => throw new ArgumentOutOfRangeException(nameof(c)),
+        CodexCommand.Version => "version", CodexCommand.SelfTest => "selftest", CodexCommand.ClearPictures => "clear-pictures", _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
     /// <summary>Fragt hoechstens alle 10 Sekunden wirklich nach der Version (und damit, ob der Container antwortet).</summary>

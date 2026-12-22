@@ -200,6 +200,71 @@ class GateTests(unittest.TestCase):
             body, _ = self.talk(bad)
             self.assertEqual(json.loads(body), {"error": "unknown_command"})
 
+    # ---------------------------------------------------------------- the copies of the pictures
+
+    def clear(self, first=None):
+        body, frame = self.talk(first or {"cmd": "clear-pictures"})
+        self.assertEqual(frame, {"exit": 0})
+        return json.loads(body)
+
+    def picture(self, *parts, age=3600):
+        path = os.path.join(self.home, "generated_images", *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("picture")
+        when = time.time() - age
+        os.utime(path, (when, when))
+        return path
+
+    def test_clear_pictures_removes_old_copies_and_keeps_new_ones(self):
+        old, new = self.picture("t1", "old.png"), self.picture("t2", "new.png", age=1)
+        lone = self.picture("t3", "lone.png")
+        when = time.time() - 3600
+        os.utime(os.path.dirname(lone), (when, when))
+        self.assertEqual(self.clear(), {"ok": True, "removed": 2})
+        self.assertFalse(os.path.exists(old)); self.assertTrue(os.path.exists(new))
+        self.assertFalse(os.path.exists(os.path.dirname(lone)))             # an old folder goes with its last file
+        self.assertTrue(os.path.isdir(os.path.dirname(old)))                # a young folder may be about to be filled
+        self.assertFalse(os.path.exists(os.path.join(self.rec, "argv")))    # no Codex runs
+
+    def test_clear_pictures_age_is_a_setting_of_the_gate(self):
+        self.start(picture_seconds=0)
+        young = self.picture("t1", "a.png", age=1)
+        self.assertEqual(self.clear()["removed"], 1)
+        self.assertFalse(os.path.exists(young))
+
+    def test_clear_pictures_never_follows_a_link(self):
+        outside = os.path.join(self.dir, "outside"); os.mkdir(outside)
+        keep = os.path.join(outside, "keep.png")
+        open(keep, "w").write("x")
+        when = time.time() - 3600
+        os.utime(keep, (when, when))
+        self.picture("t1", "old.png")
+        folder = os.path.join(self.home, "generated_images")
+        os.symlink(outside, os.path.join(folder, "link-folder"))
+        os.symlink(keep, os.path.join(folder, "t1", "link-file"))
+        self.assertEqual(self.clear()["removed"], 1)
+        self.assertTrue(os.path.exists(keep)); self.assertTrue(os.path.islink(os.path.join(folder, "link-folder")))
+
+    def test_clear_pictures_does_nothing_when_the_folder_itself_is_a_link(self):
+        outside = os.path.join(self.dir, "outside"); os.mkdir(outside)
+        keep = os.path.join(outside, "keep.png")
+        open(keep, "w").write("x")
+        when = time.time() - 3600
+        os.utime(keep, (when, when))
+        os.symlink(outside, os.path.join(self.home, "generated_images"))
+        self.assertEqual(self.clear(), {"ok": True, "removed": 0})
+        self.assertTrue(os.path.exists(keep))
+
+    def test_clear_pictures_without_a_folder_is_fine(self):
+        self.assertEqual(self.clear(), {"ok": True, "removed": 0})
+
+    def test_clear_pictures_accepts_no_argument(self):
+        old = self.picture("t1", "old.png")
+        body, frame = self.talk({"cmd": "clear-pictures", "path": "/"})
+        self.assertEqual(json.loads(body), {"error": "unknown_command"}); self.assertIsNone(frame)
+        self.assertTrue(os.path.exists(old))
+
 
 if __name__ == "__main__":
     unittest.main()

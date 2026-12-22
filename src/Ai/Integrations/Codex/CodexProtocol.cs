@@ -76,10 +76,22 @@ public static partial class CodexProtocol
         parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("item", out var item)
         && Text(item, "type") is "userMessage" or "agentMessage" or "reasoning" or "user_message" or "agent_message";
 
+    /// <summary>The item of a made picture; allowed only in a picture call.</summary>
+    public static bool IsPictureItem(JsonElement parameters) =>
+        parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("item", out var item) && Text(item, "type") == "imageGeneration";
+
+    /// <summary>The media type by the first bytes (PNG, JPEG, WebP), or null.</summary>
+    public static string? PictureType(ReadOnlySpan<byte> data) =>
+        data.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? "image/png"
+        : data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "image/jpeg"
+        : data.Length >= 12 && data.StartsWith("RIFF"u8) && data[8..12].SequenceEqual("WEBP"u8) ? "image/webp" : null;
+
+    public static AiProviderException PlanLimit() => new("plan_limit", "Das Limit des ChatGPT-Tarifs ist erreicht.");
+
     /// <summary>Das Limit des Tarifs ("You've hit your usage limit ...") als eigener Fehler, sonst null.</summary>
     public static AiProviderException? PlanLimitIn(string? message) =>
         message is not null && message.Contains("usage limit", StringComparison.OrdinalIgnoreCase)
-            ? new AiProviderException("plan_limit", "Das Limit des ChatGPT-Tarifs ist erreicht.") : null;
+            ? PlanLimit() : null;
 
     [GeneratedRegex(@"\x1B\[[0-?]*[ -/]*[@-~]", RegexOptions.None, matchTimeoutMilliseconds: 500)]
     private static partial Regex Ansi();
