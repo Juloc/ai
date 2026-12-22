@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Base.Accounts;
 using Base.Data;
 using Npgsql;
@@ -111,7 +112,11 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
 }
 
 /// <summary>One app as an agent's tool list showed it (table <c>mcp_client_apps</c>): <see cref="State"/> is <c>allowed</c>, <c>hidden</c> or <c>unreachable</c>.</summary>
-public sealed record McpClientApp(string Key, string Name, string State, int Tools, DateTimeOffset SeenAt);
+public sealed record McpClientApp([property: JsonIgnore] string Key, [property: JsonIgnore] string Name, string State, int Tools, DateTimeOffset SeenAt)
+{
+    /// <summary>The app's name for a tool's answer; null when only its address is known. <see cref="Key"/> is the address and never serialised.</summary>
+    public string? AppName => Name == Key || Name.Contains("://", StringComparison.Ordinal) ? null : Name;
+}
 
 /// <summary>
 /// The picture of what each agent saw of each app, written when the agent lists its tools (docs/MCP.md): ONE statement per list (upsert of the apps named, delete of the apps no longer named). It is "as of the last list", never a live answer, and it

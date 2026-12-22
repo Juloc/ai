@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Ai.Integrations;
 using Base.Accounts;
 using Base.Core;
@@ -12,7 +13,12 @@ public sealed record McpClientRow(McpClient Client, string? Owner, IReadOnlyList
 /// <summary>What the newest tool list of any agent said about JulOS (<see cref="State"/> is <c>allowed</c>, <c>hidden</c> (JulOS refused) or <c>unreachable</c>), when, and how many apps that agent reached then. As of that list, never a live answer.</summary>
 public sealed record McpJulosList(string State, DateTimeOffset At, int Apps);
 /// <summary><see cref="HubOrigin"/>: the hub's address as the settings know it (null: none); <see cref="Julos"/>: null while no agent has listed its tools.</summary>
-public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClientRow> Clients, string? Next, ConnectionRow? Source, IReadOnlyList<McpCall> Calls, string? HubOrigin = null, McpJulosList? Julos = null);
+/// <remarks>The addresses (<see cref="Source"/>, <see cref="HubOrigin"/>) are for the page only: serialised (the tool's answer) there is just whether JulOS is connected and since when.</remarks>
+public sealed record McpOverview(bool Enabled, IReadOnlyList<McpClientRow> Clients, string? Next, [property: JsonIgnore] ConnectionRow? Source, IReadOnlyList<McpCall> Calls, [property: JsonIgnore] string? HubOrigin = null, McpJulosList? Julos = null)
+{
+    public bool JulosConnected => Source is not null;
+    public DateTimeOffset? JulosConnectedSince => Source?.LinkedAt;
+}
 
 /// <summary>Which agents the list shows: the ones after <see cref="After"/> (the lower-cased name of the last one of the page before; empty: from the start), filtered by <see cref="Show"/> (<c>active</c>, <c>blocked</c>, <c>expired</c>, <c>noowner</c>; empty: all).</summary>
 public sealed record McpListRequest(string After = "", string Show = "");
@@ -34,9 +40,6 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
     /// <summary>The agents of the request ($1 the cursor, $2 the filter), by name: keyset on the lower-cased name, which is unique.</summary>
     private const string Where = "lower(name) > $1::text and ($2::text = '' or ($2 = 'active' and active and (expires_at is null or expires_at > now())) or ($2 = 'blocked' and not active) or ($2 = 'expired' and expires_at <= now()) or ($2 = 'noowner' and user_id is null))";
     private const string PageIds = "(select id from mcp_clients where " + Where + " order by lower(name) limit 15)";
-
-    /// <summary>The connection row without the hashes of the keys it holds: this answer is a tool's (the AI reads it), and only the hint of a key may leave (never a key, never what finds one).</summary>
-    private static ConnectionRow? NoKeyHashes(ConnectionRow? row) => row is null ? null : row with { KeyHash = null, AiKeyHash = null };
 
     protected override async ValueTask<Result<McpOverview>> Run(Call<McpListRequest> c)
     {
@@ -61,7 +64,7 @@ public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Servic
         var appsOf = apps.Items.ToLookup(a => a.ClientId, a => a.App);
         var waitingOf = waiting.Items.ToDictionary(w => w.Id, w => w.N);
         var rows = shown.Select(k => new McpClientRow(k, ownerOf.GetValueOrDefault(k.Id), [.. appsOf[k.Id]], waitingOf.GetValueOrDefault(k.Id), k.IsExpired(now))).ToList();
-        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, NoKeyHashes(sources.JulosOf(source.Items)), calls.Items, sources.HubOriginOf(source.Items), julos.Items.FirstOrDefault());
+        return new McpOverview(enabled.Items[0], rows, more ? shown[^1].Name.ToLowerInvariant() : null, sources.JulosOf(source.Items), calls.Items, sources.HubOriginOf(source.Items), julos.Items.FirstOrDefault());
     }
 }
 
@@ -73,9 +76,16 @@ public static class McpClientAppReader
 }
 
 /// <summary>One request an agent waits for, as the page of the agent shows it: never a value. <see cref="State"/> is <c>waiting</c>, <c>gone</c> (the agent left, it runs after a yes) or <c>taking</c> (it is being run, no cancel).</summary>
-public sealed record McpWaiting(Guid Id, string App, string Tool, string State, DateTimeOffset Since);
+public sealed record McpWaiting(Guid Id, [property: JsonIgnore] string App, string Tool, string State, DateTimeOffset Since)
+{
+    /// <summary>The app's name for the tool's answer; null when only its address is known (the page shows <see cref="App"/>).</summary>
+    public string? AppName => App.Contains("://", StringComparison.Ordinal) ? null : App;
+}
 
-public sealed record McpClientView(McpClient Client, bool Expired, string? Owner, IReadOnlyList<McpClientApp> Apps, IReadOnlyList<McpWaiting> Waiting, IReadOnlyList<McpCall> Calls, string? JulosOrigin = null);
+public sealed record McpClientView(McpClient Client, bool Expired, string? Owner, IReadOnlyList<McpClientApp> Apps, IReadOnlyList<McpWaiting> Waiting, IReadOnlyList<McpCall> Calls, [property: JsonIgnore] string? JulosOrigin = null)
+{
+    public bool JulosConnected => JulosOrigin is not null;
+}
 
 /// <summary>One agent: owner, the apps of its last tool list, its waiting requests and its newest calls: ONE batch. Permission <c>ai.read</c>.</summary>
 [Tool]

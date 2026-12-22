@@ -180,6 +180,11 @@ public sealed class OwnToolsTests
         Assert.True(made.Ok, made.Error?.Code);
         var created = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Claude Code", null));
         Assert.True(created.Ok, created.Error?.Code);
+        var admin = await env.Kit.Data.ScalarAsync<Guid>("select id from users where name = 'admin1'", TestContext.Current.CancellationToken);
+        await McpTests.SaveConnection(env, "https://julos.example", "JulOS", McpTests.JulosKey, [McpRules.JulosScope], admin);
+        await McpTests.SetHub(env, "https://julos.example");
+        await env.Exec("insert into mcp_client_apps (client_id, app_key, app_name, state, tools, seen_at) values ($1, 'https://notes.example', 'Notes', 'allowed', 3, now()), ($1, 'https://nameless.example', 'https://nameless.example', 'allowed', 1, now())", created.Value.Id);
+        await env.Exec("insert into mcp_approvals (id, client_id, client_name, user_id, app_origin, tool) values ($1, $2, 'Claude Code', $3, 'https://nameless.example', 'add_item')", Guid.NewGuid(), created.Value.Id, admin);
         var tools = await ListAll(env, tokenA);
         Assert.True(tools["block_mcp_client"].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());
         Assert.True(tools["delete_mcp_client"].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());
@@ -194,7 +199,9 @@ public sealed class OwnToolsTests
             var hash = AiRules.HashKey(created.Value.Key);
             Assert.DoesNotContain(Convert.ToHexString(hash), read.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(Convert.ToBase64String(hash), read.Text);
-            Assert.DoesNotContain("keyHash\":\"", read.Text, StringComparison.OrdinalIgnoreCase);          // the hashes of the keys of the JulOS connection are no part of the answer
+            Assert.DoesNotContain("keyHash", read.Text, StringComparison.OrdinalIgnoreCase);          // the hashes of the keys of the JulOS connection are no part of the answer
+            Assert.DoesNotContain("://", read.Text);                                                  // no internal address
+            Assert.Contains("\"julosConnected\":true", read.Text);
         }
         var asked = await Call(env, tokenA, "block_mcp_client", new { id = created.Value.Id });
         Assert.True(asked.Failed);
