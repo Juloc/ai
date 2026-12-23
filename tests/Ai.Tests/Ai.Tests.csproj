@@ -17,5 +17,7 @@
     <Compile Include="..\TestDbGuard.cs" Link="TestDbGuard.cs" />
     <!-- the rows of the page budget test: made-up data, 10 000 of them -->
     <None Include="budget-seed.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the real tools of the apps the gateway's tables name (scripts/app-tools.sh) -->
+    <None Include="Data/app-tools.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

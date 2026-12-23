@@ -735,6 +735,28 @@ public sealed partial class OutsideTextTests
         foreach (bool? readOnly in new bool?[] { true, false, null }) Assert.Equal(foreign, ForeignTools.Is(prefix, tool, new ToolFacts(readOnly, Known: true)));
     }
 
+    // ---- the tables against the real tools of the apps ----
+
+    /// <summary>Data/app-tools.txt, made by scripts/app-tools.sh from the apps' repositories: (app, tool) and whether it is a read.</summary>
+    private static readonly Dictionary<(string App, string Tool), bool> Real = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "app-tools.txt"))
+        .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split(' ')).ToDictionary(p => (p[0], p[1]), p => p[2] == "read");
+
+    [Fact]
+    public void The_table_of_own_answers_names_only_real_tools()
+    {
+        Assert.NotEmpty(ForeignTools.Named);
+        Assert.Empty(ForeignTools.Named.Where(t => !Real.ContainsKey(t)).Select(t => t.App + " " + t.Tool));
+    }
+
+    [Fact]
+    public void The_table_of_writes_that_stay_inside_names_only_real_writes()
+    {
+        Assert.NotEmpty(InsideTools.Named);
+        Assert.Empty(InsideTools.Named.Where(t => !Real.ContainsKey(t)).Select(t => t.App + " " + t.Tool));
+        Assert.Empty(InsideTools.Named.Where(t => Real.GetValueOrDefault(t)).Select(t => t.App + " " + t.Tool));          // a read needs no entry: it goes out only when its app says so
+        Assert.Equal(InsideTools.Named.Count(), InsideTools.Named.Distinct().Count());
+    }
+
     [Fact]
     public void The_mark_of_the_app_and_an_unread_list_count_too()
     {
