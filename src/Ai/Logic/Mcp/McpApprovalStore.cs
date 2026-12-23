@@ -71,6 +71,10 @@ public sealed class McpApprovalStore(DataSources data, TimeProvider time)
     public async Task<IReadOnlyList<McpApproval>> TakeStaleAsync(DateTimeOffset before, CancellationToken ct) =>
         await data.Write.QueryAsync($"delete from mcp_approvals where state = 'taking' and updated_at < $1 returning {Columns}", Read, ct, before);
 
+    /// <summary>Forgets a request that ended elsewhere, never one somebody is running right now ("taking").</summary>
+    public async Task RemoveUnlessTakingAsync(Guid id, CancellationToken ct) =>
+        await data.Write.ExecAsync("delete from mcp_approvals where id = $1 and state <> 'taking'", ct, id);
+
     // ---- the mark of an expired request (D-2): an id that expired here never runs here again ----
 
     /// <summary>JulOS did not take the end of an expired request: the row stays as the mark "expiring" (the worker tells the end again; AddAsync never sets it back to waiting, so a re-asked request with the same id runs nothing). Not for a row being run.</summary>

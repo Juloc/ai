@@ -68,6 +68,19 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     private static SourceReply StillOpen(Guid request) =>
         Said(OpenCode, $"The request {request} is still open: the person can still allow it and it then runs by itself. Do not call the tool again; ask {McpRules.ApprovalWaitTool} with this id.", OpenCode);
 
+    /// <summary>The answer for a request another caller is carrying out right now: never "nothing was done" about it.</summary>
+    public const string RunningCode = "approval_running";
+
+    private static SourceReply Running(Guid request) =>
+        Said(RunningCode, $"The person allowed it and it is being carried out right now by another call. Do not call the tool again; ask {McpRules.ApprovalWaitTool} with id {request}.", RunningCode);
+
+    // the two ends of a run that another caller did: said as this app's words (their result codes are not approval_done, so nothing is taken for the app's answer)
+    private static SourceReply DoneElsewhere() =>
+        Said("approval_done", "The person allowed it and it was done, by another call. Do not call the tool again.", "approval_ended");
+
+    private static SourceReply NotKnown() =>
+        Said("approval_unclear", "The person allowed it, and it is not known whether the change was made. Look at the app before you try again.", "approval_unclear");
+
     /// <summary>How long telling JulOS "gone" may take while the app is stopping (Docker kills after 10 seconds; a worker tells it later when this is not enough).</summary>
     private static readonly TimeSpan StoppingLimit = TimeSpan.FromSeconds(2);
 
@@ -192,6 +205,13 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 await Line(client.Name, shownName, "approval_expired");
                 return Said("approval_expired", "The request expired: nobody answered within 24 hours. Nothing was done; ask again if it is still needed.", "approval_expired");
             }
+            if (state.State == "used") return Running(id);          // somebody is carrying it out: the row is theirs and nothing is known to have ended
+            if (state.State is "done" or "failed")
+            {
+                await Ended(id, client, shownName, OutcomeOf(state.State));
+                await store.RemoveUnlessTakingAsync(id, CancellationToken.None);
+                return state.State == "done" ? DoneElsewhere() : NotKnown();
+            }
             if (state.State != "approved")
             {
                 await Ended(id, client, shownName, OutcomeOf(state.State));
@@ -202,7 +222,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             }
 
             // the person allowed it. ONE runner only: the call takes the row (waiting to taking) before it does anything; when the worker, a cancel or another call has it, nothing is run here and JulOS is not told anything
-            if (!await store.ClaimAsync(id, CancellationToken.None)) { await Line(client.Name, shownName, "approval_ended"); return Said("approval_ended", "The request was handled elsewhere. Nothing was done here.", "approval_ended"); }
+            if (!await store.ClaimAsync(id, CancellationToken.None)) return await ElsewhereAsync(id, client, shownName);
             // the person allowed it some time ago: the client, the person and the switch of the door are looked at again NOW; when anything changed the request is ended at JulOS and nothing is run
             if (await gate.CheckAsync(client.Id, user, CancellationToken.None) is not { } now)
             {
@@ -217,12 +237,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             var unclear = false;
             try { reply = await app.CallOnceAsync(who, now.Sub, target.Origin, tool, arguments, id, CancellationToken.None, goesOut); unclear = reply.Unclear; }
             catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: a call after the approval failed ({Type})", e.GetType().Name); reply = SourceReply.NoAnswer; unclear = true; }
-            if (reply.Refused == "approval_not_usable")
-            {
-                // someone else used the approval (the worker, another call): not ours to end or to report as done
-                try { await store.RemoveAsync(id, CancellationToken.None); await Line(client.Name, shownName, "approval_ended"); } catch (Exception e) when (e is Npgsql.NpgsqlException) { log.LogError(e, "Approvals: the row could not be removed"); }
-                return Said("approval_ended", "The request was handled elsewhere. Nothing was done here.", "approval_ended");
-            }
+            if (reply.Refused == "approval_not_usable") return await NotUsableAsync(who, id, client, shownName);
             var again = !unclear && attempt == 0 && ApprovalFlow.RefusalOf(reply) is { Code: NeedsStepUp } step ? step : null;
             // what happens now must never turn a write that was done into a failure: the bookkeeping may fail, the answer is the answer of the app
             try
@@ -240,6 +255,46 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         }
         await Line(client.Name, shownName, "approval_ended");
         return Said("approval_ended", "The request could not be approved. Nothing was done.", "approval_ended");
+    }
+
+    /// <summary>
+    /// The row of an allowed request is not this call's: the worker, a cancel or another call has it. What is said is only what is known: how it ended when that is written, that nothing runs when it was cancelled or expired, else that somebody is carrying it out.
+    /// </summary>
+    private async Task<SourceReply> ElsewhereAsync(Guid id, McpClient client, string shownName)
+    {
+        var none = CancellationToken.None;
+        var row = await store.GetAsync(id, none);          // read BEFORE the outcome: whoever removes the row has written the outcome first
+        var outcome = await store.OutcomeAsync(client.Id, id, none);
+        if (outcome?.Outcome == "done") return DoneElsewhere();
+        if (outcome?.Outcome == "unclear" || outcome is null && row is null) return NotKnown();
+        if (outcome is null && row!.State is not ("cancel" or "expiring" or "expired")) return Running(id);
+        await Line(client.Name, shownName, "approval_ended");
+        return Said("approval_ended", "The request ended without being carried out. Nothing was done.", "approval_ended");
+    }
+
+    /// <summary>
+    /// JulOS refused the statement for the approved request: somebody else used it up, or it ended. This call holds the row. While JulOS says "used" the row stays (the worker settles one that is never finished as unclear); else it goes with the end JulOS names.
+    /// </summary>
+    private async Task<SourceReply> NotUsableAsync(ToolClient who, Guid id, McpClient client, string shownName)
+    {
+        try
+        {
+            var answer = await julos.StateAsync(who, id, 0, CancellationToken.None);
+            var state = answer.Ok ? answer.Value!.State : answer.Status == 404 ? "cancelled" : null;
+            if (state == "used") return Running(id);
+            var ran = state is not ("denied" or "expired" or "cancelled");          // anything else may have run
+            await Ended(id, client, shownName, state == "done" ? "done" : ran ? "unclear" : OutcomeOf(state));
+            await store.RemoveAsync(id, CancellationToken.None);
+            if (state == "done") return DoneElsewhere();
+            if (ran) return NotKnown();
+            await Line(client.Name, shownName, "approval_ended");
+            return Said("approval_ended", "The request ended without an approval (" + state + "). Nothing was done.", "approval_ended");
+        }
+        catch (Npgsql.NpgsqlException e)
+        {
+            log.LogError(e, "Approvals: the row could not be removed");
+            return NotKnown();
+        }
     }
 
     /// <summary>

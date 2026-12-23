@@ -50,6 +50,8 @@ public sealed class StatementTests
         public readonly HashSet<string> Refused = [];                  // origins JulOS refuses a statement for (not_permitted)
         private readonly ConcurrentDictionary<string, bool> _seen = new();
         public Action? OnValues;                                       // runs when JulOS hands out the values of a gone request
+        public Action<Proposal>? OnApprovedStatement;                  // runs when JulOS is asked for the statement of a request, before it looks at it
+        public Task? HoldWrite;                                        // the app's write waits for it (before the answer)
         public bool AppBreaksAfterWriting;                             // the app writes, then the answer never arrives
         private int _n;
 
@@ -90,7 +92,11 @@ public sealed class StatementTests
             var host = req.RequestUri!.Host;
             Calls.Enqueue(new Req(host, req.Method.Method, req.RequestUri.AbsolutePath, req.RequestUri.Query, req.Headers.Authorization?.ToString(), req.Headers.TryGetValues("X-Hub-Statement", out var s) ? s.Single() : null,
                 req.Headers.TryGetValues("X-Tool-Client", out var c) ? c.Single() : null, body));
-            return host == "julos.example" ? await JulosAsync(req, body, ct) : host is "notes.example" or "docs.example" ? AppAsync(req, body) : new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (host == "julos.example") return await JulosAsync(req, body, ct);
+            var before = Written.Count;
+            var answer = host is "notes.example" or "docs.example" ? AppAsync(req, body) : new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (HoldWrite is { } hold && Written.Count > before) await hold;          // the write is made, its answer is not out yet
+            return answer;
         }
 
         // ---------------------------------------------------------------- JulOS
@@ -113,6 +119,7 @@ public sealed class StatementTests
                 var mode = "read"; var stp = false;
                 if (Guid.TryParse(Text("proposal"), out var pid))
                 {
+                    if (Proposals.TryGetValue(pid, out var asked)) OnApprovedStatement?.Invoke(asked);
                     if (!Proposals.TryGetValue(pid, out var p) || p.State != "approved" || p.Used || p.Tool != Text("tool") || p.Args != Raw("arguments")) return Fail(409, "approval_not_usable");
                     p.Used = true; p.State = "used"; mode = "approved"; stp = p.Danger == "dangerous";
                 }
@@ -906,6 +913,80 @@ public sealed class StatementTests
 
     // ---------------------------------------------------------------- review fixes
 
+    // ---------------------------------------------------------------- two equal calls
+
+    [Fact]
+    public async Task Two_equal_calls_run_the_change_once_and_the_second_hears_that_it_is_being_carried_out()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.HoldWrite = release.Task;
+        var (first, p) = await WaitingWriteAsync(s.S);
+        var second = Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}"""));
+        for (var i = 0; i < 500 && world.Julos.Count(c => c.Path.EndsWith("/proposals")) < 2; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Single(world.Proposals);          // the same values: the same request
+        world.Decide(p.Id, "approved");
+        var done = await Task.WhenAny(first, second);          // the one that does not run it answers while the other one is still at the app
+        var told = ResultText(await J(await done));
+        Assert.Contains("approval_running", told);
+        Assert.Contains(p.Id.ToString(), told);
+        Assert.DoesNotContain("Nothing was done", told);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_approvals where id = $1 and state = 'taking'", p.Id));          // the runner's row stays
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_outcomes where id = $1", p.Id));
+        release.SetResult();
+        var other = ResultText(await J(await (done == first ? second : first)));
+        Assert.Contains("ok", other);
+        Assert.Single(world.Written);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Theory]
+    [InlineData("used", "waiting", "approval_running", true)]
+    [InlineData("used", "taking", "approval_running", true)]
+    [InlineData("done", "waiting", "approval_done", false)]
+    [InlineData("done", "taking", "approval_done", true)]          // a row somebody is running is never removed
+    [InlineData("failed", "waiting", "approval_unclear", false)]
+    [InlineData("failed", "taking", "approval_unclear", true)]
+    public async Task A_request_somebody_else_has_run_is_answered_with_its_real_end(string atJulos, string row, string code, bool rowStays)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var (call, p) = await WaitingWriteAsync(s.S);
+        await env.Exec("update mcp_approvals set state = $1", row);
+        world.Decide(p.Id, atJulos);
+        var told = ResultText(await J(await call));
+        Assert.Contains(code, told);
+        Assert.DoesNotContain("Nothing was done", told);
+        Assert.Empty(world.Written);          // this call ran nothing
+        Assert.Equal(rowStays ? 1L : 0L, await env.Scalar("select count(*) from mcp_approvals"));
+        Assert.Equal(atJulos == "used" ? 0L : 1L, await env.Scalar("select count(*) from mcp_outcomes where id = $1", p.Id));
+    }
+
+    [Theory]
+    [InlineData("used", "approval_running", 1L)]
+    [InlineData("done", "approval_done", 0L)]
+    [InlineData("failed", "approval_unclear", 0L)]
+    [InlineData("approved", "approval_unclear", 0L)]
+    public async Task A_statement_refused_as_not_usable_is_answered_with_what_is_known(string atJulos, string code, long rows)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var (call, p) = await WaitingWriteAsync(s.S);
+        world.OnApprovedStatement = x => { x.Used = true; x.State = atJulos; };          // somebody else used it up just before
+        world.Decide(p.Id, "approved");
+        var told = ResultText(await J(await call));
+        Assert.Contains(code, told);
+        Assert.DoesNotContain("Nothing was done", told);
+        Assert.Empty(world.Written);
+        Assert.Equal(rows, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Fact]
+    public void The_chat_shows_a_change_another_call_is_carrying_out_as_running()
+    {
+        var reply = ApprovalFlow.Said(ApprovalFlow.RunningCode, "x", ApprovalFlow.RunningCode);
+        Assert.Equal("running", ChatToolbox.Describe(reply, "notes_add_item").State);
+        Assert.False(AppSource.FromApp(reply));
+    }
+
     private static async Task<(Task<HttpResponseMessage> Call, Proposal Proposal)> WaitingWriteAsync(Setup s, string args = """{"title":"a"}""")
     {
         var call = Rpc(s, CallJson("notes_add_item", args));
@@ -987,7 +1068,9 @@ public sealed class StatementTests
         // the worker has the row (it took it over after a silence): the call that is still waiting does not run it
         await env.Exec("update mcp_approvals set state = 'gone', told_gone = true"); p.Gone = true;
         world.Decide(p.Id, "approved");
-        Assert.Contains("approval_ended", ResultText(await J(await call)));                          // the call did not run it
+        var told = ResultText(await J(await call));
+        Assert.Contains("approval_running", told);                                                   // the call did not run it, and does not say nothing was done
+        Assert.DoesNotContain("Nothing was done", told);
         Assert.Empty(world.Written); Assert.Equal(0, p.Ends);                                         // and told JulOS nothing
         await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);         // the one who has the row runs it, once
         Assert.Single(world.Written);
