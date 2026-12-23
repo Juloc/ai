@@ -53,6 +53,7 @@ public sealed partial class SuggestTests
         public bool Digest, DigestFails;          // the fake app also has a read-only tool digest (like Mail's); a call of it fails
         public int EndStatus;               // not 0: JulOS answers the end with this status and does not take it
         public bool CardWaiting;            // over 30 an hour, the person's switch off: JulOS answers "waiting"
+        public bool Unmarked;               // the app says nothing about _meta.outside (else: false, it stays inside)
         private int _n;
 
         public List<Req> Julos => [.. Calls.Where(c => c.Host == "julos.example")];
@@ -107,7 +108,7 @@ public sealed partial class SuggestTests
                     var age = DateTimeOffset.UtcNow - at;
                     if (age > TimeSpan.FromSeconds(60) || age < TimeSpan.FromSeconds(-5)) return Fail(400, "card_stale");
                     if (!_cards.TryAdd(card.GetProperty("id").GetString()!, true)) return Fail(409, "card_used");
-                    p.State = CardWaiting || p.Danger == "dangerous" ? "waiting" : "approved";
+                    p.State = CardWaiting || p.Danger == "dangerous" || root.TryGetProperty("goesOut", out var goes) && goes.GetBoolean() ? "waiting" : "approved";          // like JulOS: what goes out is asked on its sheet
                 }
                 Proposals[p.Id] = p;
                 return Json(HttpStatusCode.Created, $$"""{"proposal":"{{p.Id}}","state":"{{p.State}}","notified":"none"}""");
@@ -145,7 +146,7 @@ public sealed partial class SuggestTests
             {
                 if (stTool != method || stArgs != (ps.ValueKind == JsonValueKind.Object ? ps.GetRawText() : "{}")) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
                 if (method == "initialize") return Rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"notes\",\"version\":\"1\"}}}");
-                static string Tool(string name, bool readOnly, bool destructive) => "{\"name\":\"" + name + "\",\"description\":\"d\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":" + (readOnly ? "true" : "false") + ",\"destructiveHint\":" + (destructive ? "true" : "false") + "}}";
+                string Tool(string name, bool readOnly, bool destructive) => (Unmarked ? "" : "{\"_meta\":{\"outside\":false},") + (Unmarked ? "{" : "") + "\"name\":\"" + name + "\",\"description\":\"d\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":" + (readOnly ? "true" : "false") + ",\"destructiveHint\":" + (destructive ? "true" : "false") + "}}";
                 return Rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + string.Join(",", new[] { Tool("read_items", true, false), Tool("read_today", true, false) }.Concat(Digest ? [Tool("digest", true, false)] : []).Concat([Tool("add_item", false, false), Tool("delete_item", false, true)])) + "]}}");
             }
             var name = ps.GetProperty("name").GetString()!;
@@ -250,6 +251,21 @@ public sealed partial class SuggestTests
     private static JsonElement Body(Req r) => JsonDocument.Parse(r.Body).RootElement;
 
     // ---------------------------------------------------------------- whose card it is
+
+    [Fact]
+    public async Task A_tool_nobody_judged_still_becomes_a_card_and_its_press_waits_for_the_person_at_JulOS()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.Unmarked = true;          // nothing said, and add_item of this app is not in the table of what stays inside
+        var card = await Seed(s.S);
+        var pressed = await RunAs(env, s.S.ATok, env.Svc<RunSuggestion>(), card);
+        Assert.True(pressed.Ok, pressed.Error?.Code);
+        Assert.Equal("waiting", pressed.Value.State);
+        var proposal = Body(world.Julos.Single(c => c.Path.EndsWith("/proposals")));
+        Assert.True(proposal.GetProperty("goesOut").GetBoolean());
+        Assert.Equal("routine", proposal.GetProperty("danger").GetString());          // not dangerous: it is a card
+        Assert.Empty(world.Written);
+    }
 
     [Fact]
     public async Task Another_person_and_an_administrator_never_see_press_or_decline_the_card_of_a_person()

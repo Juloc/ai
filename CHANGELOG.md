@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A change now runs without your button only when somebody judged that it stays inside: a tool whose app says nothing counts as going out unless the AI app's list names it (a new tool counts as going out). Change and sync tools, addresses, installs, publishing and anything to another server ask every time. Eine Änderung läuft nur ohne Knopf, wenn geprüft ist, dass sie drinnen bleibt; sonst fragt sie.
+
 ## 0.6.0-dev.14 (2026-12-23, dev release)
 
 - No database change since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.

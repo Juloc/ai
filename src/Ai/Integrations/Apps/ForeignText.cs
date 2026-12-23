@@ -4,14 +4,18 @@ namespace Ai.Integrations;
 
 /// <summary>
 /// What a tool list says about one tool, as far as this app's own rules need it: <see cref="ReadOnly"/> is <c>readOnlyHint</c> (null: not said, or the list could not be read), <see cref="Destructive"/> <c>destructiveHint</c>,
-/// <see cref="Outside"/> <c>_meta.outside</c> (the tool gives something out), <see cref="ForeignText"/> <c>_meta.foreignText</c> (its answer holds text of strangers). <see cref="Known"/> is false when nothing could be read.
+/// <see cref="Outside"/> <c>_meta.outside</c> (true: the tool gives something out; false: the app says it does not; null: not said), <see cref="ForeignText"/> <c>_meta.foreignText</c> (its answer holds text of strangers). <see cref="Known"/> is false when nothing could be read.
 /// </summary>
-public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, bool Outside = false, bool ForeignText = false, bool Known = false)
+public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, bool? Outside = null, bool ForeignText = false, bool Known = false)
 {
     public static readonly ToolFacts Unknown = new();
 
-    /// <summary>What JulOS is told as <c>goesOut</c>: the tool gives something out, or nothing is known about it (in doubt the stricter reading; a read is not held up by it).</summary>
-    public bool GoesOut => Outside || !Known;
+    /// <summary>
+    /// What JulOS is told as <c>goesOut</c> for the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/>. A read goes out only when the app says so. Everything else (in doubt a write) goes out when the app says
+    /// so, when nothing is known about it, or when the app says nothing and nobody judged it to stay inside (<see cref="InsideTools"/>). It never makes a tool dangerous (<see cref="AppSource.Danger"/>).
+    /// </summary>
+    public bool GoesOut(string prefix, string tool) =>
+        Outside == true || !Known || ReadOnly != true && Outside is null && !InsideTools.Is(prefix, tool);
 
     /// <summary>The facts of one entry of a tool list. A mark that is there and is not <c>false</c> counts (in doubt the stricter reading).</summary>
     public static ToolFacts Of(JsonElement tool)
@@ -22,7 +26,8 @@ public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, 
         var meta = Object(tool, "_meta");
         bool? readOnly = hints.ValueKind == JsonValueKind.Object && hints.TryGetProperty("readOnlyHint", out var r) && r.ValueKind is JsonValueKind.True or JsonValueKind.False ? r.GetBoolean() : null;
         var destructive = hints.ValueKind == JsonValueKind.Object && hints.TryGetProperty("destructiveHint", out var d) && d.ValueKind == JsonValueKind.True;
-        return new ToolFacts(readOnly, destructive, Marked(meta, "outside"), Marked(meta, "foreignText"), true);
+        bool? outside = meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty("outside", out var o) ? o.ValueKind != JsonValueKind.False : null;
+        return new ToolFacts(readOnly, destructive, outside, Marked(meta, "foreignText"), true);
     }
 }
 
@@ -53,6 +58,9 @@ public static class ForeignTools
         ["todo"] = ["list_areas"],          // the items come from linked Google lists and can hold a mail's subject or somebody else's words
     };
 
+    /// <summary>Every tool the two tables name, with the app's id (the tests hold them against the real tools of the apps).</summary>
+    public static IEnumerable<(string App, string Tool)> Named => OwnAllBut.Concat(OwnOnly).SelectMany(e => e.Value.Select(t => (e.Key, t)));
+
     /// <summary>Whether an answer of the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/> (<c>mail_</c>) holds text of strangers. What could not be read about a tool counts as yes.</summary>
     public static bool Is(string prefix, string tool, ToolFacts facts)
     {
@@ -63,5 +71,70 @@ public static class ForeignTools
     }
 
     /// <summary>The prefix of this app, and only its exact id: a longer name (<c>nasfacade</c>) or the name with the hash two apps of one name get is not this app (in doubt: text of strangers).</summary>
-    private static bool IsApp(string prefix, string app) => prefix.Length == app.Length + 1 && prefix[^1] == '_' && prefix.StartsWith(app, StringComparison.Ordinal);
+    internal static bool IsApp(string prefix, string app) => prefix.Length == app.Length + 1 && prefix[^1] == '_' && prefix.StartsWith(app, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// Which writes stay inside (docs/MCP.md, "What goes out"), for an app that says nothing about it with <c>_meta.outside</c>. A write stays inside when somebody read its service and judged that it changes only the app's own data, or starts, stops
+/// or pauses something that is installed here already. It does NOT when it opens or stores an address, sends, publishes, shares or gives a right to a person, makes something reachable from the internet, fetches from or syncs with another server,
+/// adds a source, installs or pulls software, runs text as a command, writes files of a website or a stack, applies a change to the proxy, or exports. In doubt it is left out. The table names what stays inside, never "all but these": a new tool goes out
+/// until somebody judged it. The app's mark wins: <c>true</c> goes out although the table names the tool.
+/// </summary>
+public static class InsideTools
+{
+    private static readonly Dictionary<string, string[]> Inside = new()
+    {
+        ["caddy"] = ["clear_staged_dns", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change", "maintain_stats", "recheck_proxy",          // staged changes and the app's own records; nothing is applied to the proxy or the DNS provider
+            "restage_dns_change", "stage_dns_delete", "stage_dns_record", "stage_route_create", "stage_route_delete", "stage_route_enabled", "stage_route_update",
+            "unstage_dns", "update_provider"],
+        ["calendar"] = ["add_fixed_birthday", "delete_fixed_birthday", "delete_fixed_source", "update_fixed_birthday", "write_notice_seen"],          // only what is not written to Google
+        ["cook"] = ["add_list", "add_place", "add_to_list", "delete_list", "delete_place", "finish_run", "move_meal", "plan_meal", "put_in_stock", "remove_from_list",
+            "rename_list", "rename_place", "set_minimum", "take_from_stock", "tick", "unplan_meal", "untick", "use_from_stock", "withdraw_source"],
+        ["docker"] = ["adopt_stack", "close_terminal", "copy_volume", "delete_schedule", "down_stack", "forget_stack", "mark_event_seen", "pause_container",          // what is installed already starts, stops or pauses; records of the app
+            "remove_app_source", "remove_exception", "remove_nas_backup_target", "restart_container", "restart_stack", "set_schedule_paused", "start_container",
+            "start_stack", "stop_container", "stop_stack", "unpause_container"],
+        ["files"] = ["cancel_job", "delete_forever", "end_link", "remove_machine", "set_pin"],
+        ["finance"] = ["accept_proposal", "accept_proposal_ended", "accept_proposals", "add_asset_valuation", "add_balance", "add_loan_figure", "add_merchant_spelling",
+            "add_savings_goal", "add_security_price", "add_tax_candidate", "add_trade", "answer_merchant_proposal", "apply_depot_import", "attach_proposal",
+            "bulk_order", "bulk_tax_candidates", "change_collection_members", "change_contract_from", "change_tax_candidate", "create_account", "create_asset",
+            "create_booking", "create_budget", "create_category", "create_collection", "create_contract", "create_group", "create_loan", "create_merchant",
+            "create_rule", "delete_account", "delete_asset", "delete_asset_valuation", "delete_booking", "delete_bookings", "delete_budget", "delete_category",
+            "delete_collection", "delete_contract", "delete_group", "delete_loan", "delete_merchant", "delete_rule", "delete_savings_goal", "delete_security",
+            "delete_tax_mapping", "delete_trade", "delete_transfer_memory", "detect_transfers", "dismiss_budget_proposal", "dismiss_fill", "dismiss_hint",
+            "dismiss_proposal", "dismiss_proposals", "dismiss_refund_candidate", "dismiss_transfer_pair", "edit_start_layout", "leave_share", "link_transfer",
+            "lower_share", "make_loan_contract", "mark_transfer", "merge_categories", "merge_category", "merge_contracts", "merge_merchant", "move_category",
+            "move_rule", "note_bookings", "remove_merchant_picture", "remove_merchant_spelling", "rename_group", "resolve_price_change", "revoke_share",
+            "save_setup_way", "seed_categories", "set_account_active", "set_asset_debts", "set_booking_category", "set_booking_collections",
+            "set_booking_contract", "set_booking_lines", "set_booking_note", "set_refund_of", "set_rule_enabled", "set_tax_settings", "start_import_apply",
+            "start_import_map", "start_import_replay", "start_import_rollback", "start_reapply", "start_tax_check", "undo_contract_change", "unlink_transfer",
+            "update_account", "update_asset", "update_booking", "update_budget", "update_category", "update_collection", "update_contract", "update_loan",
+            "update_merchant", "update_rule", "update_savings_goal", "update_security", "update_trade"],
+        ["gehalt"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
+        ["health"] = ["add_entry", "add_medication", "add_routine", "add_workout", "delete_entry", "delete_medication", "delete_routine", "delete_workout", "record_intake",
+            "remove_goal", "remove_workout_goal", "restore_entry", "restore_medication", "restore_routine", "restore_workout", "set_goal", "set_workout_goal",
+            "tick_routine", "undo_import", "untick_routine", "update_entry", "update_medication", "update_routine", "update_workout"],
+        ["kata"] = ["check_answer", "mark_lesson_done", "rate_card", "save_learner_settings", "undo_review", "unmark_lesson"],
+        ["kita"] = ["add_entry", "add_theme", "copy_week", "delete_forever", "delete_theme", "fill_from_template", "move_item", "move_to_bin", "plan_item", "remove_item",
+            "restore", "save_template", "set_favourite", "set_material_ready", "set_week_theme", "undo_add_entry", "undo_set_favourite", "undo_set_material_ready",
+            "undo_theme_change", "undo_update_entry", "undo_week_change", "update_entry", "update_theme"],
+        ["mail"] = ["drop_proposal", "finish_coupon", "propose_move", "remove_mailbox", "reopen_coupon", "undo_send"],          // the mail itself lives at the mail server: moving, flagging and deleting it is not here
+        ["nas"] = ["nas_delete_window", "nas_end_lease", "nas_release", "nas_save_care", "nas_save_window", "nas_set_automatics", "nas_skip_evening", "nas_stay_awake",
+            "nas_wake"],
+        ["notes"] = ["create_task", "delete_task", "tick_step", "tick_task", "undo_create_task", "undo_tick_step", "undo_tick_task", "undo_update_task", "update_task"],
+        ["pantry"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
+        ["photos"] = ["create_album", "delete_album", "delete_forever", "move_to_bin", "remove_from_album", "rename_album", "set_caption", "set_favourite", "set_tags"],
+        ["purchases"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
+        ["receipts"] = ["accept_difference", "change_receipt", "change_receipt_lines", "confirm_receipt", "create_receipt", "delete_receipt", "forget_learned",
+            "undo_receipt_change"],
+        ["todo"] = ["act_on_week_card", "add_item", "add_line", "assign_items", "capture_item", "complete", "complete_items", "delete_area", "delete_away", "delete_item",
+            "delete_items", "delete_label", "delete_line", "move_items", "move_step", "remove_completion", "restore_completion", "restore_items",
+            "restore_sync_removal", "save_area", "save_away", "save_label", "save_reminder_choice", "set_area_of_items", "set_item_labels", "tick_line",
+            "undo_add_item", "undo_update_item", "unlink_google_list", "unshare_item", "update_item"],
+    };
+
+    /// <summary>Every write the table names, with the app's id (the tests hold them against the real tools of the apps).</summary>
+    public static IEnumerable<(string App, string Tool)> Named => Inside.SelectMany(e => e.Value.Select(t => (e.Key, t)));
+
+    /// <summary>Whether the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/> was judged to stay inside: the exact app id only (<see cref="ForeignTools"/>).</summary>
+    public static bool Is(string prefix, string tool) => Inside.Any(e => ForeignTools.IsApp(prefix, e.Key) && e.Value.Contains(tool));
 }

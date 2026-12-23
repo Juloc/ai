@@ -305,18 +305,19 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         flight.Reads(foreign && facts.ReadOnly != false ? source : null);
 
         IReadOnlyList<string> pushed = [];          // the text of strangers this write could come from
-        if (facts.ReadOnly != true || facts.Outside)
+        if (facts.ReadOnly != true || facts.Outside == true)
         {
             var beside = await flight.BesideAsync(ct);          // the calls beside first, the marks after: a read that ends in between has written its mark before it left
             pushed = [.. (await marks.ReadingAsync(scope, ct)).Foreign.Union(beside).Union(batch ?? [])];
         }
 
+        var goesOut = facts.GoesOut(app.Prefix, tool);
         SourceReply reply;
-        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), facts.GoesOut, pushed, progress, ct);
+        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), goesOut, pushed, progress, ct);
         else
         {
-            reply = await CallOnceAsync(who, sub, app, tool, arguments, null, facts.GoesOut, ct);
-            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), facts.GoesOut, pushed, progress, ct);
+            reply = await CallOnceAsync(who, sub, app, tool, arguments, null, goesOut, ct);
+            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), goesOut, pushed, progress, ct);
         }
         if (!FromApp(reply)) return reply;
         try { await marks.AddAsync(scope, source, foreign, CancellationToken.None); }
@@ -363,15 +364,17 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         reply.Error is { ValueKind: JsonValueKind.Object } error && error.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
         && data.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString() is "rate_limited" or "busy";
 
-    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct) => Danger(await FactsOfAsync(client, sub, appOrigin, tool, ct));
+    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct) => Danger((await FactsOfAsync(client, sub, appOrigin, tool, ct)).Facts);
 
-    /// <summary>What the list of the app at this origin says about the tool; <see cref="ToolFacts.Unknown"/> when it could not be read.</summary>
-    public async Task<ToolFacts> FactsOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
+    /// <summary>What the list of the app at this origin says about the tool, and what JulOS is told as <c>goesOut</c> for it (<see cref="ToolFacts.GoesOut"/>); not known (and going out) when it could not be read.</summary>
+    public async Task<(ToolFacts Facts, bool GoesOut)> FactsOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
     {
         var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
-        return app is null ? ToolFacts.Unknown : (await FactsAsync(client, sub, app, tool, ct)).Facts;
+        if (app is null) return (ToolFacts.Unknown, true);
+        var facts = (await FactsAsync(client, sub, app, tool, ct)).Facts;
+        return (facts, facts.GoesOut(app.Prefix, tool));
     }
 
     /// <summary>The danger the list's facts mean: not known, dangerous (it deletes, or gives something out: <c>_meta.outside</c>), else routine; a wrong "routine" is caught by the app (step_up_needed).</summary>
-    public static string Danger(ToolFacts facts) => !facts.Known ? DangerUnknown : facts.Destructive || facts.Outside ? Dangerous : Routine;
+    public static string Danger(ToolFacts facts) => !facts.Known ? DangerUnknown : facts.Destructive || facts.Outside == true ? Dangerous : Routine;
 }
