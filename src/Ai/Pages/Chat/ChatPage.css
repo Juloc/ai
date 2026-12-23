@@ -57,8 +57,8 @@ body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe
 .composer-go [hidden] { display: none; }
 .composer-stop[hidden] { display: none; }
 @media (min-width: 900px) {
-  .composer { bottom: var(--s4); }
-  body:has(.composer textarea:focus) .composer { bottom: var(--s4); }
+  .composer { bottom: calc(var(--s5) + var(--pill-h) + var(--s2)); }
+  body:has(.composer textarea:focus) .composer { bottom: calc(var(--s5) + var(--pill-h) + var(--s2)); }
 }
 @media (max-width: 420px) {
   .composer-go, .composer-go .btn { min-width: 6.5rem; }
@@ -75,9 +75,5 @@ body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe
 .memory-card .mc-q { margin: 0; font: 500 var(--text-m)/1.45 var(--font); color: var(--text); overflow-wrap: anywhere; }
 .memory-card .mc-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .msg.card-msg { align-items: flex-start; }
-/* the chat menu in the pill of a phone opens upwards and shows its name, as in the mockup */
+/* the chat menu in the dock of a wide screen opens upwards */
 .action-pill b-menu .menu-wrap .menu { top: auto; bottom: calc(100% + var(--s2)); }
-@media (max-width: 899px) {
-  .action-pill b-menu summary.icon-only { width: auto; padding-inline: var(--s4); gap: var(--s2); }
-  .action-pill b-menu summary.icon-only::after { content: attr(aria-label); font: inherit; }
-}
