@@ -312,6 +312,8 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         }
 
         var goesOut = facts.GoesOut(app.Prefix, tool);
+        var update = scope.Conversation is null && UpdateTools.Is(app.Prefix, tool);
+        if (update && !goesOut) goesOut = !await marks.UpdateAllowedAsync(scope, ct);          // an agent's chat: the first update asks, also with automatic access
         SourceReply reply;
         if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), goesOut, pushed, progress, ct);
         else
@@ -319,14 +321,22 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
             reply = await CallOnceAsync(who, sub, app, tool, arguments, null, goesOut, ct);
             if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), goesOut, pushed, progress, ct);
         }
+        // sent, and no answer came: it may have been made. "Not reachable" would invite a repeat
+        if (reply.Unclear && facts.ReadOnly != true)
+        {
+            await flow.UnclearLineAsync(client.Name, shownName);
+            return ApprovalFlow.Said("approval_unclear", "The change was sent to the app, and no answer came: it may have been made. It was not repeated. Look at the app before you try again.", "approval_unclear");
+        }
         if (!FromApp(reply)) return reply;
+        if (update && reply.Code == "approval_done") await marks.AllowUpdatesAsync(scope);
         try { await marks.AddAsync(scope, source, foreign, CancellationToken.None); }
         catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException)
         {
             log.LogError(e, "Apps: the mark of a chat could not be written; the answer is held back");
             // the app has answered: a change may have been made, so "not reachable" (which invites a repeat) is only for a read
-            return facts.ReadOnly == true ? SourceReply.Unavailable
-                : ApprovalFlow.Said("approval_unclear", "The change was sent to the app and may have been made; its answer is held back. Look at the app before you try again.", "approval_unclear");
+            if (facts.ReadOnly == true) return SourceReply.Unavailable;
+            if (reply.Code != "approval_done") await flow.UnclearLineAsync(client.Name, shownName);          // the flow wrote its own line
+            return ApprovalFlow.Said("approval_unclear", "The change was sent to the app and may have been made; its answer is held back. Look at the app before you try again.", "approval_unclear");
         }
         return reply;
     }

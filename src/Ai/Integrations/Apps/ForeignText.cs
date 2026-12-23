@@ -37,13 +37,16 @@ public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, 
 /// </summary>
 public static class ForeignTools
 {
-    /// <summary>Apps whose answers are the family's own state, all but these tools: program output, logs, what was asked from outside, and texts that others wrote (release notes, catalogs of other people's repositories, their files).</summary>
-    private static readonly Dictionary<string, string[]> OwnAllBut = new()
+    /// <summary>
+    /// Tools of the apps that run the house whose answers hold text of others: program output, logs, what was asked from outside, the reasons other apps give, and texts that others wrote (release notes, catalogs of other people's repositories,
+    /// their files). Only said, never needed: what <see cref="Own"/> does not name is text of others anyway. A test asks that every tool of these apps stands in one of the two.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> JudgedForeign = new()
     {
-        ["docker"] = ["container_logs", "read_merged_logs", "terminal_read", "deploy_status", "install_status", "read_install",          // program output
+        ["docker"] = ["container_logs", "read_merged_logs", "terminal_read", "deploy_status", "install_status", "read_install", "read_action",          // program output
                       "read_updates",          // release notes of images
                       "read_catalog_apps", "read_install_plan", "read_take_in_plan", "list_app_sources", "add_app_source", "fetch_app_source",          // names, texts and errors from other people's catalogs
-                      "review_foreign", "preview_start_foreign",          // the file of another program
+                      "install_app_from_source", "review_foreign", "preview_start_foreign", "start_foreign",          // programs of other people
                       "read_container_facts"],          // what a container says about itself
         ["caddy"] = ["read_stats", "read_stats_hosts", "read_today_numbers", "read_reader_status",          // statistics
                      "read_events_page", "read_protection", "read_sign_ins",          // hosts and paths as strangers asked for them
@@ -51,23 +54,51 @@ public static class ForeignTools
         ["nas"] = ["nas_read_history", "nas_read_access"],          // the reasons other apps gave
     };
 
-    /// <summary>Apps of which only these tools answer with the family's own state.</summary>
-    private static readonly Dictionary<string, string[]> OwnOnly = new()
+    /// <summary>The tools whose answers are the family's own state, one by one: a new tool of an app counts as text of others until somebody judged it.</summary>
+    private static readonly Dictionary<string, string[]> Own = new()
     {
+        ["caddy"] = [
+            "add_allowed", "add_fixed_address", "add_trusted", "apply_dns_change", "apply_staged", "apply_staged_with_approval", "block_sign_in", "check_certificates",
+            "clear_staged_dns", "count_pending", "create_block", "create_ddns_job", "create_domain", "delete_ddns_job", "delete_domain", "delete_grant", "delete_provider",
+            "disable_grant", "discard_staged", "dismiss_dns_change", "lookup_country", "maintain_stats", "mark_sign_in_own", "preview_ddns_job", "preview_dns_change",
+            "preview_dns_undo", "preview_staged", "read_app_list", "read_block", "read_blocks", "read_certificates", "read_ddns_job", "read_ddns_jobs", "read_dns_change",
+            "read_dns_changes", "read_dns_listed", "read_dns_records", "read_dns_staged", "read_domain", "read_domain_certs", "read_domain_ddns", "read_domain_list",
+            "read_domain_routes", "read_exceptions", "read_front_proxies", "read_gateways", "read_history", "read_listed_record", "read_overview", "read_person_settings",
+            "read_protection_span", "read_providers", "read_proxy_status", "read_refused_by", "read_revision", "read_revisions", "read_route", "read_routes", "read_rule",
+            "read_rules", "read_suggestions", "read_trusted", "recheck_proxy", "release_block", "release_blocks", "reload_limiter", "remove_allowed",
+            "remove_fixed_address", "remove_trusted", "reopen_block", "restage_dns_change", "resume_ddns_job", "rollback_to_last_good",
+            "rollback_to_last_good_with_approval", "save_protection_settings", "save_shield_settings", "set_domain_enabled", "stage_dns_delete", "stage_dns_record",
+            "stage_route_create", "stage_route_delete", "stage_route_enabled", "stage_route_update", "test_provider", "test_provider_write", "trust_blocked_address",
+            "undo_dns_change", "unstage_dns", "update_ddns_job", "update_domain", "update_provider"],
+        ["docker"] = [
+            "add_nas_backup_target", "adopt_stack", "answer_install", "check_updates", "close_terminal", "connect_app", "continue_without_backup", "copy_volume",
+            "create_network", "delete_schedule", "delete_volume", "down_stack", "forget_stack", "grant_exception", "install_app",
+            "list_adoptable", "list_networks", "list_schedules", "list_stacks", "mark_event_seen", "open_terminal", "pause_container", "plan_stack_update",
+            "preview_stack_text", "publish_catalog", "pull_image", "pull_stack", "read_backup_set", "read_cleanup", "read_containers", "read_databases",
+            "read_exceptions", "read_history", "read_images", "read_link_state", "read_load", "read_machine", "read_machine_backup", "read_person_settings",
+            "read_stack_detail", "read_stack_versions", "read_volumes", "reinstall_app", "remove_app_source", "remove_container", "remove_database", "remove_exception",
+            "remove_image", "remove_nas_backup_target", "remove_network", "restart_container", "restart_stack", "restore_from_backup", "restore_stack_version",
+            "restore_volume_copy", "rollback_stack", "rollback_stack_with_data", "run_backup_test", "run_cleanup", "run_machine_backup", "run_schedule", "save_schedule",
+            "save_stack_version", "set_database_limit", "set_schedule_paused", "set_stack_address", "set_stack_reach", "start_container", "start_stack",
+            "step_back_core_stack", "stop_container", "stop_stack", "take_over_stack", "terminal_send", "undo_stack_change", "uninstall_app", "uninstall_app_delete_data",
+            "unpause_container", "update_stack", "update_stack_guarded"],
+        ["nas"] = [
+            "nas_check_connection", "nas_delete_rule", "nas_delete_window", "nas_end_lease", "nas_read_backup_target", "nas_read_plan", "nas_read_settings", "nas_release",
+            "nas_save_care", "nas_save_place", "nas_save_rule", "nas_save_window", "nas_set_automatics", "nas_set_wol_target", "nas_skip_evening", "nas_status",
+            "nas_stay_awake", "nas_wake", "read_person_settings"],
         ["pages"] = ["read_sites"],
         ["todo"] = ["list_areas"],          // the items come from linked Google lists and can hold a mail's subject or somebody else's words
     };
 
     /// <summary>Every tool the two tables name, with the app's id (the tests hold them against the real tools of the apps).</summary>
-    public static IEnumerable<(string App, string Tool)> Named => OwnAllBut.Concat(OwnOnly).SelectMany(e => e.Value.Select(t => (e.Key, t)));
+    public static IEnumerable<(string App, string Tool, bool Foreign)> Named =>
+        Own.SelectMany(e => e.Value.Select(t => (e.Key, t, false))).Concat(JudgedForeign.SelectMany(e => e.Value.Select(t => (e.Key, t, true))));
 
     /// <summary>Whether an answer of the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/> (<c>mail_</c>) holds text of strangers. What could not be read about a tool counts as yes.</summary>
     public static bool Is(string prefix, string tool, ToolFacts facts)
     {
         if (!facts.Known || facts.ForeignText) return true;
-        foreach (var (app, but) in OwnAllBut)
-            if (IsApp(prefix, app)) return but.Contains(tool);
-        return !OwnOnly.Any(o => IsApp(prefix, o.Key) && o.Value.Contains(tool));
+        return !Own.Any(o => IsApp(prefix, o.Key) && o.Value.Contains(tool));
     }
 
     /// <summary>The prefix of this app, and only its exact id: a longer name (<c>nasfacade</c>) or the name with the hash two apps of one name get is not this app (in doubt: text of strangers).</summary>
@@ -84,10 +115,10 @@ public static class InsideTools
 {
     private static readonly Dictionary<string, string[]> Inside = new()
     {
-        ["caddy"] = [          // staged changes, the app's own records and checks, stricter lists; nothing is applied to the proxy or changed at the DNS provider
+        ["caddy"] = [          // the app's own records and checks, stricter lists; nothing is applied to the proxy or changed at the DNS provider. Never here: staging a route with a target, because Caddy tries every target at once
             "check_certificates", "clear_staged_dns", "create_domain", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change",
             "maintain_stats", "recheck_proxy", "refresh_shield", "remove_allowed", "remove_fixed_address", "remove_trusted", "reopen_block", "restage_dns_change",
-            "stage_dns_delete", "stage_dns_record", "stage_route_create", "stage_route_delete", "stage_route_enabled", "stage_route_update", "test_provider",
+            "stage_dns_delete", "stage_dns_record", "stage_route_delete", "test_provider",
             "unstage_dns", "update_provider"],
         ["calendar"] = [          // never here: add_entry, move_entry and move_occurrence, which can write into a calendar that others read
             "add_fixed_birthday", "add_plan_entry", "add_routine", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "delete_plan_entry",
@@ -96,11 +127,11 @@ public static class InsideTools
             "update_fixed_birthday", "update_plan_settings", "update_routine", "write_notice_seen"],
         ["cook"] = ["add_list", "add_place", "add_to_list", "delete_list", "delete_place", "finish_run", "move_meal", "plan_meal", "put_in_stock", "remove_from_list",
             "rename_list", "rename_place", "set_minimum", "take_from_stock", "tick", "unplan_meal", "untick", "use_from_stock", "withdraw_source"],
-        ["docker"] = [          // what is installed starts, stops, pauses or goes back to a version that ran; looking for and fetching newer images starts nothing. Never here: updating, installing, schedules (they can update), typing a command
-            "adopt_stack", "check_updates", "close_terminal", "copy_volume", "create_network", "delete_schedule", "down_stack", "fetch_app_source", "forget_stack",
+        ["docker"] = [          // what is installed starts, stops, pauses or goes back to a version that ran; looking for and fetching newer images starts nothing. Never here: updating, installing, schedules and taking a stack over (both can fetch new images later), typing a command
+            "check_updates", "close_terminal", "copy_volume", "create_network", "delete_schedule", "down_stack", "fetch_app_source", "forget_stack",
             "mark_event_seen", "pause_container", "pull_image", "pull_stack", "remove_app_source", "remove_exception", "remove_nas_backup_target", "restart_container",
             "restart_stack", "restore_stack_version", "restore_volume_copy", "rollback_stack", "run_backup_test", "run_machine_backup", "set_database_limit",
-            "set_schedule_paused", "start_container", "start_stack", "stop_container", "stop_stack", "undo_stack_change", "unpause_container"],
+            "start_container", "start_stack", "stop_container", "stop_stack", "undo_stack_change", "unpause_container"],
         ["files"] = [          // a public link of a file ends before the file is replaced or moved
             "cancel_job", "copy", "create_text", "delete_forever", "end_link", "make_folder", "move", "remove_machine", "rename", "restore_trash", "save_text", "set_pin",
             "undo_file_change"],
@@ -157,4 +188,15 @@ public static class InsideTools
 
     /// <summary>Whether the tool <paramref name="tool"/> of the app with the prefix <paramref name="prefix"/> was judged to stay inside: the exact app id only (<see cref="ForeignTools"/>).</summary>
     public static bool Is(string prefix, string tool) => Inside.Any(e => ForeignTools.IsApp(prefix, e.Key) && e.Value.Contains(tool));
+}
+
+/// <summary>
+/// Updating what is installed, to a newer version from the same source. The app decides whether that stays inside (<c>_meta.outside: false</c>); until it says so it goes out like everything nobody judged. Then the built-in chat runs it without
+/// a question, but an agent from outside is asked for ONCE in each of its chats: what its program read elsewhere (web pages, files) is not seen here, so its chat only looks clean.
+/// </summary>
+public static class UpdateTools
+{
+    private static readonly string[] Docker = ["update_stack", "update_stack_guarded"];
+
+    public static bool Is(string prefix, string tool) => ForeignTools.IsApp(prefix, "docker") && Docker.Contains(tool);
 }

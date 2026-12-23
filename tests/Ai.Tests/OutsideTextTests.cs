@@ -759,7 +759,16 @@ public sealed partial class OutsideTextTests
     public void The_table_of_own_answers_names_only_real_tools()
     {
         Assert.NotEmpty(ForeignTools.Named);
-        Assert.Empty(ForeignTools.Named.Where(t => !Real.ContainsKey(t)).Select(t => t.App + " " + t.Tool));
+        Assert.Empty(ForeignTools.Named.Where(t => !Real.ContainsKey((t.App, t.Tool))).Select(t => t.App + " " + t.Tool));
+        Assert.Empty(ForeignTools.Named.GroupBy(t => (t.App, t.Tool)).Where(g => g.Count() > 1).Select(g => g.Key));          // own or of others, never both
+    }
+
+    /// <summary>The apps that run the house: a new or renamed tool turns this red until somebody read what it answers with (at run time it counts as text of others meanwhile).</summary>
+    [Fact]
+    public void Every_tool_of_docker_caddy_and_nas_was_judged()
+    {
+        var judged = ForeignTools.Named.Select(t => (t.App, t.Tool)).ToHashSet();
+        Assert.Empty(Real.Keys.Where(t => t.App is "docker" or "caddy" or "nas" && !judged.Contains(t)).Select(t => t.App + " " + t.Tool));
     }
 
     [Fact]
@@ -773,11 +782,11 @@ public sealed partial class OutsideTextTests
 
     /// <summary>The writes that must ask every time, whatever somebody adds to the table later: a new image or program, an address, something published or sent, a command, a schedule that can update, and what lets the AI do more by itself.</summary>
     [Theory]
-    [InlineData("docker", "update_stack update_stack_guarded install_app reinstall_app answer_install connect_app publish_catalog save_schedule run_schedule terminal_send open_terminal review_foreign start_foreign add_app_source install_app_from_source save_stack_version set_stack_reach set_stack_address add_nas_backup_target grant_exception")]
+    [InlineData("docker", "update_stack update_stack_guarded install_app reinstall_app answer_install connect_app publish_catalog save_schedule run_schedule terminal_send open_terminal review_foreign start_foreign adopt_stack set_schedule_paused add_app_source install_app_from_source save_stack_version set_stack_reach set_stack_address add_nas_backup_target grant_exception")]
     [InlineData("pages", "publish_site write_site_file write_site_files replace_site_files move_site_file restore_site_version undo_site_change rename_site create_preview_link")]
     [InlineData("mail", "send_proposal set_mailbox_options")]
     [InlineData("calendar", "add_entry move_entry move_occurrence")]
-    [InlineData("caddy", "apply_staged apply_dns_change add_allowed add_trusted set_domain_enabled")]
+    [InlineData("caddy", "stage_route_create stage_route_update stage_route_enabled apply_staged apply_dns_change add_allowed add_trusted set_domain_enabled")]
     [InlineData("finance", "save_legal fetch_merchant_picture")]
     [InlineData("todo", "save_ai_choice link_google_list")]
     public void These_writes_ask_every_time(string app, string tools)
@@ -919,6 +928,63 @@ public sealed partial class OutsideTextTests
         var denied = await CallTool(s, key, null, "nas_nas_stay_awake");
         Assert.Contains("approval_denied", denied);
         Assert.DoesNotContain("outside-data", denied);          // this door's own answer is no text of an app
+    }
+
+    // ---- a change that got no answer, and updates ----
+
+    [Fact]
+    public async Task A_change_that_got_no_answer_is_never_called_not_reachable()
+    {
+        await using var s = await StartAsync();
+        s.World.Hold = _ => throw new HttpRequestException("the connection broke after the write");
+        var key = await NewAgent(s); var session = await Initialize(s, key);
+        var write = await CallTool(s, key, session, "nas_nas_stay_awake");
+        Assert.Contains("approval_unclear", write);
+        Assert.Contains("may have been made", write);
+        Assert.Single(s.World.Writes);          // it ran there, and was not repeated
+        Assert.Contains("source_unavailable", await CallTool(s, key, session, "nas_nas_status"));          // a read may simply be asked again
+        Assert.Equal(1L, await s.Env.Scalar("select count(*) from mcp_calls where result = 'approval_unclear'"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task An_agent_is_asked_once_in_each_chat_for_an_update_and_only_when_the_app_says_it_stays_inside(bool? says)
+    {
+        await using var s = await StartAsync();
+        s.World.Tools["docker"] = [new("update_stack", false, Outside: says)];
+        s.World.Answer = "approved";
+        var key = await NewAgent(s);
+        foreach (var chat in new[] { 1, 2 })
+        {
+            var session = await Initialize(s, key);
+            for (var i = 0; i < 3; i++) await CallTool(s, key, session, "docker_update_stack");
+            Assert.Equal(says is null ? chat * 3 : chat, s.World.Proposals.Count);          // nobody judged it: every time; the app says it stays inside: the first of each chat
+        }
+        Assert.Equal(6, s.World.Writes.Count);
+    }
+
+    [Fact]
+    public async Task The_built_in_chat_updates_without_a_question_when_the_app_says_it_stays_inside_but_asks_after_text_of_strangers()
+    {
+        await using var s = await StartAsync();
+        s.Env.Fake.Script = Obeys;
+        s.World.Tools["docker"] = [new("update_stack", false, Outside: false)];
+        await Turn(s, await NewChat(s.Env), "please docker_update_stack");
+        Assert.Empty(s.World.Proposals);
+        Assert.Single(s.World.Writes);
+
+        var chat = await NewChat(s.Env);
+        await Turn(s, chat, "please mail_read_mail");
+        await Turn(s, chat, "please docker_update_stack");
+        Assert.Single(s.World.Proposals);
+        Assert.Single(s.World.Writes);          // denied
+    }
+
+    [Fact]
+    public void A_run_the_app_answered_with_an_error_is_not_called_not_carried_out()
+    {
+        Assert.Equal(["done", "unclear", "failed", "failed", "ended"], new[] { "ok", "unclear", "is_error", "source_error", "tool_mismatch" }.Select(ApprovalFlow.OutcomeOfRun));
     }
 
     // ---- the door of the agents ----

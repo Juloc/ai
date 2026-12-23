@@ -120,6 +120,9 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         return new SourceReply(JsonDocument.Parse(ms.ToArray()).RootElement.Clone(), null, resultCode, true);
     }
 
+    /// <summary>The history line of a change that was sent without an approval and whose end is not known.</summary>
+    public Task UnclearLineAsync(string client, string tool) => Line(client, tool, "approval_unclear");
+
     private async Task Line(string client, string tool, string code)
     {
         try { await audit.AddAsync(client, tool, code, CancellationToken.None); }
@@ -130,7 +133,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
     public static string? OutcomeOf(string? state) => state switch { "denied" => "denied", "expired" => "expired", "done" => "done", "failed" => "unclear", "used" or "waiting" or "approved" => null, _ => "ended" };
 
     /// <summary>The outcome of a run by the short end code JulOS was told. Pure.</summary>
-    public static string OutcomeOfRun(string endCode) => endCode switch { "ok" => "done", "unclear" => "unclear", _ => "ended" };
+    public static string OutcomeOfRun(string endCode) => endCode switch { "ok" => "done", "unclear" => "unclear", "is_error" or "source_error" => "failed", _ => "ended" };
 
     /// <summary>Keeps how a request ended. A failure to write it never changes what happened or what the agent is told.</summary>
     private async Task Ended(Guid id, McpClient client, string tool, string? outcome)
@@ -266,6 +269,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         var row = await store.GetAsync(id, none);          // read BEFORE the outcome: whoever removes the row has written the outcome first
         var outcome = await store.OutcomeAsync(client.Id, id, none);
         if (outcome?.Outcome == "done") return DoneElsewhere();
+        if (outcome?.Outcome == "failed") return Said("approval_unclear", "The person allowed it, another call sent it to the app, and the app answered with an error. Look at the app before you try again.", "approval_unclear");
         if (outcome?.Outcome == "unclear" || outcome is null && row is null) return NotKnown();
         if (outcome is null && row!.State is not ("cancel" or "expiring" or "expired")) return Running(id);
         await Line(client.Name, shownName, "approval_ended");
@@ -426,6 +430,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             "done" => "It was done.",
             "denied" => "The person did not allow it. Nothing was done.",
             "expired" => "It expired before it was run. Nothing was done.",
+            "failed" => "It was sent to the app, and the app answered with an error: look at the app before trying again.",
             "unclear" => "It is not known whether it was done: look at the app before trying again.",
             _ => "The request ended without being carried out.",
         };

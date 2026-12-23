@@ -155,6 +155,18 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
             ct, clientId, source, foreign, at, time.GetUtcNow() - ClientLife);
     }
 
+    /// <summary>Whether the person allowed an update in this chat of an agent before (<see cref="UpdateTools"/>). Without a session: never.</summary>
+    public async Task<bool> UpdateAllowedAsync(MarkScope scope, CancellationToken ct) =>
+        scope.Session is { } session && await data.Write.ScalarAsync<long>("select count(*) from mcp_chats where client_id = $1 and chat = $2 and updates_allowed_at is not null", ct, scope.ClientId, session) > 0;
+
+    /// <summary>The person allowed an update in this chat and it was carried out: the next ones follow the access the person gave the agent.</summary>
+    public async Task AllowUpdatesAsync(MarkScope scope)
+    {
+        if (scope.Session is not { } session) return;
+        try { await data.Write.ExecAsync("update mcp_chats set updates_allowed_at = $3 where client_id = $1 and chat = $2 and updates_allowed_at is null", CancellationToken.None, scope.ClientId, session, time.GetUtcNow()); }
+        catch (Npgsql.NpgsqlException) { }          // it asks once more
+    }
+
     private sealed record Kept(string[] Foreign, string[] Read, DateTimeOffset? ForeignAt, DateTimeOffset? ReadAt);
 
     private static Kept Row(Npgsql.NpgsqlDataReader r, bool times) =>
