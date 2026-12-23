@@ -49,7 +49,7 @@ public sealed class ApprovalWorker(McpApprovalStore store, JulosStatements julos
             ct.ThrowIfCancellationRequested();
             await LookAsync(row, ct);
         }
-        await store.PurgeOutcomesAsync(ct);
+        if (!ct.IsCancellationRequested) await store.PurgeOutcomesAsync(ct);
         if (!ct.IsCancellationRequested) await cards.RunOnceAsync(Abandoned(SuggestionRules.RunningStale), ct);          // the suggestion cards JulOS holds for a person's approval go the same steps (docs/SUGGEST-PLAN.md); not when the app is stopping: the begun run above was finished, a turn that has not begun is left for the next start
     }
 

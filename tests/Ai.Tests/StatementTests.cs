@@ -272,12 +272,12 @@ public sealed class StatementTests
         Assert.Equal(["notes_read_items", "notes_add_item", "notes_purge_items", "notes_delete_item", McpRules.ApprovalWaitTool], ToolNames(list).Where(n => !n.StartsWith("julos.")).ToArray());   // a name too long or not a name is left out
         for (var i = 0; i < 3; i++) Assert.False((await J(await Rpc(s.S, CallJson("notes_read_items", """{"search":"a"}""")))).GetProperty("result").GetProperty("isError").GetBoolean());
 
-        // one statement per request, never the same twice (the fake app refuses a statement it has seen: all seven requests got through): one for the list, and for every call the app's list again (what it says about the tool) and the call
+        // one statement per request, never the same twice (the fake app refuses a statement it has seen: all four requests got through): one for the list, whose facts serve the calls of the next minute, and one for every call
         var statements = world.App.Select(c => c.Statement).ToList();
-        Assert.Equal(7, statements.Count);
-        Assert.Equal(7, statements.Distinct().Count());
+        Assert.Equal(4, statements.Count);
+        Assert.Equal(4, statements.Distinct().Count());
         var asked = world.Julos.Where(c => c.Path.EndsWith("/statement")).ToList();
-        Assert.Equal(["tools/list", "tools/list", "read_items", "tools/list", "read_items", "tools/list", "read_items"], asked.Select(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString()));
+        Assert.Equal(["tools/list", "read_items", "read_items", "read_items"], asked.Select(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString()));
         Assert.Equal("tools/list", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("tool").GetString());          // the method is the tool, the params are the arguments
         Assert.Equal("""{"all":true}""", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("arguments").GetRawText());          // the door lists every tool: the params say so, and the app gets the same text
         Assert.All(asked.Where(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString() == "read_items"), c => Assert.Equal("""{"search":"a"}""", JsonDocument.Parse(c.Body).RootElement.GetProperty("arguments").GetRawText()));
@@ -663,7 +663,7 @@ public sealed class StatementTests
     /// <summary>A request as a process that died left it: the row of this app and the request at JulOS.</summary>
     private static async Task<Proposal> LeftBehindAsync(Setup s, string state)
     {
-        var p = new Proposal { Tool = "add_item", Args = """{"title":"left"}""", Danger = "routine" };
+        var p = new Proposal { Tool = "add_item", Args = """{"title":"left"}""", Danger = "routine", Owner = s.Client.Id.ToString() };
         s.World.Proposals[p.Id] = p;
         await s.Env.Svc<McpApprovalStore>().AddAsync(p.Id, s.Client, s.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
         await s.Env.Exec("update mcp_approvals set state = $2 where id = $1", p.Id, state);

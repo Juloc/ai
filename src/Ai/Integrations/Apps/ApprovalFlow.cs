@@ -322,8 +322,8 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             while (true)
             {
                 var started = time.GetUtcNow();
+                var row = await store.GetAsync(request, leave.Token);          // read BEFORE the outcome: whoever removes the row has written the outcome first
                 if (await store.OutcomeAsync(client.Id, request, leave.Token) is { } outcome) return Outcome(outcome);
-                var row = await store.GetAsync(request, leave.Token);
                 if (row is not null && row.ClientId != client.Id) return Said("unknown_request", "This client has no such request.", "ok");
                 var left = (int)Math.Clamp((until - started).TotalSeconds, 0, timing.PollSeconds);
                 var answer = await julos.StateAsync(who, request, left, leave.Token);
@@ -332,7 +332,8 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                     return await store.OutcomeAsync(client.Id, request, leave.Token) is { } late ? Outcome(late) : Said("unknown_request", "JulOS does not know this request for this client.", "ok");
                 // while this app still carries the request (it waits, its caller left, or it is being run) the answer waits for how it ends, not only for JulOS's yes
                 var carried = row is { State: "waiting" or "gone" or "taking" };
-                if (answer.Ok && (answer.Value!.State != "waiting" && !carried || time.GetUtcNow() >= until)) return State(request, answer.Value);
+                if (answer.Ok && (answer.Value!.State != "waiting" && !carried || time.GetUtcNow() >= until))
+                    return await store.OutcomeAsync(client.Id, request, leave.Token) is { } now ? Outcome(now) : State(request, answer.Value);
                 if (!answer.Ok && time.GetUtcNow() >= until) return Said("source_unavailable", "JulOS could not be reached.", "source_unavailable");
                 if (progress is not null && time.GetUtcNow() - lastReport >= timing.ProgressEvery) { lastReport = time.GetUtcNow(); await progress.ReportAsync($"Waiting for the person to answer request {request} ({++turn})", ct); }
                 if (time.GetUtcNow() - started < timing.Gap) await Task.Delay(timing.Gap, time, leave.Token);
