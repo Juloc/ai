@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.15 (2026-12-23, dev release)
+
+- Base 2.0.1-dev.77. No database change of this app since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.
 - A change that may still run or has run is no longer reported as "not reachable": JulOS away during a wait says the request is still open, and a held-back answer of a change says it may have been made. Eine offene oder gemachte Änderung heißt nicht mehr "nicht erreichbar".
 - For developers: a test holds the gateway's tool tables against the real tool names of the apps (`scripts/app-tools.sh`). Ein Test prüft die Werkzeugnamen.
 - The history of the NAS counts as text of others again: it was named wrongly and did not. Der NAS-Verlauf gilt jetzt wirklich als fremder Text.
