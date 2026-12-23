@@ -55,6 +55,7 @@ public sealed class StatementTests
         public bool AppBreaksAfterWriting;                             // the app writes, then the answer never arrives
         private int _n;
 
+        public bool StateFails;                                        // JulOS does not answer a look at a request
         public bool ChatEndFails;
         public (int Status, string Code)? ProposalRefusal;            // JulOS refuses the next proposals with this
         public bool ListLimited;                                       // the app's door takes no more calls for now: 429 for its tool list
@@ -143,6 +144,7 @@ public sealed class StatementTests
             if (!Proposals.TryGetValue(Guid.Parse(parts[0]), out var one) || one.Owner is { } owner && (!req.Headers.TryGetValues("X-Tool-Client", out var asks) || asks.Single() != owner)) return Fail(404, "not_found");
             if (parts.Length == 1)
             {
+                if (StateFails) return Fail(500, "boom");
                 if (int.TryParse(System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query)["wait"], out var wait) && wait > 0 && one.State == "waiting")
                     await Task.WhenAny(one.Changed.Task, Task.Delay(40, ct));          // the long poll, short in a test
                 return Json(HttpStatusCode.OK, $$"""{"state":"{{one.State}}","gone":{{(one.Gone ? "true" : "false")}}}""");
@@ -912,6 +914,18 @@ public sealed class StatementTests
     }
 
     // ---------------------------------------------------------------- review fixes
+
+    [Fact]
+    public async Task JulOS_away_too_long_inside_a_wait_is_answered_as_still_open()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.GiveUpAfter = TimeSpan.FromMilliseconds(200))); var (env, world) = (s.S.Env, s.S.World);
+        var (call, p) = await WaitingWriteAsync(s.S);
+        world.StateFails = true;
+        var told = ResultText(await J(await call));
+        Assert.Contains("approval_open", told);
+        Assert.Contains(p.Id.ToString(), told);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_approvals where id = $1", p.Id));          // the worker looks after it
+    }
 
     // ---------------------------------------------------------------- two equal calls
 

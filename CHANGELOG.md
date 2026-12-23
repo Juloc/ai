@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A change that may still run or has run is no longer reported as "not reachable": JulOS away during a wait says the request is still open, and a held-back answer of a change says it may have been made. Eine offene oder gemachte Änderung heißt nicht mehr "nicht erreichbar".
 - For developers: a test holds the gateway's tool tables against the real tool names of the apps (`scripts/app-tools.sh`). Ein Test prüft die Werkzeugnamen.
 - The history of the NAS counts as text of others again: it was named wrongly and did not. Der NAS-Verlauf gilt jetzt wirklich als fremder Text.
 - When the same change is asked twice at once, the second call now hears that it is being carried out (or how it ended), never "nothing was done", and it no longer removes the first call's request. Zwei gleiche Aufrufe: der zweite hört, dass es läuft, nie "nichts passiert".

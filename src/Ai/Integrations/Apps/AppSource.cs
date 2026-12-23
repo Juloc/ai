@@ -324,7 +324,9 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         catch (Exception e) when (e is Npgsql.NpgsqlException or InvalidOperationException)
         {
             log.LogError(e, "Apps: the mark of a chat could not be written; the answer is held back");
-            return SourceReply.Unavailable;
+            // the app has answered: a change may have been made, so "not reachable" (which invites a repeat) is only for a read
+            return facts.ReadOnly == true ? SourceReply.Unavailable
+                : ApprovalFlow.Said("approval_unclear", "The change was sent to the app and may have been made; its answer is held back. Look at the app before you try again.", "approval_unclear");
         }
         return reply;
     }

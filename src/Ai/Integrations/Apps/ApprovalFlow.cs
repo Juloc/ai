@@ -193,7 +193,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 if (ct.IsCancellationRequested) throw;
                 return StillOpen(id);
             }
-            if (state is null) { await GoneAsync(who, id); await Line(client.Name, shownName, "approval_gone"); return SourceReply.Unavailable; }          // JulOS was away too long: the request stays, the worker looks after it
+            if (state is null) { await GoneAsync(who, id); await Line(client.Name, shownName, "approval_gone"); return StillOpen(id); }          // JulOS was away too long: the request stays open, the worker looks after it
             if (state.State == ExpiredCode)
             {
                 // too old: ended at JulOS like a cancelled one, nothing is run. When JulOS did not take the end the row stays as a mark (the worker tells it again), so a re-ask with the same id runs nothing here

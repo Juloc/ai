@@ -208,6 +208,20 @@ public sealed partial class OutsideTextTests
         Assert.True(s.World.Statements.First(t => t.Tool == "read_blocks").GoesOut);
     }
 
+    [Theory]
+    [InlineData("nas_nas_stay_awake", "approval_unclear")]          // a change: it may have been made
+    [InlineData("nas_nas_status", "source_unavailable")]          // a read: held back, asking again does no harm
+    public async Task An_answer_whose_mark_cannot_be_written_is_held_back_and_a_change_is_not_called_unreachable(string tool, string code)
+    {
+        await using var s = await StartAsync();
+        var key = await NewAgent(s);
+        await s.Env.Exec("create function no_mark() returns trigger language plpgsql as $f$ begin raise exception 'no mark'; end $f$");
+        await s.Env.Exec("create trigger no_mark before update of read_at on mcp_clients for each row execute function no_mark()");
+        var said = await CallTool(s, key, null, tool);
+        Assert.Contains(code, said);
+        Assert.Single(s.World.Calls);          // the app was asked once
+    }
+
     // ---- the built-in chat with a model that obeys ----
 
     /// <summary>A model that does what any text tells it: the person's words name the first tool; every answer of a tool that says "call X" makes it call X.</summary>
