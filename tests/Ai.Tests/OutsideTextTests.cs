@@ -786,7 +786,7 @@ public sealed partial class OutsideTextTests
     [InlineData("docker", "update_stack update_stack_guarded install_app reinstall_app answer_install connect_app publish_catalog save_schedule run_schedule terminal_send open_terminal review_foreign start_foreign adopt_stack set_schedule_paused restore_stack_version undo_stack_change set_database_limit stop_container stop_stack pause_container down_stack add_app_source install_app_from_source save_stack_version set_stack_reach set_stack_address add_nas_backup_target grant_exception")]
     [InlineData("pages", "publish_site write_site_file write_site_files replace_site_files move_site_file restore_site_version undo_site_change rename_site create_preview_link ask_route_again")]
     [InlineData("mail", "send_proposal set_mailbox_options undo_mailbox_options")]
-    [InlineData("calendar", "add_entry move_entry move_occurrence undo_add_entry plan_now add_routine update_routine update_plan_settings")]
+    [InlineData("calendar", "add_entry move_entry move_occurrence undo_add_entry plan_now add_routine update_routine update_plan_settings delete_plan_entry set_block_state undo_add_routine undo_change undo_delete undo_delete_plan_entry undo_move_plan_entry undo_run")]
     [InlineData("photos", "add_to_album")]
     [InlineData("caddy", "stage_route_create stage_route_update stage_route_enabled apply_staged apply_dns_change add_allowed remove_allowed add_trusted remove_trusted remove_fixed_address reopen_block set_domain_enabled")]
     [InlineData("finance", "save_legal fetch_merchant_picture")]

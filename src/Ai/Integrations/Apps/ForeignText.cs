@@ -119,10 +119,9 @@ public static class InsideTools
             "check_certificates", "clear_staged_dns", "create_domain", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change",
             "maintain_stats", "recheck_proxy", "refresh_shield", "restage_dns_change", "stage_dns_delete", "stage_dns_record", "stage_route_delete", "test_provider",
             "unstage_dns", "update_provider"],
-        ["calendar"] = [          // never here: what writes into a calendar at Google (add_entry, move_entry, the planner), until the app says that the person gave that calendar to the AI
-            "add_fixed_birthday", "add_plan_entry", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "delete_plan_entry", "move_plan_entry",
-            "recreate_own_calendar", "refresh_fixed_source", "refresh_google_calendars", "send_as_task", "set_block_state", "sync_google_now", "undo_add_routine",
-            "undo_change", "undo_delete", "undo_delete_plan_entry", "undo_move_plan_entry", "undo_run", "update_fixed_birthday", "write_notice_seen"],
+        ["calendar"] = [          // never here: deleting, and what writes into a calendar at Google (add_entry, move_entry, the planner, taking a change back), until the app says that the person gave that calendar to the AI
+            "add_fixed_birthday", "add_plan_entry", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "move_plan_entry", "recreate_own_calendar",
+            "refresh_fixed_source", "refresh_google_calendars", "send_as_task", "sync_google_now", "update_fixed_birthday", "write_notice_seen"],
         ["cook"] = ["add_list", "add_place", "add_to_list", "delete_list", "delete_place", "finish_run", "move_meal", "plan_meal", "put_in_stock", "remove_from_list",
             "rename_list", "rename_place", "set_minimum", "take_from_stock", "tick", "unplan_meal", "untick", "use_from_stock", "withdraw_source"],
         ["docker"] = [          // what is installed starts, starts again, or goes back one version; looking for and fetching newer images starts nothing. Never here: stopping an app (the owner's decision), what rolls out another version, updating, installing, schedules and taking a stack over (both can fetch new images later), typing a command
