@@ -713,7 +713,7 @@ public sealed partial class OutsideTextTests
     [InlineData("caddy_", "read_routes", false)]
     [InlineData("caddy_", "stage_route_update", false)]
     [InlineData("nas_", "nas_status", false)]
-    [InlineData("nas_", "read_history", true)]
+    [InlineData("nas_", "nas_read_history", true)]
     [InlineData("todo_", "list_areas", false)]
     [InlineData("todo_", "list_items", true)]          // items come from linked lists: a mail subject, somebody else's text
     [InlineData("todo_", "read_today", true)]

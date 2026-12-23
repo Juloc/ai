@@ -48,7 +48,7 @@ public static class ForeignTools
         ["caddy"] = ["read_stats", "read_stats_hosts", "read_today_numbers", "read_reader_status",          // statistics
                      "read_events_page", "read_protection", "read_sign_ins",          // hosts and paths as strangers asked for them
                      "read_shield", "refresh_shield"],          // what the outside protection saw and fetched
-        ["nas"] = ["read_history"],
+        ["nas"] = ["nas_read_history"],
     };
 
     /// <summary>Apps of which only these tools answer with the family's own state.</summary>

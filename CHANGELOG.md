@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The history of the NAS counts as text of others again: it was named wrongly and did not. Der NAS-Verlauf gilt jetzt wirklich als fremder Text.
 - When the same change is asked twice at once, the second call now hears that it is being carried out (or how it ended), never "nothing was done", and it no longer removes the first call's request. Zwei gleiche Aufrufe: der zweite hört, dass es läuft, nie "nichts passiert".
 - A change now runs without your button only when somebody judged that it stays inside: a tool whose app says nothing counts as going out unless the AI app's list names it (a new tool counts as going out). Change and sync tools, addresses, installs, publishing and anything to another server ask every time. Eine Änderung läuft nur ohne Knopf, wenn geprüft ist, dass sie drinnen bleibt; sonst fragt sie.
 
