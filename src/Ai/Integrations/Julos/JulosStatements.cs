@@ -111,8 +111,9 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
     /// <summary>
     /// A fresh statement for exactly this call: <paramref name="tool"/> is the tool of the app (or, for <c>initialize</c> and <c>tools/list</c>, the method) and <paramref name="arguments"/> the arguments (or the params), as JSON, the very text the app is
     /// sent next. <paramref name="proposal"/> names an approved request to use up (the statement is then <c>approved</c>). Never a mode in the request.
+    /// <paramref name="goesOut"/>: the tool gives something to the outside (<see cref="ToolFacts.GoesOut"/>). JulOS does not see the list of the app, so it must be told: no earlier yes (chat, session, automatic, freed) then stands for the call.
     /// </summary>
-    public async Task<JulosAnswer<StatementGrant>> StatementAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct)
+    public async Task<JulosAnswer<StatementGrant>> StatementAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct, bool goesOut = false)
     {
         var answer = await SendAsync(client, HttpMethod.Post, "/statement", w =>
         {
@@ -123,6 +124,7 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
                 w.WriteBoolean("outside", true);
                 if (client.Chat is { } chat) w.WriteString("chat", chat);
             }
+            if (goesOut) w.WriteBoolean("goesOut", true);
             if (proposal is { } p) w.WriteString("proposal", p.ToString());
         }, false, ct);
         if (!answer.Ok) return new(null, answer.Code, answer.Status);
@@ -149,9 +151,9 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
 
     /// <summary>
     /// Asks the person to approve a write: JulOS hashes and seals the arguments itself. <paramref name="danger"/> is <c>routine</c> or <c>dangerous</c> (never critical: JulOS refuses it). The preview, the title and the <paramref name="reason"/> (where the push came from, <see cref="ChatMarks.Reason"/>; JulOS shows it as relayed, unchecked) are passed on as text.
-    /// For a card caller (<see cref="ToolClient.ForCard"/>) <paramref name="card"/> is the press: JulOS takes it as the person's yes and answers <c>approved</c> at once (or <c>waiting</c>: over its limit of 30 an hour, the person's switch off, or a dangerous tool).
+    /// For a card caller (<see cref="ToolClient.ForCard"/>) <paramref name="card"/> is the press: JulOS takes it as the person's yes and answers <c>approved</c> at once (or <c>waiting</c>: over its limit of 30 an hour, the person's switch off, a dangerous tool, or one that <paramref name="goesOut"/>).
     /// </summary>
-    public async Task<JulosAnswer<ProposalGrant>> ProposeAsync(ToolClient client, Guid sub, string appOrigin, string tool, string? title, string danger, JsonElement arguments, string? preview, CancellationToken ct, CardConfirmation? card = null, string? reason = null)
+    public async Task<JulosAnswer<ProposalGrant>> ProposeAsync(ToolClient client, Guid sub, string appOrigin, string tool, string? title, string danger, JsonElement arguments, string? preview, CancellationToken ct, CardConfirmation? card = null, string? reason = null, bool goesOut = false)
     {
         if (client.IsCard != (card is not null)) throw new ArgumentException("A card caller proposes with a card confirmation, an agent without one.", nameof(card));
         var answer = await SendAsync(client, HttpMethod.Post, "/proposals", w =>
@@ -163,6 +165,7 @@ public sealed class JulosStatements(McpSourceStore source, ToolHttp http)
             w.WritePropertyName("arguments"); WriteArguments(w, arguments);
             if (preview is not null) w.WriteString("preview", preview);
             if (reason is not null) w.WriteString("reason", reason);
+            if (goesOut) w.WriteBoolean("goesOut", true);
             if (card is not null)
             {
                 w.WriteStartObject("card"); w.WriteString("id", card.Id.ToString());

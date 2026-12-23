@@ -31,7 +31,7 @@ public sealed record AppListed(string Origin, string Name, int Tools, string? Co
 public interface IAppCaller
 {
     /// <summary>One call of the tool <paramref name="tool"/> with a fresh statement for exactly these arguments (<paramref name="proposal"/>: the approved request to use up), and the call of the app with it. Nothing is repeated.</summary>
-    Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct);
+    Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct, bool goesOut = false);
 
 }
 
@@ -261,15 +261,15 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         return (await AppsAsync(ToolClient.Of(client), ct)).FirstOrDefault(a => a.Prefix == split.Prefix) is { } app ? (app, split.Tool) : null;
     }
 
-    public async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct)
+    public async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, string appOrigin, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct, bool goesOut = false)
     {
         var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
-        return app is null ? SourceReply.Unavailable : await CallOnceAsync(client, sub, app, tool, arguments, proposal, ct);
+        return app is null ? SourceReply.Unavailable : await CallOnceAsync(client, sub, app, tool, arguments, proposal, goesOut, ct);
     }
 
-    private async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, AppRef app, string tool, JsonElement arguments, Guid? proposal, CancellationToken ct)
+    private async Task<SourceReply> CallOnceAsync(ToolClient client, Guid sub, AppRef app, string tool, JsonElement arguments, Guid? proposal, bool goesOut, CancellationToken ct)
     {
-        var grant = await julos.StatementAsync(client, sub, app.Origin, tool, arguments, proposal, ct);
+        var grant = await julos.StatementAsync(client, sub, app.Origin, tool, arguments, proposal, ct, goesOut);
         // JulOS gave no answer to the request for the approved statement: it may have used the approval up, so it is not known whether anything can have run. A clear refusal (a code) is clear.
         if (!grant.Ok) return grant.Code == JulosCodes.Unavailable ? (proposal is not null ? SourceReply.NoAnswer : SourceReply.Unavailable) : SourceReply.Refusal(grant.Code!);
         var body = Request("tools/call", w =>
@@ -312,11 +312,11 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         }
 
         SourceReply reply;
-        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), pushed, progress, ct);
+        if (pushed.Count > 0) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, new ApprovalRefusal(ApprovalFlow.NeedsApproval, null), ForApproval(Danger(facts)), facts.GoesOut, pushed, progress, ct);
         else
         {
-            reply = await CallOnceAsync(who, sub, app, tool, arguments, null, ct);
-            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), pushed, progress, ct);
+            reply = await CallOnceAsync(who, sub, app, tool, arguments, null, facts.GoesOut, ct);
+            if (ApprovalFlow.RefusalOf(reply) is { } refusal) reply = await flow.RunAsync(this, client, user, sub, app, tool, shownName, arguments, refusal, ForApproval(Danger(facts)), facts.GoesOut, pushed, progress, ct);
         }
         if (!FromApp(reply)) return reply;
         try { await marks.AddAsync(scope, source, foreign, CancellationToken.None); }
@@ -363,10 +363,13 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         reply.Error is { ValueKind: JsonValueKind.Object } error && error.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
         && data.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString() is "rate_limited" or "busy";
 
-    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
+    public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct) => Danger(await FactsOfAsync(client, sub, appOrigin, tool, ct));
+
+    /// <summary>What the list of the app at this origin says about the tool; <see cref="ToolFacts.Unknown"/> when it could not be read.</summary>
+    public async Task<ToolFacts> FactsOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
     {
         var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
-        return app is null ? DangerUnknown : Danger((await FactsAsync(client, sub, app, tool, ct)).Facts);
+        return app is null ? ToolFacts.Unknown : (await FactsAsync(client, sub, app, tool, ct)).Facts;
     }
 
     /// <summary>The danger the list's facts mean: not known, dangerous (it deletes, or gives something out: <c>_meta.outside</c>), else routine; a wrong "routine" is caught by the app (step_up_needed).</summary>

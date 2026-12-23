@@ -10,6 +10,9 @@ public sealed record ToolFacts(bool? ReadOnly = null, bool Destructive = false, 
 {
     public static readonly ToolFacts Unknown = new();
 
+    /// <summary>What JulOS is told as <c>goesOut</c>: the tool gives something out, or nothing is known about it (in doubt the stricter reading; a read is not held up by it).</summary>
+    public bool GoesOut => Outside || !Known;
+
     /// <summary>The facts of one entry of a tool list. A mark that is there and is not <c>false</c> counts (in doubt the stricter reading).</summary>
     public static ToolFacts Of(JsonElement tool)
     {

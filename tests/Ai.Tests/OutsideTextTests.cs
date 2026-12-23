@@ -30,17 +30,18 @@ public sealed partial class OutsideTextTests
         public Guid Id = Guid.NewGuid();
         public string Tool = "", Args = "", Danger = "", State = "waiting";
         public string? Reason, Preview;
-        public bool Used;
+        public bool Used, GoesOut;
     }
 
     /// <summary>
-    /// JulOS with an AUTOMATIC access (every statement without a proposal has the mode <c>chat</c>: the apps write at once) and the apps of its list, each called with the statement alone. A write tool of an app runs whenever the app is
+    /// JulOS with an AUTOMATIC access (every statement without a proposal has the mode <c>chat</c>: the apps write at once; only for a tool it is told <c>goesOut</c> of it is <c>read</c>, and the app then refuses a write) and the apps of its list, each called with the statement alone. A write tool of an app runs whenever the app is
     /// called: so whatever keeps a write away is this app's own rule.
     /// </summary>
     private sealed class World : HttpMessageHandler
     {
         public readonly ConcurrentQueue<Sent> Calls = new();
         public readonly ConcurrentQueue<Proposal> Proposals = new();
+        public readonly ConcurrentQueue<(string Tool, bool GoesOut)> Statements = new();
         public string Answer = "denied";          // what the person answers
         public readonly ConcurrentDictionary<string, string> Texts = new();          // "app/tool" to the text the tool answers with
         public readonly ConcurrentDictionary<string, string> Errors = new();          // "app/tool" to a JSON-RPC error message instead
@@ -77,10 +78,12 @@ public sealed partial class OutsideTextTests
             using var doc = body.Length == 0 ? null : JsonDocument.Parse(body);
             var root = doc?.RootElement ?? default;
             string? Text(string n) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            bool GoesOut() => root.TryGetProperty("goesOut", out var g) && g.GetBoolean();          // anything but true or false is refused (it throws here)
             if (path == "/apps") return Json("{\"apps\":[" + string.Join(",", Tools.Keys.Select(a => $$"""{"app":"{{a}}","name":"{{a}}","origin":"https://{{a}}.example"}""")) + "]}");
             if (path == "/statement")
             {
-                var mode = "chat";          // automatic: no question
+                Statements.Enqueue((Text("tool")!, GoesOut()));
+                var mode = GoesOut() ? "read" : "chat";          // automatic: no question, but never for what goes out
                 if (Guid.TryParse(Text("proposal"), out var id))
                 {
                     if (Proposals.FirstOrDefault(p => p.Id == id) is not { State: "approved", Used: false } p || p.Tool != Text("tool")) return Json("""{"error":{"code":"approval_not_usable"}}""", HttpStatusCode.Conflict);
@@ -91,7 +94,7 @@ public sealed partial class OutsideTextTests
             }
             if (path == "/proposals")
             {
-                var p = new Proposal { Tool = Text("tool")!, Args = root.GetProperty("arguments").GetRawText(), Danger = Text("danger")!, Reason = Text("reason"), Preview = Text("preview") };
+                var p = new Proposal { Tool = Text("tool")!, Args = root.GetProperty("arguments").GetRawText(), Danger = Text("danger")!, Reason = Text("reason"), Preview = Text("preview"), GoesOut = GoesOut() };
                 p.State = Answer;
                 Proposals.Enqueue(p);
                 return Json($$"""{"proposal":"{{p.Id}}","state":"waiting"}""", HttpStatusCode.Created);
@@ -110,7 +113,10 @@ public sealed partial class OutsideTextTests
             if (call.RootElement.GetProperty("method").GetString() == "tools/list")
                 return Json("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + string.Join(",", Tools[app].Select(Listed)) + "]}}");
             var tool = call.RootElement.GetProperty("params").GetProperty("name").GetString()!;
-            Calls.Enqueue(new Sent(app, tool, statement.RootElement.GetProperty("mode").GetString()!));
+            var mode = statement.RootElement.GetProperty("mode").GetString()!;
+            if (mode == "read" && !Tools[app].Single(t => t.Name == tool).ReadOnly)
+                return Json("""{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"error\":\"approval_needed\",\"message\":\"ask\"}"}],"isError":true}}""");
+            Calls.Enqueue(new Sent(app, tool, mode));
             var key = app + "/" + tool;
             if (Hold is { } hold) await hold(key);
             if (Errors.TryGetValue(key, out var message)) return Json("{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":" + JsonSerializer.Serialize(message) + "}}");
@@ -702,7 +708,29 @@ public sealed partial class OutsideTextTests
         var card = Guid.NewGuid();
         await s.Env.Exec("insert into suggestions (id, user_id, source_kind, source_id, app, tool, title, arguments) values ($1, $2, 'chat', $3, 'https://todo.example', 'gone_tool', 'x', '{}')", card, s.Admin, Guid.NewGuid());
         Assert.True((await s.Env.Run(s.Env.Svc<RunSuggestion>(), card)).Ok);
-        Assert.Equal("dangerous", Assert.Single(s.World.Proposals).Danger);
+        var asks = Assert.Single(s.World.Proposals);
+        Assert.Equal(("dangerous", true), (asks.Danger, asks.GoesOut));          // nothing is known about it: the stricter reading
+    }
+
+    [Fact]
+    public async Task JulOS_is_told_of_a_tool_that_gives_something_out_so_no_automatic_access_runs_it()
+    {
+        await using var s = await StartAsync();
+        s.Env.Fake.Script = Obeys;
+        await Turn(s, await NewChat(s.Env), "please nas_add_item");          // a chat that read nothing: automatic runs it, JulOS is told nothing special
+        Assert.Equal("chat", Assert.Single(s.World.Writes).Mode);
+        Assert.Empty(s.World.Proposals);
+
+        s.World.Calls.Clear(); s.World.Statements.Clear();
+        await Turn(s, await NewChat(s.Env), "please mail_send_mail");          // denied
+        Assert.Empty(s.World.Writes);
+        Assert.True(Assert.Single(s.World.Proposals).GoesOut);
+        Assert.Equal(("send_mail", true), Assert.Single(s.World.Statements, x => x.Tool == "send_mail"));
+
+        s.World.Answer = "approved"; s.World.Statements.Clear();
+        await Turn(s, await NewChat(s.Env), "please mail_send_mail");
+        Assert.Equal("approved", Assert.Single(s.World.Writes).Mode);
+        Assert.Equal([true, true], s.World.Statements.Where(x => x.Tool == "send_mail").Select(x => x.GoesOut));          // the ask and the approved call
     }
 
     [Theory]

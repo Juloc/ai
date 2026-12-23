@@ -127,11 +127,11 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
         catch (Npgsql.NpgsqlException e) { log.LogError(e, "Approvals: the outcome could not be written"); }
     }
 
-    /// <summary>A plain sentence for the refusals of a proposal the caller can do something about (JulOS docs/TOOL-STATEMENTS.md, part 3), or null. JulOS takes at most 8 KB of arguments, 5 open requests of a client and 10 new ones in an hour.</summary>
+    /// <summary>A plain sentence for the refusals of a proposal the caller can do something about (JulOS docs/TOOL-STATEMENTS.md, part 3), or null. The limits are JulOS's own and change with it, so no number is said.</summary>
     private static string? WhyNotProposed(string code, JsonElement arguments) => code switch
     {
-        "bad_args" when arguments.ValueKind != JsonValueKind.Undefined && System.Text.Encoding.UTF8.GetByteCount(arguments.GetRawText()) > MaxProposedBytes => "This call is too large to be approved: the person can approve at most 8 KB of values. Make it smaller.",
-        "request_too_large" => "This call is too large to be approved: the person can approve at most 8 KB of values. Make it smaller.",
+        "bad_args" when arguments.ValueKind != JsonValueKind.Undefined && System.Text.Encoding.UTF8.GetByteCount(arguments.GetRawText()) > MaxProposedBytes => "This call is too large to be approved. Make it smaller.",
+        "request_too_large" => "This call is too large to be approved. Make it smaller.",
         "too_many_waiting" => "Too many requests of this client are open, or too many new ones were made in the last hour. Wait, or ask the person to answer the open ones.",
         "rate_limited" => "Too many calls at once: try again in a minute.",
         _ => null,
@@ -139,7 +139,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
 
     // ---- inside the agent's call ----
 
-    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, IReadOnlyList<string> pushed, IMcpProgress? progress, CancellationToken ct)
+    public async Task<SourceReply> RunAsync(IAppCaller app, McpClient client, Guid user, Guid sub, AppRef target, string tool, string shownName, JsonElement arguments, ApprovalRefusal refusal, string listed, bool goesOut, IReadOnlyList<string> pushed, IMcpProgress? progress, CancellationToken ct)
     {
         var who = ToolClient.Of(client);
         using var shortCall = new CancellationTokenSource(progress is null ? timing.ShortCall : Timeout.InfiniteTimeSpan, time);          // counted from the start of the call, over both attempts
@@ -153,7 +153,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
                 return Said("approval_ended", "This access may not ask for it any more. Nothing was done.", "approval_ended");
             }
             var reason = await marks.ReasonAsync(user, (await marks.ReadingAsync(MarkScope.Of(client), CancellationToken.None)).With(pushed), CancellationToken.None);          // where the push came from
-            var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None, reason: reason);          // once started it is finished: the request is then known here, whatever the agent does
+            var proposed = await julos.ProposeAsync(who, sub, target.Origin, tool, null, danger, arguments, refusal.Preview, CancellationToken.None, reason: reason, goesOut: goesOut);          // once started it is finished: the request is then known here, whatever the agent does
             if (!proposed.Ok)
             {
                 if (proposed.Code == JulosCodes.Unavailable) return SourceReply.Unavailable;
@@ -215,7 +215,7 @@ public sealed class ApprovalFlow(JulosStatements julos, McpApprovalStore store, 
             // from here the call is not cut short by the agent going away (a write must not be half done), and nothing is repeated
             SourceReply reply;
             var unclear = false;
-            try { reply = await app.CallOnceAsync(who, now.Sub, target.Origin, tool, arguments, id, CancellationToken.None); unclear = reply.Unclear; }
+            try { reply = await app.CallOnceAsync(who, now.Sub, target.Origin, tool, arguments, id, CancellationToken.None, goesOut); unclear = reply.Unclear; }
             catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Approvals: a call after the approval failed ({Type})", e.GetType().Name); reply = SourceReply.NoAnswer; unclear = true; }
             if (reply.Refused == "approval_not_usable")
             {
