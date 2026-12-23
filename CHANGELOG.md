@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- On a phone the input box of the chat no longer covers the buttons of the last card. Am Handy verdeckt das Eingabefeld keine Knöpfe mehr.
 - An agent that starts a new session no longer loses that it read text from outside. Ein Agent verliert beim Neuverbinden nicht mehr, dass er fremden Text gelesen hat.
 - When a request cannot be put to you (too large, too many open), the agent hears why instead of "JulOS did not release the call". Der Agent erfährt den Grund.
 - Many calls in a row no longer run into the app's limit and turn a harmless read into a question to you: the app's tool list is kept for a minute. Viele Aufrufe hintereinander fragen nicht mehr unnötig.

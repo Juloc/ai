@@ -42,8 +42,6 @@
 
 /* the composer sticks to the bottom of the screen, above the pill of a phone (the pill steps aside while the field has focus) */
 .composer { position: sticky; z-index: 5; bottom: calc(var(--pill-h) + var(--s3) * 2 + env(safe-area-inset-bottom)); margin-top: var(--s2); }
-/* the page's pill (rename, delete) floats above the phone's bar: the composer stands above that too, so the pill never covers "Senden" (the same height the base gives the toasts above a bar) */
-@media (max-width: 899px) { body:has(.action-bar) .composer { bottom: calc(var(--pill-h) + var(--s3) * 3 + 58px + env(safe-area-inset-bottom)); } }
 body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe-area-inset-bottom)); }
 .composer-box { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2); border-radius: var(--r-xl); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--shadow-float, 0 6px 24px rgb(0 0 0 / 0.14)); }
 .composer-text { width: 100%; min-height: 44px; max-height: 40dvh; resize: none; field-sizing: content; box-sizing: border-box; }
