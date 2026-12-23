@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.14 (2026-12-23, dev release)
+
+- No database change since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.
 - JulOS is told when a tool gives something out (`goesOut`), so an earlier yes, a yes for the chat or automatic access never runs it: you are asked every time. Was nach außen geht, fragt jedes Mal.
 - The refusal of a call that is too large names no size any more: the limit is JulOS's.
 ## 0.6.0-dev.13 (2026-12-23, dev release)
