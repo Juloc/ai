@@ -1256,7 +1256,9 @@ public sealed class StatementTests
         var (call, p) = await WaitingWriteAsync(s.S);
         p.Used = true;                                                                                // JulOS already gave this approval to another taker
         world.Decide(p.Id, "approved");
-        Assert.Contains("approval_ended", ResultText(await J(await call)));
+        var told = ResultText(await J(await call));
+        Assert.Contains("approval_unclear", told);          // the other taker may have run it: never "nothing was done"
+        Assert.DoesNotContain("Nothing was done", told);
         Assert.Empty(world.Written); Assert.Equal(0, p.Ends);
         var history = await env.Kit.Data.QueryAsync("select result from mcp_calls", r => r.GetString(0), TestContext.Current.CancellationToken);
         Assert.DoesNotContain("approval_done", history);
