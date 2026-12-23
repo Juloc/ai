@@ -167,7 +167,8 @@ public sealed partial class OutsideTextTests
         { "nas", "nas_stay_awake", true, true },          // the app's word wins over the table
         { "nas", "nas_brand_new_tool", null, true },          // a new tool of a judged app
         { "caddy", "apply_staged", null, true },
-        { "caddy", "stage_route_create", null, false },
+        { "caddy", "discard_staged", null, false },
+        { "caddy", "stage_route_create", null, true },          // Caddy tries a staged target at once
     };
 
     [Theory]
