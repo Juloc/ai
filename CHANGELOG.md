@@ -4,6 +4,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.16 (2026-12-23, dev release)
+
+- No database change since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.
+- **Fewer questions:** about 80 more tools of the apps are judged to stay inside (tidying mail, files, the plan in the calendar, backups, going back to an earlier version), so they run as before, also with "yes for this chat". Updating and installing, sending, writing a published site, typing commands and schedules ask every time. Rund 80 weitere Werkzeuge gelten als harmlos und fragen nicht jedes Mal.
+- The reasons other apps gave the NAS app count as text of others. Gründe anderer Apps in der NAS-App gelten als fremder Text.
+
 ## 0.6.0-dev.15 (2026-12-23, dev release)
 
 - Base 2.0.1-dev.77. No database change of this app since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.

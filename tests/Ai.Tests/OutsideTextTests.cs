@@ -771,6 +771,26 @@ public sealed partial class OutsideTextTests
         Assert.Equal(InsideTools.Named.Count(), InsideTools.Named.Distinct().Count());
     }
 
+    /// <summary>The writes that must ask every time, whatever somebody adds to the table later: a new image or program, an address, something published or sent, a command, a schedule that can update, and what lets the AI do more by itself.</summary>
+    [Theory]
+    [InlineData("docker", "update_stack update_stack_guarded install_app reinstall_app answer_install connect_app publish_catalog save_schedule run_schedule terminal_send open_terminal review_foreign start_foreign add_app_source install_app_from_source save_stack_version set_stack_reach set_stack_address add_nas_backup_target grant_exception")]
+    [InlineData("pages", "publish_site write_site_file write_site_files replace_site_files move_site_file restore_site_version undo_site_change rename_site create_preview_link")]
+    [InlineData("mail", "send_proposal set_mailbox_options")]
+    [InlineData("calendar", "add_entry move_entry move_occurrence")]
+    [InlineData("caddy", "apply_staged apply_dns_change add_allowed add_trusted set_domain_enabled")]
+    [InlineData("finance", "save_legal fetch_merchant_picture")]
+    [InlineData("todo", "save_ai_choice link_google_list")]
+    public void These_writes_ask_every_time(string app, string tools)
+    {
+        var unsaid = new ToolFacts(ReadOnly: false, Known: true);
+        foreach (var tool in tools.Split(' '))
+        {
+            Assert.False(Real[(app, tool)], tool);          // a real tool, and a write
+            Assert.False(InsideTools.Is(app + "_", tool), tool);
+            Assert.True(unsaid.GoesOut(app + "_", tool), tool);
+        }
+    }
+
     [Fact]
     public void The_mark_of_the_app_and_an_unread_list_count_too()
     {

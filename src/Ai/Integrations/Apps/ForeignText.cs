@@ -48,7 +48,7 @@ public static class ForeignTools
         ["caddy"] = ["read_stats", "read_stats_hosts", "read_today_numbers", "read_reader_status",          // statistics
                      "read_events_page", "read_protection", "read_sign_ins",          // hosts and paths as strangers asked for them
                      "read_shield", "refresh_shield"],          // what the outside protection saw and fetched
-        ["nas"] = ["nas_read_history"],
+        ["nas"] = ["nas_read_history", "nas_read_access"],          // the reasons other apps gave
     };
 
     /// <summary>Apps of which only these tools answer with the family's own state.</summary>
@@ -76,39 +76,50 @@ public static class ForeignTools
 
 /// <summary>
 /// Which writes stay inside (docs/MCP.md, "What goes out"), for an app that says nothing about it with <c>_meta.outside</c>. A write stays inside when somebody read its service and judged that it changes only the app's own data, or starts, stops
-/// or pauses something that is installed here already. It does NOT when it opens or stores an address, sends, publishes, shares or gives a right to a person, makes something reachable from the internet, fetches from or syncs with another server,
-/// adds a source, installs or pulls software, runs text as a command, writes files of a website or a stack, applies a change to the proxy, or exports. In doubt it is left out. The table names what stays inside, never "all but these": a new tool goes out
+/// or pauses something that is installed here already. It does NOT when it opens or stores an address, sends, publishes, shares or gives a right to a person, makes something reachable from the internet, fetches from an address the caller names,
+/// adds a source, installs, updates or publishes software, runs text as a command, writes files of a website or a stack, applies a change to the proxy, or gives the AI more to do by itself. Reading a source again that the person set up is inside. In doubt it is left out. The table names what stays inside, never "all but these": a new tool goes out
 /// until somebody judged it. The app's mark wins: <c>true</c> goes out although the table names the tool.
 /// </summary>
 public static class InsideTools
 {
     private static readonly Dictionary<string, string[]> Inside = new()
     {
-        ["caddy"] = ["clear_staged_dns", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change", "maintain_stats", "recheck_proxy",          // staged changes and the app's own records; nothing is applied to the proxy or the DNS provider
-            "restage_dns_change", "stage_dns_delete", "stage_dns_record", "stage_route_create", "stage_route_delete", "stage_route_enabled", "stage_route_update",
+        ["caddy"] = [          // staged changes, the app's own records and checks, stricter lists; nothing is applied to the proxy or changed at the DNS provider
+            "check_certificates", "clear_staged_dns", "create_domain", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change",
+            "maintain_stats", "recheck_proxy", "refresh_shield", "remove_allowed", "remove_fixed_address", "remove_trusted", "reopen_block", "restage_dns_change",
+            "stage_dns_delete", "stage_dns_record", "stage_route_create", "stage_route_delete", "stage_route_enabled", "stage_route_update", "test_provider",
             "unstage_dns", "update_provider"],
-        ["calendar"] = ["add_fixed_birthday", "delete_fixed_birthday", "delete_fixed_source", "update_fixed_birthday", "write_notice_seen"],          // only what is not written to Google
+        ["calendar"] = [          // never here: add_entry, move_entry and move_occurrence, which can write into a calendar that others read
+            "add_fixed_birthday", "add_plan_entry", "add_routine", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "delete_plan_entry",
+            "move_plan_entry", "plan_now", "recreate_own_calendar", "refresh_fixed_source", "refresh_google_calendars", "send_as_task", "set_block_state",
+            "sync_google_now", "undo_add_entry", "undo_add_routine", "undo_change", "undo_delete", "undo_delete_plan_entry", "undo_move_plan_entry", "undo_run",
+            "update_fixed_birthday", "update_plan_settings", "update_routine", "write_notice_seen"],
         ["cook"] = ["add_list", "add_place", "add_to_list", "delete_list", "delete_place", "finish_run", "move_meal", "plan_meal", "put_in_stock", "remove_from_list",
             "rename_list", "rename_place", "set_minimum", "take_from_stock", "tick", "unplan_meal", "untick", "use_from_stock", "withdraw_source"],
-        ["docker"] = ["adopt_stack", "close_terminal", "copy_volume", "delete_schedule", "down_stack", "forget_stack", "mark_event_seen", "pause_container",          // what is installed already starts, stops or pauses; records of the app
-            "remove_app_source", "remove_exception", "remove_nas_backup_target", "restart_container", "restart_stack", "set_schedule_paused", "start_container",
-            "start_stack", "stop_container", "stop_stack", "unpause_container"],
-        ["files"] = ["cancel_job", "delete_forever", "end_link", "remove_machine", "set_pin"],
-        ["finance"] = ["accept_proposal", "accept_proposal_ended", "accept_proposals", "add_asset_valuation", "add_balance", "add_loan_figure", "add_merchant_spelling",
-            "add_savings_goal", "add_security_price", "add_tax_candidate", "add_trade", "answer_merchant_proposal", "apply_depot_import", "attach_proposal",
-            "bulk_order", "bulk_tax_candidates", "change_collection_members", "change_contract_from", "change_tax_candidate", "create_account", "create_asset",
-            "create_booking", "create_budget", "create_category", "create_collection", "create_contract", "create_group", "create_loan", "create_merchant",
-            "create_rule", "delete_account", "delete_asset", "delete_asset_valuation", "delete_booking", "delete_bookings", "delete_budget", "delete_category",
-            "delete_collection", "delete_contract", "delete_group", "delete_loan", "delete_merchant", "delete_rule", "delete_savings_goal", "delete_security",
-            "delete_tax_mapping", "delete_trade", "delete_transfer_memory", "detect_transfers", "dismiss_budget_proposal", "dismiss_fill", "dismiss_hint",
-            "dismiss_proposal", "dismiss_proposals", "dismiss_refund_candidate", "dismiss_transfer_pair", "edit_start_layout", "leave_share", "link_transfer",
-            "lower_share", "make_loan_contract", "mark_transfer", "merge_categories", "merge_category", "merge_contracts", "merge_merchant", "move_category",
-            "move_rule", "note_bookings", "remove_merchant_picture", "remove_merchant_spelling", "rename_group", "resolve_price_change", "revoke_share",
-            "save_setup_way", "seed_categories", "set_account_active", "set_asset_debts", "set_booking_category", "set_booking_collections",
-            "set_booking_contract", "set_booking_lines", "set_booking_note", "set_refund_of", "set_rule_enabled", "set_tax_settings", "start_import_apply",
-            "start_import_map", "start_import_replay", "start_import_rollback", "start_reapply", "start_tax_check", "undo_contract_change", "unlink_transfer",
-            "update_account", "update_asset", "update_booking", "update_budget", "update_category", "update_collection", "update_contract", "update_loan",
-            "update_merchant", "update_rule", "update_savings_goal", "update_security", "update_trade"],
+        ["docker"] = [          // what is installed starts, stops, pauses or goes back to a version that ran; looking for and fetching newer images starts nothing. Never here: updating, installing, schedules (they can update), typing a command
+            "adopt_stack", "check_updates", "close_terminal", "copy_volume", "create_network", "delete_schedule", "down_stack", "fetch_app_source", "forget_stack",
+            "mark_event_seen", "pause_container", "pull_image", "pull_stack", "remove_app_source", "remove_exception", "remove_nas_backup_target", "restart_container",
+            "restart_stack", "restore_stack_version", "restore_volume_copy", "rollback_stack", "run_backup_test", "run_machine_backup", "set_database_limit",
+            "set_schedule_paused", "start_container", "start_stack", "stop_container", "stop_stack", "undo_stack_change", "unpause_container"],
+        ["files"] = [          // a public link of a file ends before the file is replaced or moved
+            "cancel_job", "copy", "create_text", "delete_forever", "end_link", "make_folder", "move", "remove_machine", "rename", "restore_trash", "save_text", "set_pin",
+            "undo_file_change"],
+        ["finance"] = [
+            "accept_proposal", "accept_proposal_ended", "accept_proposals", "add_asset_valuation", "add_balance", "add_loan_figure", "add_merchant_spelling",
+            "add_savings_goal", "add_security_price", "add_tax_candidate", "add_trade", "answer_merchant_proposal", "apply_depot_import", "attach_proposal", "bulk_order",
+            "bulk_tax_candidates", "change_collection_members", "change_contract_from", "change_tax_candidate", "create_account", "create_asset", "create_booking",
+            "create_budget", "create_category", "create_collection", "create_contract", "create_group", "create_loan", "create_merchant", "create_rule", "delete_account",
+            "delete_asset", "delete_asset_valuation", "delete_booking", "delete_bookings", "delete_budget", "delete_category", "delete_collection", "delete_contract",
+            "delete_group", "delete_loan", "delete_merchant", "delete_rule", "delete_savings_goal", "delete_security", "delete_tax_mapping", "delete_trade",
+            "delete_transfer_memory", "detect_transfers", "dismiss_budget_proposal", "dismiss_fill", "dismiss_hint", "dismiss_proposal", "dismiss_proposals",
+            "dismiss_refund_candidate", "dismiss_transfer_pair", "edit_start_layout", "export_tax_year", "leave_share", "link_transfer", "lower_share",
+            "make_loan_contract", "mark_transfer", "merge_categories", "merge_category", "merge_contracts", "merge_merchant", "move_category", "move_rule",
+            "note_bookings", "remove_merchant_picture", "remove_merchant_spelling", "rename_group", "resolve_price_change", "revoke_share", "save_setup_way",
+            "seed_categories", "set_account_active", "set_asset_debts", "set_booking_category", "set_booking_collections", "set_booking_contract", "set_booking_lines",
+            "set_booking_note", "set_refund_of", "set_rule_enabled", "set_tax_settings", "start_export", "start_import_apply", "start_import_map", "start_import_replay",
+            "start_import_rollback", "start_price_refresh", "start_reapply", "start_tax_check", "undo_contract_change", "unlink_transfer", "update_account",
+            "update_asset", "update_booking", "update_budget", "update_category", "update_collection", "update_contract", "update_loan", "update_merchant", "update_rule",
+            "update_savings_goal", "update_security", "update_trade"],
         ["gehalt"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
         ["health"] = ["add_entry", "add_medication", "add_routine", "add_workout", "delete_entry", "delete_medication", "delete_routine", "delete_workout", "record_intake",
             "remove_goal", "remove_workout_goal", "restore_entry", "restore_medication", "restore_routine", "restore_workout", "set_goal", "set_workout_goal",
@@ -117,18 +128,27 @@ public static class InsideTools
         ["kita"] = ["add_entry", "add_theme", "copy_week", "delete_forever", "delete_theme", "fill_from_template", "move_item", "move_to_bin", "plan_item", "remove_item",
             "restore", "save_template", "set_favourite", "set_material_ready", "set_week_theme", "undo_add_entry", "undo_set_favourite", "undo_set_material_ready",
             "undo_theme_change", "undo_update_entry", "undo_week_change", "update_entry", "update_theme"],
-        ["mail"] = ["drop_proposal", "finish_coupon", "propose_move", "remove_mailbox", "reopen_coupon", "undo_send"],          // the mail itself lives at the mail server: moving, flagging and deleting it is not here
-        ["nas"] = ["nas_delete_window", "nas_end_lease", "nas_release", "nas_save_care", "nas_save_window", "nas_set_automatics", "nas_skip_evening", "nas_stay_awake",
-            "nas_wake"],
+        ["mail"] = [          // the person's own mailbox; a proposal sends nothing. Never here: sending, and set_mailbox_options (how far the AI may go by itself)
+            "apply_tidy", "archive_mail", "check_mailbox", "draft_proposal", "drop_proposal", "finish_coupon", "move_mail", "move_proposal", "propose_draft",
+            "propose_move", "propose_send", "remove_mailbox", "reopen_coupon", "restore_mail", "set_read", "set_star", "undo_mailbox_options", "undo_move_proposal",
+            "undo_organize", "undo_send", "undo_tidy"],
+        ["nas"] = [
+            "nas_delete_rule", "nas_delete_window", "nas_end_lease", "nas_release", "nas_save_care", "nas_save_window", "nas_set_automatics", "nas_set_wol_target",
+            "nas_skip_evening", "nas_stay_awake", "nas_wake"],
         ["notes"] = ["create_task", "delete_task", "tick_step", "tick_task", "undo_create_task", "undo_tick_step", "undo_tick_task", "undo_update_task", "update_task"],
+        ["pages"] = ["ask_route_again", "create_site", "test_proxy", "unpublish_site"],          // never here: writing files, a published site changes at once for everybody
         ["pantry"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
-        ["photos"] = ["create_album", "delete_album", "delete_forever", "move_to_bin", "remove_from_album", "rename_album", "set_caption", "set_favourite", "set_tags"],
+        ["photos"] = [
+            "add_to_album", "create_album", "delete_album", "delete_forever", "move_to_bin", "remove_from_album", "rename_album", "restore_from_bin", "scan_source",
+            "set_caption", "set_favourite", "set_tags", "undo_change"],
         ["purchases"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
-        ["receipts"] = ["accept_difference", "change_receipt", "change_receipt_lines", "confirm_receipt", "create_receipt", "delete_receipt", "forget_learned",
-            "undo_receipt_change"],
-        ["todo"] = ["act_on_week_card", "add_item", "add_line", "assign_items", "capture_item", "complete", "complete_items", "delete_area", "delete_away", "delete_item",
-            "delete_items", "delete_label", "delete_line", "move_items", "move_step", "remove_completion", "restore_completion", "restore_items",
-            "restore_sync_removal", "save_area", "save_away", "save_label", "save_reminder_choice", "set_area_of_items", "set_item_labels", "tick_line",
+        ["receipts"] = [
+            "accept_difference", "change_receipt", "change_receipt_lines", "confirm_receipt", "create_receipt", "delete_receipt", "forget_learned", "reread_receipt",
+            "restore_receipt", "undo_receipt_change"],
+        ["todo"] = [
+            "act_on_week_card", "add_item", "add_line", "assign_items", "capture_item", "complete", "complete_items", "delete_area", "delete_away", "delete_item",
+            "delete_items", "delete_label", "delete_line", "move_items", "move_step", "refresh_google_lists", "remove_completion", "restore_completion", "restore_items",
+            "restore_sync_removal", "save_area", "save_away", "save_label", "save_reminder_choice", "set_area_of_items", "set_item_labels", "sync_google_now", "tick_line",
             "undo_add_item", "undo_update_item", "unlink_google_list", "unshare_item", "update_item"],
     };
 

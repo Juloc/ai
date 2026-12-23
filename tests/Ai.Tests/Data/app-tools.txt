@@ -620,6 +620,7 @@ mail undo_organize write
 mail undo_send write
 mail undo_tidy write
 nas nas_check_connection write
+nas nas_delete_rule write
 nas nas_delete_window write
 nas nas_end_lease write
 nas nas_read_access read
