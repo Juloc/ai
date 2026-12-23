@@ -115,23 +115,20 @@ public static class InsideTools
 {
     private static readonly Dictionary<string, string[]> Inside = new()
     {
-        ["caddy"] = [          // the app's own records and checks, stricter lists; nothing is applied to the proxy or changed at the DNS provider. Never here: staging a route with a target, because Caddy tries every target at once
+        ["caddy"] = [          // the app's own records and checks, nothing is applied to the proxy or changed at the DNS provider. Never here: staging a route with a target, because Caddy tries every target at once
             "check_certificates", "clear_staged_dns", "create_domain", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change",
-            "maintain_stats", "recheck_proxy", "refresh_shield", "remove_allowed", "remove_fixed_address", "remove_trusted", "reopen_block", "restage_dns_change",
-            "stage_dns_delete", "stage_dns_record", "stage_route_delete", "test_provider",
+            "maintain_stats", "recheck_proxy", "refresh_shield", "restage_dns_change", "stage_dns_delete", "stage_dns_record", "stage_route_delete", "test_provider",
             "unstage_dns", "update_provider"],
-        ["calendar"] = [          // never here: add_entry, move_entry and move_occurrence, which can write into a calendar that others read
-            "add_fixed_birthday", "add_plan_entry", "add_routine", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "delete_plan_entry",
-            "move_plan_entry", "plan_now", "recreate_own_calendar", "refresh_fixed_source", "refresh_google_calendars", "send_as_task", "set_block_state",
-            "sync_google_now", "undo_add_entry", "undo_add_routine", "undo_change", "undo_delete", "undo_delete_plan_entry", "undo_move_plan_entry", "undo_run",
-            "update_fixed_birthday", "update_plan_settings", "update_routine", "write_notice_seen"],
+        ["calendar"] = [          // never here: what writes into a calendar at Google (add_entry, move_entry, the planner), until the app says that the person gave that calendar to the AI
+            "add_fixed_birthday", "add_plan_entry", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "delete_plan_entry", "move_plan_entry",
+            "recreate_own_calendar", "refresh_fixed_source", "refresh_google_calendars", "send_as_task", "set_block_state", "sync_google_now", "undo_add_routine",
+            "undo_change", "undo_delete", "undo_delete_plan_entry", "undo_move_plan_entry", "undo_run", "update_fixed_birthday", "write_notice_seen"],
         ["cook"] = ["add_list", "add_place", "add_to_list", "delete_list", "delete_place", "finish_run", "move_meal", "plan_meal", "put_in_stock", "remove_from_list",
             "rename_list", "rename_place", "set_minimum", "take_from_stock", "tick", "unplan_meal", "untick", "use_from_stock", "withdraw_source"],
-        ["docker"] = [          // what is installed starts, stops, pauses or goes back to a version that ran; looking for and fetching newer images starts nothing. Never here: updating, installing, schedules and taking a stack over (both can fetch new images later), typing a command
-            "check_updates", "close_terminal", "copy_volume", "create_network", "delete_schedule", "down_stack", "fetch_app_source", "forget_stack",
-            "mark_event_seen", "pause_container", "pull_image", "pull_stack", "remove_app_source", "remove_exception", "remove_nas_backup_target", "restart_container",
-            "restart_stack", "restore_stack_version", "restore_volume_copy", "rollback_stack", "run_backup_test", "run_machine_backup", "set_database_limit",
-            "start_container", "start_stack", "stop_container", "stop_stack", "undo_stack_change", "unpause_container"],
+        ["docker"] = [          // what is installed starts, starts again, or goes back one version; looking for and fetching newer images starts nothing. Never here: stopping an app (the owner's decision), what rolls out another version, updating, installing, schedules and taking a stack over (both can fetch new images later), typing a command
+            "check_updates", "close_terminal", "copy_volume", "create_network", "delete_schedule", "fetch_app_source", "forget_stack", "mark_event_seen", "pull_image",
+            "pull_stack", "remove_app_source", "remove_exception", "remove_nas_backup_target", "restart_container", "restart_stack", "restore_volume_copy",
+            "rollback_stack", "run_backup_test", "run_machine_backup", "start_container", "start_stack", "unpause_container"],
         ["files"] = [          // a public link of a file ends before the file is replaced or moved
             "cancel_job", "copy", "create_text", "delete_forever", "end_link", "make_folder", "move", "remove_machine", "rename", "restore_trash", "save_text", "set_pin",
             "undo_file_change"],
@@ -150,7 +147,7 @@ public static class InsideTools
             "set_booking_note", "set_refund_of", "set_rule_enabled", "set_tax_settings", "start_export", "start_import_apply", "start_import_map", "start_import_replay",
             "start_import_rollback", "start_price_refresh", "start_reapply", "start_tax_check", "undo_contract_change", "unlink_transfer", "update_account",
             "update_asset", "update_booking", "update_budget", "update_category", "update_collection", "update_contract", "update_loan", "update_merchant", "update_rule",
-            "update_savings_goal", "update_security", "update_trade"],
+            "update_savings_goal", "update_trade"],
         ["gehalt"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
         ["health"] = ["add_entry", "add_medication", "add_routine", "add_workout", "delete_entry", "delete_medication", "delete_routine", "delete_workout", "record_intake",
             "remove_goal", "remove_workout_goal", "restore_entry", "restore_medication", "restore_routine", "restore_workout", "set_goal", "set_workout_goal",
@@ -161,26 +158,25 @@ public static class InsideTools
             "undo_theme_change", "undo_update_entry", "undo_week_change", "update_entry", "update_theme"],
         ["mail"] = [          // the person's own mailbox; a proposal sends nothing. Never here: sending, and set_mailbox_options (how far the AI may go by itself)
             "apply_tidy", "archive_mail", "check_mailbox", "draft_proposal", "drop_proposal", "finish_coupon", "move_mail", "move_proposal", "propose_draft",
-            "propose_move", "propose_send", "remove_mailbox", "reopen_coupon", "restore_mail", "set_read", "set_star", "undo_mailbox_options", "undo_move_proposal",
-            "undo_organize", "undo_send", "undo_tidy"],
+            "propose_move", "propose_send", "remove_mailbox", "reopen_coupon", "restore_mail", "set_read", "set_star", "undo_move_proposal", "undo_organize", "undo_send",
+            "undo_tidy"],
         ["nas"] = [
             "nas_delete_rule", "nas_delete_window", "nas_end_lease", "nas_release", "nas_save_care", "nas_save_window", "nas_set_automatics", "nas_set_wol_target",
             "nas_skip_evening", "nas_stay_awake", "nas_wake"],
         ["notes"] = ["create_task", "delete_task", "tick_step", "tick_task", "undo_create_task", "undo_tick_step", "undo_tick_task", "undo_update_task", "update_task"],
-        ["pages"] = ["ask_route_again", "create_site", "test_proxy", "unpublish_site"],          // never here: writing files, a published site changes at once for everybody
+        ["pages"] = [
+            "create_site", "test_proxy", "unpublish_site"],          // never here: writing files, a published site changes at once for everybody
         ["pantry"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
         ["photos"] = [
-            "add_to_album", "create_album", "delete_album", "delete_forever", "move_to_bin", "remove_from_album", "rename_album", "restore_from_bin", "scan_source",
-            "set_caption", "set_favourite", "set_tags", "undo_change"],
+            "create_album", "delete_album", "delete_forever", "move_to_bin", "remove_from_album", "rename_album", "restore_from_bin", "scan_source", "set_caption",
+            "set_favourite", "set_tags", "undo_change"],
         ["purchases"] = ["create_item", "delete_item", "set_item_done", "undo_item_done", "update_item"],
         ["receipts"] = [
             "accept_difference", "change_receipt", "change_receipt_lines", "confirm_receipt", "create_receipt", "delete_receipt", "forget_learned", "reread_receipt",
             "restore_receipt", "undo_receipt_change"],
-        ["todo"] = [
-            "act_on_week_card", "add_item", "add_line", "assign_items", "capture_item", "complete", "complete_items", "delete_area", "delete_away", "delete_item",
-            "delete_items", "delete_label", "delete_line", "move_items", "move_step", "refresh_google_lists", "remove_completion", "restore_completion", "restore_items",
-            "restore_sync_removal", "save_area", "save_away", "save_label", "save_reminder_choice", "set_area_of_items", "set_item_labels", "sync_google_now", "tick_line",
-            "undo_add_item", "undo_update_item", "unlink_google_list", "unshare_item", "update_item"],
+        ["todo"] = [          // never here: what changes an item, because the items of a linked Google list are written and deleted there, until the app says which lists the person gave to the AI
+            "add_line", "assign_items", "delete_area", "delete_away", "delete_label", "delete_line", "move_step", "refresh_google_lists", "save_area", "save_away",
+            "save_label", "save_reminder_choice", "set_item_labels", "sync_google_now", "tick_line", "unlink_google_list", "unshare_item"],
     };
 
     /// <summary>Every write the table names, with the app's id (the tests hold them against the real tools of the apps).</summary>
@@ -196,7 +192,10 @@ public static class InsideTools
 /// </summary>
 public static class UpdateTools
 {
-    private static readonly string[] Docker = ["update_stack", "update_stack_guarded"];
+    /// <summary>Docker's tools that update: every name that begins with <c>update_</c>, so one that comes later is asked for as well.</summary>
+    public static bool Is(string prefix, string tool) => ForeignTools.IsApp(prefix, "docker") && tool.StartsWith("update_", StringComparison.Ordinal);
 
-    public static bool Is(string prefix, string tool) => ForeignTools.IsApp(prefix, "docker") && Docker.Contains(tool);
+    /// <summary>The caller picks a stored version itself (it can be an older one, or hold another image): that is no "newer version from the same source", so it goes out whatever the app says about the tool.</summary>
+    public static bool PicksVersion(JsonElement arguments) =>
+        arguments.ValueKind == JsonValueKind.Object && arguments.EnumerateObject().Any(p => p.Name.Equals("version", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind != JsonValueKind.Null);
 }

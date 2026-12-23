@@ -312,6 +312,7 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
         }
 
         var goesOut = facts.GoesOut(app.Prefix, tool);
+        if (UpdateTools.Is(app.Prefix, tool) && UpdateTools.PicksVersion(arguments)) goesOut = true;
         var update = scope.Conversation is null && UpdateTools.Is(app.Prefix, tool);
         if (update && !goesOut) goesOut = !await marks.UpdateAllowedAsync(scope, ct);          // an agent's chat: the first update asks, also with automatic access
         SourceReply reply;
@@ -379,12 +380,12 @@ public sealed class AppSource(McpSourceStore store, JulosStatements julos, McpCl
     public async Task<string> DangerOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct) => Danger((await FactsOfAsync(client, sub, appOrigin, tool, ct)).Facts);
 
     /// <summary>What the list of the app at this origin says about the tool, and what JulOS is told as <c>goesOut</c> for it (<see cref="ToolFacts.GoesOut"/>); not known (and going out) when it could not be read.</summary>
-    public async Task<(ToolFacts Facts, bool GoesOut)> FactsOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct)
+    public async Task<(ToolFacts Facts, bool GoesOut)> FactsOfAsync(ToolClient client, Guid sub, string appOrigin, string tool, CancellationToken ct, JsonElement arguments = default)
     {
         var app = (await AppsAsync(client, ct)).FirstOrDefault(a => string.Equals(a.Origin, appOrigin, StringComparison.OrdinalIgnoreCase));
         if (app is null) return (ToolFacts.Unknown, true);
         var facts = (await FactsAsync(client, sub, app, tool, ct)).Facts;
-        return (facts, facts.GoesOut(app.Prefix, tool));
+        return (facts, facts.GoesOut(app.Prefix, tool) || UpdateTools.Is(app.Prefix, tool) && UpdateTools.PicksVersion(arguments));
     }
 
     /// <summary>The danger the list's facts mean: not known, dangerous (it deletes, or gives something out: <c>_meta.outside</c>), else routine; a wrong "routine" is caught by the app (step_up_needed).</summary>

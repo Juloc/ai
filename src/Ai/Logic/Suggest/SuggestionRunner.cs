@@ -42,7 +42,7 @@ public sealed class SuggestionRunner(SuggestionStore store, ChatToolbox toolbox,
         if (await toolbox.ActiveAgentAsync(userId, person, none) is not { } agent) { await Failed("tools_off"); return; }
         if (await clients.PersonSubAsync(userId, none) is not { } sub) { await Failed(JulosCodes.NotPermitted); return; }
         using var args = JsonDocument.Parse(card.ArgumentsJson);
-        var (facts, goesOut) = await apps.FactsOfAsync(ToolClient.Of(agent), sub, card.App, card.Tool, none);
+        var (facts, goesOut) = await apps.FactsOfAsync(ToolClient.Of(agent), sub, card.App, card.Tool, none, args.RootElement);
         var danger = AppSource.ForApproval(AppSource.Danger(facts));          // the app's own word; a wrong "routine" is caught by the app (step_up_needed) and the card fails
         var reason = await marks.ReasonAsync(userId, card.Origin, none);          // the same line the card showed
         var proposed = await julos.ProposeAsync(ToolClient.ForCard, sub, card.App, card.Tool, card.Title, danger, args.RootElement, card.Preview, none, new CardConfirmation(card.Id, time.GetUtcNow()), reason, goesOut);

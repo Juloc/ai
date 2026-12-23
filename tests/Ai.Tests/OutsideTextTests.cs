@@ -783,13 +783,14 @@ public sealed partial class OutsideTextTests
 
     /// <summary>The writes that must ask every time, whatever somebody adds to the table later: a new image or program, an address, something published or sent, a command, a schedule that can update, and what lets the AI do more by itself.</summary>
     [Theory]
-    [InlineData("docker", "update_stack update_stack_guarded install_app reinstall_app answer_install connect_app publish_catalog save_schedule run_schedule terminal_send open_terminal review_foreign start_foreign adopt_stack set_schedule_paused add_app_source install_app_from_source save_stack_version set_stack_reach set_stack_address add_nas_backup_target grant_exception")]
-    [InlineData("pages", "publish_site write_site_file write_site_files replace_site_files move_site_file restore_site_version undo_site_change rename_site create_preview_link")]
-    [InlineData("mail", "send_proposal set_mailbox_options")]
-    [InlineData("calendar", "add_entry move_entry move_occurrence")]
-    [InlineData("caddy", "stage_route_create stage_route_update stage_route_enabled apply_staged apply_dns_change add_allowed add_trusted set_domain_enabled")]
+    [InlineData("docker", "update_stack update_stack_guarded install_app reinstall_app answer_install connect_app publish_catalog save_schedule run_schedule terminal_send open_terminal review_foreign start_foreign adopt_stack set_schedule_paused restore_stack_version undo_stack_change set_database_limit stop_container stop_stack pause_container down_stack add_app_source install_app_from_source save_stack_version set_stack_reach set_stack_address add_nas_backup_target grant_exception")]
+    [InlineData("pages", "publish_site write_site_file write_site_files replace_site_files move_site_file restore_site_version undo_site_change rename_site create_preview_link ask_route_again")]
+    [InlineData("mail", "send_proposal set_mailbox_options undo_mailbox_options")]
+    [InlineData("calendar", "add_entry move_entry move_occurrence undo_add_entry plan_now add_routine update_routine update_plan_settings")]
+    [InlineData("photos", "add_to_album")]
+    [InlineData("caddy", "stage_route_create stage_route_update stage_route_enabled apply_staged apply_dns_change add_allowed remove_allowed add_trusted remove_trusted remove_fixed_address reopen_block set_domain_enabled")]
     [InlineData("finance", "save_legal fetch_merchant_picture")]
-    [InlineData("todo", "save_ai_choice link_google_list")]
+    [InlineData("todo", "save_ai_choice link_google_list add_item capture_item update_item undo_update_item undo_add_item complete complete_items remove_completion restore_completion move_items set_area_of_items act_on_week_card restore_items restore_sync_removal delete_item delete_items")]
     public void These_writes_ask_every_time(string app, string tools)
     {
         var unsaid = new ToolFacts(ReadOnly: false, Known: true);
@@ -963,6 +964,19 @@ public sealed partial class OutsideTextTests
             Assert.Equal(says is null ? chat * 3 : chat, s.World.Proposals.Count);          // nobody judged it: every time; the app says it stays inside: the first of each chat
         }
         Assert.Equal(6, s.World.Writes.Count);
+    }
+
+    [Fact]
+    public void An_update_to_a_version_the_caller_picks_is_no_update_to_the_newest()
+    {
+        static bool Picks(string json) { using var d = JsonDocument.Parse(json); return UpdateTools.PicksVersion(d.RootElement); }
+        Assert.True(Picks("""{"stack":"x","version":3}"""));
+        Assert.True(Picks("""{"stack":"x","Version":"3"}"""));
+        Assert.False(Picks("""{"stack":"x"}"""));
+        Assert.False(Picks("""{"stack":"x","version":null}"""));
+        Assert.True(UpdateTools.Is("docker_", "update_stack"));
+        Assert.False(UpdateTools.Is("docker_", "check_updates"));
+        Assert.False(UpdateTools.Is("dockerx_", "update_stack"));
     }
 
     [Fact]
