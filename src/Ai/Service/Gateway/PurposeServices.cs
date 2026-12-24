@@ -104,7 +104,7 @@ public sealed class GatewayTasks(PurposeOffer offer, ProviderRoom room, AiSettin
             var models = new List<TaskModelDto>();
             foreach (var m in o.Models)
             {
-                if (!left.TryGetValue(m.Provider, out var share)) left[m.Provider] = share = await room.LeftAsync(m.Provider, c.Ct) is { } l ? (int)Math.Floor(l) : null;
+                if (!left.TryGetValue(m.Provider, out var share)) left[m.Provider] = share = await room.LeftForAppAsync(m.Provider, c.Ct) is { } l ? (int)Math.Floor(l) : null;
                 models.Add(new TaskModelDto(m.Id, m.Name, m.Provider, m.Free, share));
             }
             result.Add(new TaskDto(t.Key, t.Kind, new PurposeNameDto(t.De, t.En), t.Model, [.. models]));

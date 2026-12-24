@@ -9,10 +9,10 @@ public sealed record ModelSpend(string Model, long TokensIn, long TokensOut, dec
 
 /// <summary>
 /// What is left at one provider. <paramref name="Known"/> false: the provider did not answer (or, for a plan, nothing is read). <paramref name="LeftPercent"/> null: no share can be named.
-/// Codex: the windows of the plan. OpenRouter: what its key says. OpenAI and Anthropic by key: the tokens of this app's own calls this month and an estimated price. <paramref name="Amount"/>: what the owner typed in, dollars a month.
+/// Codex: the windows of the plan, the raw share left of the fuller one, and <paramref name="StopAtUsed"/>: the percent used at which apps stop (the reserve of the owner). OpenRouter: what its key says. OpenAI and Anthropic by key: the tokens of this app's own calls this month and an estimated price. <paramref name="Amount"/>: what the owner typed in, dollars a month.
 /// </summary>
 public sealed record RoomOfProvider(string Provider, bool Known, double? LeftPercent, CodexPlanWindow[]? Windows = null, OpenRouterKey? Credit = null,
-    IReadOnlyList<ModelSpend>? Models = null, decimal? EstimatedDollars = null, bool EstimateComplete = false, int? Amount = null);
+    IReadOnlyList<ModelSpend>? Models = null, decimal? EstimatedDollars = null, bool EstimateComplete = false, int? Amount = null, int? StopAtUsed = null);
 
 /// <summary>
 /// What every connected provider has left (docs/GATEWAY.md, "What is left"). Kept, so that a page visit asks nobody twice: the plan 30 seconds (<see cref="CodexReserve"/>), the OpenRouter key one minute, the price list one day.
@@ -22,6 +22,8 @@ public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStor
 {
     /// <summary>How long one question may take (changed only by tests).</summary>
     public TimeSpan AskTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    /// <summary>How long the list of an app may wait for the prices (changed only by tests).</summary>
+    public TimeSpan PriceWait { get; init; } = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan KeepKey = TimeSpan.FromMinutes(1), KeepPrices = TimeSpan.FromDays(1), KeepNoPrices = TimeSpan.FromMinutes(10);
     private sealed record Kept<T>(DateTimeOffset Until, T? Value) where T : class;
     private Kept<OpenRouterKey>? _key;
@@ -30,6 +32,9 @@ public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStor
 
     /// <summary>Percent left of a plan: of the window that is fuller; null without a reading.</summary>
     public static double? PlanLeft(CodexPlanUsage? plan) => plan is { Windows.Length: > 0 } ? Math.Clamp(100 - plan.Windows.Max(w => w.UsedPercent), 0, 100) : null;
+
+    /// <summary>Percent of the plan that apps may still use: up to the reserve of the owner, 0 once it stops them; null without a reading.</summary>
+    public static double? PlanLeftForApps(CodexPlanUsage? plan, int stopAtUsed) => PlanLeft(plan) is { } left ? Math.Clamp(left - (100 - stopAtUsed), 0, 100) : null;
 
     /// <summary>Percent left of an amount of money: 0 when nothing is allowed.</summary>
     public static double Share(decimal left, decimal of) => of <= 0 ? 0 : (double)Math.Clamp(left / of * 100, 0, 100);
@@ -62,20 +67,38 @@ public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStor
         return rooms;
     }
 
-    /// <summary>Percent left of one provider, or null.</summary>
-    public async Task<double?> LeftAsync(string provider, CancellationToken ct)
+    /// <summary>
+    /// What an app is told is left at one provider, in percent, or null. A plan: up to the reserve. A provider paid by use without a typed amount: nothing is asked for it (only the key of OpenRouter, which has its own limit).
+    /// The prices are waited for at most <see cref="PriceWait"/>; the read goes on and is kept.
+    /// </summary>
+    public async Task<double?> LeftForAppAsync(string provider, CancellationToken ct)
     {
         if (provider == AiRules.FakeId) return null;
+        if (provider == "codex")
+        {
+            var state = await reserve.StateAsync(ct);
+            return PlanLeftForApps(state.Plan, state.Percent);
+        }
         var amounts = await store.AmountsAsync(ct);
-        return (await OfAsync(provider, amounts.TryGetValue(provider, out var a) ? a : null, ct)).LeftPercent;
+        int? amount = amounts.TryGetValue(provider, out var a) ? a : null;
+        if (provider != "openrouter")
+        {
+            if (amount is null) return null;
+            if ((await usage.MonthByModelAsync(provider, ct)).Count > 0)
+            {
+                try { await PricesAsync(CancellationToken.None).WaitAsync(PriceWait, ct); }
+                catch (TimeoutException) { return null; }
+            }
+        }
+        return (await OfAsync(provider, amount, ct)).LeftPercent;
     }
 
     private async Task<RoomOfProvider> OfAsync(string id, int? amount, CancellationToken ct)
     {
         if (id == "codex")
         {
-            var plan = await reserve.PlanAsync(ct);
-            return new RoomOfProvider(id, plan is { Windows.Length: > 0 }, PlanLeft(plan), Windows: plan?.Windows);
+            var state = await reserve.StateAsync(ct);
+            return new RoomOfProvider(id, state.Plan is { Windows.Length: > 0 }, PlanLeft(state.Plan), Windows: state.Plan?.Windows, StopAtUsed: state.Percent);
         }
         if (id == "openrouter")
         {

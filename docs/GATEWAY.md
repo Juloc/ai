@@ -163,7 +163,7 @@ An app reads and sets the model of its own tasks; the app page shows the same ch
   "models":[{"id":"codex/gpt-5.5","name":"GPT-5.5","provider":"codex","free":false,"left":62}]}]}
 ```
 
-Only listed tasks of the calling app. `model` is the choice now, `null`: automatic (the app's order, else the model of the call). `models` are the ones the app may use now for that kind (the rules of `GET /models`, a `sensitive` app gets no provider that is not trusted, paid voices only while switched on). `free`: the model costs nothing per call. `left`: percent left at its provider ([What is left](#what-is-left)), `null` when nothing can be named. The access of the other `GET` calls (rate per minute, AI on).
+Only listed tasks of the calling app. `model` is the choice now, `null`: automatic (the app's order, else the model of the call). `models` are the ones the app may use now for that kind (the rules of `GET /models`, a `sensitive` app gets no provider that is not trusted, paid voices only while switched on). `free`: the model costs nothing per call. `left`: percent left at its provider ([What is left](#what-is-left)), `null` when nothing can be named; for Codex it is what is left until the reserve stops apps. Prices are only asked when an amount is typed for that provider, and the call waits for them at most 2 seconds (else `null`). The access of the other `GET` calls (rate per minute, AI on).
 
 `PUT /api/ai/v1/purposes/{key}/model` with `{"model":"provider/model"}` or `{"model":null}`, answer `204`. The access of the `POST` calls. `404 unknown_purpose` (not a listed task of this app), `403 model_not_allowed` (not among its `models`), `503 provider_unavailable` (its provider does not answer), `400 bad_request` (`model` left out or not a text). A change is in the history under `app:<name>`; the same choice again writes nothing.
 
@@ -188,7 +188,7 @@ Narrowing an app's allowed list (or making it `sensitive`) takes the entries it 
 
 | Provider | What is told | Share left |
 |---|---|---|
-| Codex | the windows of the plan: percent used, length, reset (as the reserve reads them) | 100 minus the fuller window |
+| Codex | the windows of the plan: percent used, length, reset (as the reserve reads them), and `stopAtUsed`, the reserve | 100 minus the fuller window (for apps and for `room`: up to the reserve, 0 once it stops them) |
 | OpenRouter | what `GET /api/v1/key` says: `limit`, `limit_remaining`, `usage`, `usage_monthly`, `limit_reset` | of the key's limit; without one, the typed amount against `usage_monthly` |
 | OpenAI, Anthropic | tokens of this gateway's calls this month (UTC) per model, and an **estimated** price | the typed amount minus the estimate, only when every model used has a price |
 

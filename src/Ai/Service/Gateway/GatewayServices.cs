@@ -290,7 +290,8 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
     private async Task<IReadOnlyDictionary<string, double>?> PlanLeftAsync(AiApp app, CancellationToken ct)
     {
         if (app.OrderMode != Candidates.ByRoom || !app.ModelOrder!.Any(m => m.StartsWith("codex/", StringComparison.Ordinal))) return null;
-        return ProviderRoom.PlanLeft(await reserve.PlanAsync(ct)) is { } left ? new Dictionary<string, double> { ["codex"] = left } : null;
+        var state = await reserve.StateAsync(ct);
+        return ProviderRoom.PlanLeftForApps(state.Plan, state.Percent) is { } left ? new Dictionary<string, double> { ["codex"] = left } : null;
     }
 
     /// <summary>For "most room": which models of the order cost nothing, from the lists that are kept already; the call never waits for one. Not known counts as paid.</summary>
