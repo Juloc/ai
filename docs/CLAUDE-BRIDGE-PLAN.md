@@ -99,8 +99,20 @@ The model per task exists on branch `feature/app-media-page` (the administrator 
 
 If B0 shows that the limits cannot be read, the bridge stops there and goes back to the owner.
 
+## What the trial showed (B0, 2026-12-24)
+
+Six short calls in the throw-away container with the owner's own sign-in, the arguments of section 1:
+
+- Haiku, Sonnet and Opus answered, in their newest versions; a picture through the input stream works.
+- The first message named no tool, no MCP server and no API key every time. Asked for a file and a command, the model had nothing to do it with. The program also names built-in plugins and agent kinds: the gate allows only plugins whose path is `builtin`.
+- What is left can be read: every answer brings a `rate_limit_event` with the share used of the week and its reset, and `/usage` with `-p` says the same as text without asking a model (no tokens, under a second). No 5-hour window was named in either, so the reader must take whatever windows come.
+- The event also says whether use beyond the plan may be charged (`overageStatus`). The gate serves no app when it may be.
+- The first word came after 1.5 to 2 seconds, 4 on the first call. One call after the other: at most 352 MB.
+- The start value of the reserve (50 percent) is low next to normal use of the own chats; the owner is asked about 80.
+
+Not tried: a long text, several calls at once, a used-up plan, the server.
+
 ## Not known yet
 
-- Whether `rate_limit_event` comes with every call, and whether `/usage` works with `-p`.
-- The memory of a call (the setup page asks for 4 GB for the machine) and the start time of a process.
-- Whether image input over the program's input stream works as the SDK pages show it.
+- How long texts, several calls at once and a used-up plan behave.
+- Whether the program names a 5-hour window when that one is the fuller.
