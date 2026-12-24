@@ -263,6 +263,19 @@ public sealed class OwnToolsTests
     }
 
     [Fact]
+    public async Task No_tool_leaves_the_outside_unsaid_and_the_list_marks_what_holds_text_and_what_goes_out()
+    {
+        await using var env = await Start();
+        Assert.Empty(ToolMarks.UnsaidOut(env.Kit.App.Services.GetServices<IService>()));
+        var (_, token) = await Person(env, "tools-out");
+        var tools = await ListAll(env, token);
+        bool Meta(string tool, string mark) => tools[tool].TryGetProperty("_meta", out var m) && m.TryGetProperty(mark, out var v) && v.ValueKind == JsonValueKind.True;
+        foreach (var read in new[] { "read_chats", "read_chat", "read_daily_note_today", "read_memory", "read_mcp", "read_mcp_client", "read_apps", "read_app", "read_usage", "delete_memory", "read_models", "read_chat_models" }) Assert.True(Meta(read, "foreignText"), read);
+        Assert.True(Meta("save_daily_note", "outside"));
+        Assert.Equal(["save_ai_settings", "save_daily_note", "set_app_models"], tools.Keys.Where(t => Meta(t, "outside")).Order());
+    }
+
+    [Fact]
     public async Task The_limits_of_an_app_are_numbers_through_the_tool_door_and_passing_them_back_leaves_them_unchanged()
     {
         await using var env = await Start();

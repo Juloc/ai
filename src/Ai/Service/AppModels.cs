@@ -46,7 +46,8 @@ public sealed class SetAppModels(AuditStore audit) : Service<AppModels, None>
 {
     public const int MaxModelLength = 200;
 
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    // it chooses which outside provider gets the app's data from then on
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override Error? Validate(AppModels input) =>
         input.Choices is null || input.Choices.Length > PurposeRules.Max || input.Choices.Any(x => x is null || !PurposeRules.ValidKey(x.Key)) || input.Choices.Select(x => x.Key).Distinct().Count() != input.Choices.Length
