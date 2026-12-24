@@ -134,3 +134,4 @@ One line each, with the reason. Newest at the bottom.
 - **The amount of a provider is kept at the provider and stops no call (24 Dec):** it is only for showing; budgets stay in tokens per app.
 - **The app's own choice is kept in the same store as the administrator's and named `app:<name>` in the history (24 Dec):** one choice, both pages.
 
+- **With an order, the order is what is released for text (24 Dec):** a task choice outside it would be a way around what the owner released, so it is neither offered, saved nor used; pictures and voices do not use the order.

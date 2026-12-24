@@ -26,7 +26,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
     {
         if (!_canWrite || _row.Purposes is not { Count: > 0 } tasks) return;
         var offer = await c.Run(readModels, new AppModelsAsk(_row.App.Allowed, _row.App.Sensitive,
-            tasks.Any(p => p.Kind == PurposeRules.Text), tasks.Any(p => p.Kind == PurposeRules.Speech), tasks.Any(p => p.Kind == PurposeRules.Image)));
+            tasks.Any(p => p.Kind == PurposeRules.Text), tasks.Any(p => p.Kind == PurposeRules.Speech), tasks.Any(p => p.Kind == PurposeRules.Image), _row.App.ModelOrder));
         if (offer.Ok) _offer = offer.Value;
     }
 

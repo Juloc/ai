@@ -14,6 +14,9 @@ public static class Candidates
     /// <summary>A provider used within a plan (its limit, not a bill): the only ones "most room" sorts by what is left.</summary>
     public static bool IsPlan(string provider) => provider == "codex";
 
+    /// <summary>With an order set, the order is what is released for text: a model outside it is not on offer, not settable and not used. Without an order (null) this says nothing.</summary>
+    public static bool Released(IReadOnlyList<string>? order, string model) => order is null || order.Contains(model, StringComparer.Ordinal);
+
     private static string Provider(string model) => model.IndexOf('/') is > 0 and var slash ? model[..slash] : model;
 
     /// <param name="chosen">The model chosen for the task, or null (automatic).</param>

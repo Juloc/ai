@@ -159,7 +159,11 @@ internal static class AppWrites
             // a narrower list takes what is no longer allowed out of the order with it
             if (orders[0] is not { Length: > 0 } was) return new AppSaved(false);
             var order = AppRules.Order(AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.Sensitive, was);
-            if (order.Length != was.Length) await tx.ExecAsync("update ai_apps set model_order = $2 where id = $1", ct, id, order);
+            if (order.Length != was.Length)
+            {
+                await tx.ExecAsync("update ai_apps set model_order = $2 where id = $1", ct, id, order);
+                await AppOrderWrite.ClearChoicesAsync(tx, id, order, ct);
+            }
             return new AppSaved(order.Length == 0);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }

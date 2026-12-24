@@ -88,9 +88,9 @@ public sealed class AppOrderTests
         Assert.Equal(0, stubs.Anthropic.Calls);
         Assert.Equal(0, env.Fake.Calls - 1);          // only the first call above
 
-        // a choice for the task goes before the order
-        await env.Exec("insert into ai_app_purposes (app_id, key, kind, name_de, name_en, model) values ($1, 'write', 'text', 'n', 'n', 'anthropic/a')", id);
-        Assert.Equal(("anthropic/a", false), await Answer(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
+        // a choice for the task goes before the order (only a model of the order is released)
+        await env.Exec("insert into ai_app_purposes (app_id, key, kind, name_de, name_en, model) values ($1, 'write', 'text', 'n', 'n', 'anthropic/b')", id);
+        Assert.Equal(("anthropic/b", false), await Answer(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
     }
 
     [Fact]
@@ -278,9 +278,10 @@ public sealed class AppOrderTests
         var refused = await env.Chat(key, "hi", model: "anthropic/a");
         Assert.Equal((HttpStatusCode.Forbidden, "order_empty"), (refused.StatusCode, await Code(refused)));
         Assert.Equal(0, stubs.Anthropic.Calls);
-        // the model chosen for a task still answers
+        // nothing is released any more: a choice stored for a task does not answer either
         await env.Exec("insert into ai_app_purposes (app_id, key, kind, name_de, name_en, model) values ($1, 'write', 'text', 'n', 'n', 'anthropic/b')", id);
-        Assert.Equal(("anthropic/b", false), await Answer(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
+        Assert.Equal("order_empty", await Code(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
+        Assert.Equal(0, stubs.Anthropic.Calls);
         // a later change keeps it emptied; only an empty list takes the order away
         var again = await env.Run(env.Svc<UpdateApp>(), new AppChange(id, new AppInput("Notes", ["anthropic"], null, null, 50, false, ["ai"], false, null)));
         Assert.False(again.Value.OrderEmptied);

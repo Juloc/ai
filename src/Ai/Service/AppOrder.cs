@@ -1,6 +1,7 @@
 using Ai.Integrations;
 using Base.Accounts;
 using Base.Core;
+using Base.Data;
 using Base.Service;
 
 namespace Ai;
@@ -56,6 +57,10 @@ internal static class AppOrderWrite
         return free;
     }
 
+    /// <summary>A text choice that is no longer in the order goes with it (same transaction as the change of the order).</summary>
+    public static async ValueTask ClearChoicesAsync(SqlTx tx, Guid app, string[] order, CancellationToken ct) =>
+        await tx.ExecAsync("update ai_app_purposes set model = null where app_id = $1 and kind = 'text' and model is not null and model <> all($2)", ct, app, order);
+
     public static async ValueTask<Result<None>> Run(Call<AppOrder> c, AuditStore audit, ProviderRegistry registry, bool refuseWidening)
     {
         var models = c.In.Models.Select(m => m.Trim()).ToArray();
@@ -75,6 +80,7 @@ internal static class AppOrderWrite
         if (refuseWidening && order is not null && order.Any(m => !free!.Contains(m) && !Candidates.IsPlan(m[..m.IndexOf('/')]) && m != app.FallbackModel && app.ModelOrder?.Contains(m) != true))
             return NeedsProof;
         await c.Tx.ExecAsync("update ai_apps set model_order = $2, order_mode = $3 where id = $1", c.Ct, app.Id, order, c.In.Mode);
+        if (order is not null) await ClearChoicesAsync(c.Tx, app.Id, order, c.Ct);
         await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.order" : "ai.app.order.widen", c.Client.Address, app.Name + " " + c.In.Mode + " " + (order is null ? "-" : string.Join(' ', order)), c.Ct);
         return new None();
     }

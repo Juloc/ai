@@ -79,7 +79,7 @@ public sealed class PurposeOffer(ModelCatalog catalog, AiSettingsStore settings)
             return new Offer([.. painters.Select(x => (x.Provider + "/" + x.Model.Id, x.Model.Name, x.Provider, x.Model.Free))], down);
         }
         var list = await catalog.ListAsync(app.Allowed, ct, app.Sensitive);
-        return new Offer([.. list.Models.Select(m => (m.Id, m.Name, m.Provider, m.Free))], list.Unavailable);
+        return new Offer([.. list.Models.Where(m => Candidates.Released(app.ModelOrder, m.Id)).Select(m => (m.Id, m.Name, m.Provider, m.Free))], list.Unavailable);
     }
 }
 
@@ -107,7 +107,9 @@ public sealed class GatewayTasks(PurposeOffer offer, ProviderRoom room, AiSettin
                 if (!left.TryGetValue(m.Provider, out var share)) left[m.Provider] = share = await room.LeftForAppAsync(m.Provider, c.Ct) is { } l ? (int)Math.Floor(l) : null;
                 models.Add(new TaskModelDto(m.Id, m.Name, m.Provider, m.Free, share));
             }
-            result.Add(new TaskDto(t.Key, t.Kind, new PurposeNameDto(t.De, t.En), t.Model, [.. models]));
+            // a stored text choice outside the order is not used, so it is not told as the choice
+            var choice = t.Kind == PurposeRules.Text && t.Model is { } stored && !Candidates.Released(app.ModelOrder, stored) ? null : t.Model;
+            result.Add(new TaskDto(t.Key, t.Kind, new PurposeNameDto(t.De, t.En), choice, [.. models]));
         }
         return new TasksResponseDto([.. result]);
     }
@@ -135,6 +137,7 @@ public sealed class GatewayChooseModel(PurposeOffer offer, DataSources data, Aud
             var o = await offer.OfAsync(app, kind, c.Ct);
             if (!o.Models.Any(m => m.Id == model))
                 return AiRules.TrySplitModel(model, out var provider, out _) && AiRules.Allows(app.Allowed, model) && o.Unavailable.Contains(provider)
+                    && (kind != PurposeRules.Text || Candidates.Released(app.ModelOrder, model))
                     ? Gw.Fail(new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar."))
                     : Gw.Fail(new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell für diese Aufgabe nicht benutzen."));
         }

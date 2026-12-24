@@ -89,6 +89,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         // ---- the input; the choice for the purpose goes before the model the call names (an app with an order ignores the named one) ----
         var (choice, badPurpose) = await purposes.ChoiceAsync(app.Id, dto.Purpose, PurposeRules.Text, ct);
         if (badPurpose is not null) return Gw.Fail(badPurpose);
+        if (choice is not null && !Candidates.Released(app.ModelOrder, choice)) choice = null;          // a choice outside the order (also a stored old one) is as if automatic
         var order = app.ModelOrder ?? [];
         var ordered = app.ModelOrder is not null;          // an emptied order is still an order: never back to the named model
         var (parsed, named, parseFail) = Parse(app, ordered ? dto : dto with { Model = choice ?? dto.Model }, ordered ? null : (await settings.ReadAsync(ct)).DefaultModel, ordered);

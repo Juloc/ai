@@ -6,8 +6,8 @@ namespace Ai;
 
 // One model per task on the app's page: what the administrator may choose, and the choice (docs/GATEWAY.md, "Purpose in a call").
 
-/// <summary>The app's allowed list and category, and the kinds its tasks have.</summary>
-public sealed record AppModelsAsk(string[] Allowed, bool Sensitive, bool Text, bool Speech, bool Image);
+/// <summary>The app's allowed list and category, the kinds its tasks have, and its order (null: none; with one, only its models are on offer for text).</summary>
+public sealed record AppModelsAsk(string[] Allowed, bool Sensitive, bool Text, bool Speech, bool Image, string[]? Order = null);
 
 /// <summary>The models (provider/model) on offer per kind; a kind that was not asked for is empty.</summary>
 public sealed record AppModelsOffer(string[] Text, string[] Speech, string[] Image);
@@ -22,7 +22,7 @@ public sealed class ReadAppModels(ModelCatalog catalog, AiSettingsStore settings
     {
         var i = c.In;
         string[] text = [], speech = [], image = [];
-        if (i.Text) text = [.. (await catalog.ListAsync(i.Allowed, c.Ct, i.Sensitive)).Models.Select(m => m.Id)];
+        if (i.Text) text = [.. (await catalog.ListAsync(i.Allowed, c.Ct, i.Sensitive)).Models.Select(m => m.Id).Where(m => Candidates.Released(i.Order, m))];
         if (i.Speech)
         {
             var paid = (await settings.ReadAsync(c.Ct)).PaidSpeech;
@@ -38,7 +38,8 @@ public sealed record PurposeChoice(string Key, string? Model);
 public sealed record AppModels(Guid Id, PurposeChoice[] Choices);
 
 /// <summary>
-/// Chooses models for tasks the app reports. Only listed tasks, only models the app's allowed list permits (a sensitive app: only a trusted provider); a task that is not in the list stays as it is. A choice widens nothing: every call checks it again.
+/// Chooses models for tasks the app reports. Only listed tasks, only models the app's allowed list permits (a sensitive app: only a trusted provider; a text task of an app with an order: only a model of the order);
+/// a task that is not in the list stays as it is. A choice widens nothing: every call checks it again.
 /// Permission <c>ai.write</c>.
 /// </summary>
 [Tool]
@@ -58,8 +59,8 @@ public sealed class SetAppModels(AuditStore audit) : Service<AppModels, None>
         var apps = await c.Tx.QueryAsync($"select {AiAppStore.Columns} from ai_apps where id = $1 and not builtin for update", r => AiAppStore.Read(r), c.Ct, c.In.Id);
         if (apps.Count != 1) return Error.NotFound();
         var app = apps[0];
-        var now = (await c.Tx.QueryAsync("select key, model from ai_app_purposes where app_id = $1 and listed", r => (Key: r.GetString(0), Model: r.IsDBNull(1) ? null : r.GetString(1)), c.Ct, app.Id))
-            .ToDictionary(x => x.Key, x => x.Model, StringComparer.Ordinal);
+        var now = (await c.Tx.QueryAsync("select key, model, kind from ai_app_purposes where app_id = $1 and listed", r => (Key: r.GetString(0), Model: r.IsDBNull(1) ? null : r.GetString(1), Kind: r.GetString(2)), c.Ct, app.Id))
+            .ToDictionary(x => x.Key, x => (x.Model, x.Kind), StringComparer.Ordinal);
 
         var v = new Validator();
         var changes = new List<(string Key, string? Model)>();
@@ -68,9 +69,10 @@ public sealed class SetAppModels(AuditStore audit) : Service<AppModels, None>
             var model = string.IsNullOrWhiteSpace(choice.Model) ? null : choice.Model.Trim();
             if (!now.TryGetValue(choice.Key, out var was)) v.Fail("p_" + choice.Key, Validator.NotValid);
             // the page sends every task back: one that keeps its choice passes, also when the app may no longer use it (each call checks it again)
-            else if (model == was) continue;
+            else if (model == was.Model) continue;
             else if (model is not null && (model.Length > MaxModelLength || model.Any(char.IsControl) || !AiRules.TrySplitModel(model, out var provider, out _)
-                || !AiRules.Allows(app.Allowed, model) || app.Sensitive && !AiRules.IsTrusted(provider))) v.Fail("p_" + choice.Key, Validator.NotValid);
+                || !AiRules.Allows(app.Allowed, model) || app.Sensitive && !AiRules.IsTrusted(provider)
+                || was.Kind == PurposeRules.Text && !Candidates.Released(app.ModelOrder, model))) v.Fail("p_" + choice.Key, Validator.NotValid);
             else changes.Add((choice.Key, model));
         }
         if (v.Error is { } bad) return bad;
