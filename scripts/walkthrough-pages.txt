@@ -31,6 +31,11 @@
 /apps/new
 /apps/00000000-0000-7000-8000-0000000000b1
 /apps/00000000-0000-7000-8000-0000000000b1/delete
+/apps/00000000-0000-7000-8000-0000000000b1?open=1
+/apps/00000000-0000-7000-8000-0000000000b1/task/notes.summary
+/apps/00000000-0000-7000-8000-0000000000b1/task/notes.cover
+/apps/00000000-0000-7000-8000-0000000000b2?open=1
+/apps/00000000-0000-7000-8000-0000000000b2/models/fake
 /usage
 # the agents (MCP door): the list with a filter, a new agent, one agent with apps and waiting requests, one without an owner, the choice of an owner, the question before a delete
 /mcp?show=noowner

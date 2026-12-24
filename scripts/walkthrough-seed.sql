@@ -14,6 +14,8 @@ insert into ai_usage (day, app_id, provider, model, requests, ok, tokens_in, tok
 select current_date - n, '00000000-0000-7000-8000-0000000000b1', 'fake', 'echo', 5 + n, 5 + n, 100 * (n + 1), 200 * (n + 1), 900 from generate_series(0, 6) n;
 -- the first app may order pictures (not speak), made 12 this month, and reports three tasks, one with a chosen model
 update ai_apps set image_day = 40, image_month = 200 where id = '00000000-0000-7000-8000-0000000000b1';
+-- the second app has an order, so the walkthrough sees the page with one and the sheet of a provider's models
+update ai_apps set model_order = array['fake/echo'] where id = '00000000-0000-7000-8000-0000000000b2';
 update ai_usage set images = 12 where app_id = '00000000-0000-7000-8000-0000000000b1' and day = current_date;
 insert into ai_app_purposes (app_id, key, kind, name_de, name_en, model) values
   ('00000000-0000-7000-8000-0000000000b1', 'notes.summary', 'text', 'Notiz zusammenfassen', 'Summarise a note', 'fake/echo-big'),
