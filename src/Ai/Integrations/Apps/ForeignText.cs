@@ -115,10 +115,10 @@ public static class InsideTools
 {
     private static readonly Dictionary<string, string[]> Inside = new()
     {
-        ["caddy"] = [          // the app's own records and checks, nothing is applied to the proxy or changed at the DNS provider. Never here: staging a route with a target, because Caddy tries every target at once
+        ["caddy"] = [          // the app's own records and checks, nothing is applied to the proxy or changed at the DNS provider. Never here: staging a route with a target, because Caddy tries every target at once, and changing a provider, because its address decides where the DNS changes and the key go
             "check_certificates", "clear_staged_dns", "create_domain", "delete_ddns_job", "delete_domain", "delete_provider", "discard_staged", "dismiss_dns_change",
             "maintain_stats", "recheck_proxy", "refresh_shield", "restage_dns_change", "stage_dns_delete", "stage_dns_record", "stage_route_delete", "test_provider",
-            "unstage_dns", "update_provider"],
+            "unstage_dns"],
         ["calendar"] = [          // never here: deleting, and what writes into a calendar at Google (add_entry, move_entry, the planner, taking a change back), until the app says that the person gave that calendar to the AI
             "add_fixed_birthday", "add_plan_entry", "choose_calendar", "delete_fixed_birthday", "delete_fixed_source", "move_plan_entry",
             "refresh_fixed_source", "refresh_google_calendars", "sync_google_now", "update_fixed_birthday", "write_notice_seen"],

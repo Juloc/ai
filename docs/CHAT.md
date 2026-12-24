@@ -1,6 +1,6 @@
 # The chat
 
-A person who holds the permission `ai.chat` (the roles owner and administrator) chats with a model of the providers that are on, in `/chat`. Everything is kept per person: nobody sees, answers in or deletes the chat of another (a chat that is not yours is a 404). Family members come later; the code already treats every chat as one person's.
+A person who holds the permission `ai.chat` (the roles administrator, owner and member) chats with a model of the providers that are on, in `/chat`. Everything is kept per person: nobody sees, answers in or deletes the chat of another (a chat that is not yours is a 404). A member holds only `ai.chat`: their chat, memory, daily note and personal settings, nothing else of the app.
 
 ## What is stored
 

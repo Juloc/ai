@@ -90,9 +90,11 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
 {
     private ChatView _view = null!;
     private ModelList _models = new([], [], null);
+    private bool _seesProviders;
 
     public override async ValueTask Load(PageContext c)
     {
+        _seesProviders = c.Allows("ai.read");
         var chat = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
         if (!chat.Ok) { c.Fail(chat.Error!); return; }
         _view = chat.Value;
@@ -123,7 +125,7 @@ public sealed class ChatPage(ReadChat read, ReadChatModels models, RunChatTurn r
                 MenuItem.Link("memory.title", "/memory", Ic.Memory),
                 MenuItem.Separator(),
                 MenuItem.Post("chat.delete", $"/chat/{chat.Id}/delete", Ic.Trash, danger: true))) { Pill = true, InHeadWide = true });
-        page.Add(new ChatFrame(_view, _models));
+        page.Add(new ChatFrame(_view, _models, _seesProviders));
     }
 }
 

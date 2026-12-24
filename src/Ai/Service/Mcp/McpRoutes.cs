@@ -17,7 +17,7 @@ public sealed class McpAuthLimiter(TimeProvider time)
 /// <summary>
 /// The door for the owner's AI agents: <c>POST /api/agents/v1</c> (since base 1.3, which keeps <c>/api/mcp/v1</c> for its own tool door), MCP over HTTP with JSON-RPC (initialize, tools/list, tools/call), stateless, written by hand (no SDK), the same three
 /// methods, shapes and protocol versions as the door of JulOS (docs/MCP.md). Access ONLY with the key of a client (<c>Authorization: Bearer</c>), no cookie. Order: the switch (off: 503 mcp_disabled), the lock after wrong keys (BEFORE the key is compared; a request
-/// without a key counts too), the key, the rate (120 a minute and client), blocked, expired, the request. Tools come from sources: the apps of the family
+/// without a key counts too), the key, the rate (120 a minute and client), blocked (also: the client's person no longer holds <c>ai.write</c>), expired, the request. Tools come from sources: the apps of the family
 /// (<c>&lt;app&gt;_&lt;tool&gt;</c>, every call with a statement JulOS signed, <see cref="AppSource"/>; JulOS has no tools of its own) and this door's own <c>ai.approval_wait</c>. A call that waits for a person answers as an event stream with progress notices when the client accepts one and sent a
 /// progress token (<see cref="McpStream"/>), else as plain JSON after the wait. Every call writes a line to the history: client, tool, result code; never an argument or an answer.
 /// </summary>
@@ -182,7 +182,7 @@ public static class McpRoutes
         }
 
         if (!rate.Allow("mcp-rate", client.Id.ToString(), McpRules.RatePerMinute, out _)) { await Error(ctx, 429, null, -32000, "rate_limited", $"More than {McpRules.RatePerMinute} requests a minute.", 15); return; }
-        if (!client.Active) { await AuditOnce("-", "client_blocked"); await Error(ctx, 403, null, -32001, "client_blocked", "This client is blocked."); return; }
+        if (!client.Active || !await clients.PersonAllowsAsync(client, ct)) { await AuditOnce("-", "client_blocked"); await Error(ctx, 403, null, -32001, "client_blocked", "This client is blocked."); return; }
         if (client.IsExpired(time.GetUtcNow())) { await AuditOnce("-", "client_expired"); await Error(ctx, 403, null, -32001, "client_expired", "This client has expired."); return; }
 
         // a chat (MCP session): after the key, the rate and the client are checked. Without the header the door is stateless as before; with it the id must be a live chat of THIS client, else 404 (the MCP way to make a client initialize again)

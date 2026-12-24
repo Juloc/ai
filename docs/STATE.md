@@ -53,5 +53,5 @@ Dev release `v0.6.0-dev.3` (GitHub run 49671959198 green, images built): re-link
 - Chat tools need the agents door switched on (`/mcp`), and JulOS must allow apps for the agent "Chat (<person>)", as for any agent.
 - Open findings of the user test (small): 28 (test provider has no card, development only); not checked locally: chat tools and approvals end to end (needs JulOS), real providers, the JulOS desk window.
 - Image input for apps through the base's `HubAi`: [IMAGE-INPUT.md](IMAGE-INPUT.md).
-- Family members in the chat later (the owner's wish: "später vielleicht auch andere"): everything is per person already; a role with `ai.chat` is the step.
+- Family members: the role `member` (`ai.chat` only: own chat, memory, daily note, personal settings) exists and is the last role of the list, so JulOS gives it to a new person. Not tried against the real JulOS or in a browser.
 - The live stack publishes port 8108 on all interfaces (from before); behind the proxy it could be bound to 127.0.0.1.
