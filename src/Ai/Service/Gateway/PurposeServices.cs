@@ -96,17 +96,15 @@ public sealed class GatewayTasks(PurposeOffer offer, ProviderRoom room, AiSettin
         var tasks = await data.Read.QueryAsync("select key, kind, name_de, name_en, model from ai_app_purposes where app_id = $1 and listed order by case kind when 'text' then 0 when 'speech' then 1 else 2 end, key",
             r => (Key: r.GetString(0), Kind: r.GetString(1), De: r.GetString(2), En: r.GetString(3), Model: r.IsDBNull(4) ? null : r.GetString(4)), c.Ct, app.Id);
         var offers = new Dictionary<string, PurposeOffer.Offer>(StringComparer.Ordinal);
-        var left = new Dictionary<string, int?>(StringComparer.Ordinal);
+        foreach (var kind in tasks.Select(t => t.Kind).Distinct()) offers[kind] = await offer.OfAsync(app, kind, c.Ct);
+        // what is left, per provider once and all at the same time: a slow one does not stand in front of the next
+        var providers = offers.Values.SelectMany(o => o.Models.Select(m => m.Provider)).Distinct(StringComparer.Ordinal).ToArray();
+        var shares = await Task.WhenAll(providers.Select(p => room.LeftForAppAsync(p, c.Ct)));
+        var left = providers.Zip(shares).ToDictionary(x => x.First, x => x.Second is { } l ? (int?)Math.Floor(l) : null, StringComparer.Ordinal);
         var result = new List<TaskDto>();
         foreach (var t in tasks)
         {
-            if (!offers.TryGetValue(t.Kind, out var o)) offers[t.Kind] = o = await offer.OfAsync(app, t.Kind, c.Ct);
-            var models = new List<TaskModelDto>();
-            foreach (var m in o.Models)
-            {
-                if (!left.TryGetValue(m.Provider, out var share)) left[m.Provider] = share = await room.LeftForAppAsync(m.Provider, c.Ct) is { } l ? (int)Math.Floor(l) : null;
-                models.Add(new TaskModelDto(m.Id, m.Name, m.Provider, m.Free, share));
-            }
+            var models = offers[t.Kind].Models.Select(m => new TaskModelDto(m.Id, m.Name, m.Provider, m.Free, left[m.Provider])).ToList();
             // a stored text choice outside the order is not used, so it is not told as the choice
             var choice = t.Kind == PurposeRules.Text && t.Model is { } stored && !Candidates.Released(app.ModelOrder, stored) ? null : t.Model;
             result.Add(new TaskDto(t.Key, t.Kind, new PurposeNameDto(t.De, t.En), choice, [.. models]));

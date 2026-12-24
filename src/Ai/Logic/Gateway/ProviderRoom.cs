@@ -16,13 +16,13 @@ public sealed record RoomOfProvider(string Provider, bool Known, double? LeftPer
 
 /// <summary>
 /// What every connected provider has left (docs/GATEWAY.md, "What is left"). Kept, so that a page visit asks nobody twice: the plan 30 seconds (<see cref="CodexReserve"/>), the OpenRouter key one minute, the price list one day.
-/// A provider that does not answer is "not known" (kept for a short time too), never an error.
+/// A provider that does not answer is "not known" (kept for a short time too), never an error. Nobody waits for the key or the prices longer than <see cref="PriceWait"/>: the read goes on and is kept for the next one.
 /// </summary>
 public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStore store, AiUsageStore usage, CodexReserve reserve, OpenRouterPrices prices, TimeProvider time)
 {
     /// <summary>How long one question may take (changed only by tests).</summary>
     public TimeSpan AskTimeout { get; init; } = TimeSpan.FromSeconds(10);
-    /// <summary>How long the list of an app may wait for the prices (changed only by tests).</summary>
+    /// <summary>How long a page or the list of an app may wait for the price list or the OpenRouter key (changed only by tests).</summary>
     public TimeSpan PriceWait { get; init; } = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan KeepKey = TimeSpan.FromMinutes(1), KeepPrices = TimeSpan.FromDays(1), KeepNoPrices = TimeSpan.FromMinutes(10);
     private sealed record Kept<T>(DateTimeOffset Until, T? Value) where T : class;
@@ -62,14 +62,13 @@ public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStor
         var flags = await store.ListAsync(ct);
         var ids = (await registry.ActiveAsync(ct)).Select(p => p.Id).Where(id => id != AiRules.FakeId && (id == "codex" || flags.TryGetValue(id, out var f) && f.KeySet)).ToList();
         var amounts = await store.AmountsAsync(ct);
-        var rooms = new List<RoomOfProvider>();
-        foreach (var id in ids) rooms.Add(await OfAsync(id, amounts.TryGetValue(id, out var a) ? a : null, ct));
-        return rooms;
+        // more than one provider is asked at the same time: a slow one does not stand in front of the next
+        return await Task.WhenAll(ids.Select(id => OfAsync(id, amounts.TryGetValue(id, out var a) ? a : null, ct)));
     }
 
     /// <summary>
     /// What an app is told is left at one provider, in percent, or null. A plan: up to the reserve. A provider paid by use without a typed amount: nothing is asked for it (only the key of OpenRouter, which has its own limit).
-    /// The prices are waited for at most <see cref="PriceWait"/>; the read goes on and is kept.
+    /// The prices and the key are waited for at most <see cref="PriceWait"/>; the read goes on and is kept.
     /// </summary>
     public async Task<double?> LeftForAppAsync(string provider, CancellationToken ct)
     {
@@ -81,16 +80,15 @@ public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStor
         }
         var amounts = await store.AmountsAsync(ct);
         int? amount = amounts.TryGetValue(provider, out var a) ? a : null;
-        if (provider != "openrouter")
-        {
-            if (amount is null) return null;
-            if ((await usage.MonthByModelAsync(provider, ct)).Count > 0)
-            {
-                try { await PricesAsync(CancellationToken.None).WaitAsync(PriceWait, ct); }
-                catch (TimeoutException) { return null; }
-            }
-        }
+        if (provider != "openrouter" && amount is null) return null;
         return (await OfAsync(provider, amount, ct)).LeftPercent;
+    }
+
+    /// <summary>The answer of a read, waited for at most <see cref="PriceWait"/>: then "not known" for now, and the read goes on and is kept.</summary>
+    private async Task<T?> SoonAsync<T>(Task<T?> read, CancellationToken ct) where T : class
+    {
+        try { return await read.WaitAsync(PriceWait, ct); }
+        catch (TimeoutException) { return null; }
     }
 
     private async Task<RoomOfProvider> OfAsync(string id, int? amount, CancellationToken ct)
@@ -102,14 +100,14 @@ public sealed partial class ProviderRoom(ProviderRegistry registry, ProviderStor
         }
         if (id == "openrouter")
         {
-            var key = await KeyAsync(ct);
+            var key = await SoonAsync(KeyAsync(CancellationToken.None), ct);
             double? left = null;
             if (key is { Limit: { } limit, Remaining: { } rest }) left = Share(rest, limit);
             else if (key?.UsageMonth is { } used && amount is { } typed) left = Share(typed - used, typed);
             return new RoomOfProvider(id, key is not null, left, Credit: key, Amount: amount);
         }
         var rows = await usage.MonthByModelAsync(id, ct);
-        var list = rows.Count > 0 ? await PricesAsync(ct) : null;
+        var list = rows.Count > 0 ? await SoonAsync(PricesAsync(CancellationToken.None), ct) : null;
         var models = rows.Select(r => new ModelSpend(r.Model, r.TokensIn, r.TokensOut,
             list is not null && PriceOf(list, id, r.Model) is { } p ? (r.TokensIn * p.Input + r.TokensOut * p.Output) / 1_000_000m : null)).ToList();
         var complete = models.All(m => m.Dollars is not null);

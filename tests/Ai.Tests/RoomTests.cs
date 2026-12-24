@@ -19,11 +19,14 @@ public sealed class RoomTests
     {
         public int Keys, Lists;
         public bool Hangs, Refuses;
+        /// <summary>An answer waits for this (a slow provider).</summary>
+        public Task? Gate;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/key", StringComparison.Ordinal)) Interlocked.Increment(ref Keys); else Interlocked.Increment(ref Lists);
             if (Hangs) await Task.Delay(Timeout.Infinite, ct);
+            if (Gate is { } wait) await wait.WaitAsync(ct);
             if (Refuses) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
             var body = path.EndsWith("/key", StringComparison.Ordinal) ? Key : Prices;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
@@ -136,6 +139,25 @@ public sealed class RoomTests
         Assert.Null(await room.LeftForAppAsync("anthropic", TestContext.Current.CancellationToken));
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
         Assert.Equal(1, server.Lists);
+    }
+
+    [Fact]
+    public async Task A_slow_key_is_waited_for_only_shortly_and_the_read_goes_on_and_is_kept()
+    {
+        var server = new Server();
+        await using var env = await Begin(server, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200));
+        var room = env.Svc<ProviderRoom>();
+        var gate = new TaskCompletionSource();
+        server.Gate = gate.Task;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(await room.LeftForAppAsync("openrouter", TestContext.Current.CancellationToken));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
+        Assert.Equal(1, server.Keys);
+        gate.SetResult();
+        double? left = null;
+        for (var i = 0; i < 100 && left is null; i++) { await Task.Delay(50, TestContext.Current.CancellationToken); left = await room.LeftForAppAsync("openrouter", TestContext.Current.CancellationToken); }
+        Assert.Equal(25, left);
+        Assert.Equal(1, server.Keys);          // the first read, kept: nobody asked again
     }
 
     [Fact]
