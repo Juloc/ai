@@ -140,8 +140,8 @@ public sealed class GatewayChooseModel(PurposeOffer offer, DataSources data, Aud
         }
         if (model == now) return new None();
         // the kind again: a new list of tasks may have changed it meanwhile
-        await data.Write.ExecAsync("update ai_app_purposes set model = $4 where app_id = $1 and key = $2 and kind = $3 and listed", c.Ct, app.Id, key, kind, model);
-        await audit.AddAsync("app:" + app.Name, "ai.app.models", null, app.Name + " " + key + "=" + (model ?? "-"), c.Ct);
+        var changed = await data.Write.ExecAsync("update ai_app_purposes set model = $4 where app_id = $1 and key = $2 and kind = $3 and listed and model is distinct from $4", c.Ct, app.Id, key, kind, model);
+        if (changed > 0) await audit.AddAsync("app:" + app.Name, "ai.app.models", null, app.Name + " " + key + "=" + (model ?? "-"), c.Ct);
         return new None();
     }
 }
