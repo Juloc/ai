@@ -74,6 +74,32 @@ public sealed partial class AppPageTests
     }
 
     [Fact]
+    public async Task A_press_on_an_older_page_brings_nothing_back_and_says_so()
+    {
+        var (admin, id, _) = await Begin(["openai", "anthropic"]);
+        await using var env = admin.Env;
+        var url = "/apps/" + id;
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a"], Candidates.ByOrder));
+        // the page as it was with openai alone; a press made there, after anthropic came and openai left elsewhere
+        var page = await admin.Html(url + "?open=1");
+        Assert.Contains("name=\"seen\" value=\"order|openai/a\"", page);
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["anthropic/a"], Candidates.ByOrder));
+
+        var stale = await admin.Post(url, Confirm, ("do", "provider"), ("provider", "openai"), ("on", "1"), ("seen", "order|openai/a"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
+        var shown = await stale.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("Bitte noch einmal.", shown);
+        Assert.Contains("name=\"seen\" value=\"order|anthropic/a\"", shown);          // the page is the fresh one
+        Assert.Equal("anthropic/a;openai anthropic;-", await App(env, id));
+        // the sheet of a provider's models is refused the same way
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.Post(url + "/models/openai", Confirm, ("do", "add"), ("model", "openai/b"), ("seen", "order|openai/a"))).StatusCode);
+        Assert.Equal("anthropic/a;openai anthropic;-", await App(env, id));
+        // the same press on the state as it is works
+        Assert.Equal(HttpStatusCode.SeeOther, (await admin.Post(url + "/models/openai", Confirm, ("do", "add"), ("model", "openai/b"), ("seen", "order|anthropic/a"))).StatusCode);
+        Assert.Equal("anthropic/a openai/b;openai anthropic;-", await App(env, id));
+    }
+
+    [Fact]
     public async Task The_task_sheet_offers_and_takes_only_what_is_released_and_saving_the_entry_keeps_the_fallback()
     {
         var (admin, id, key) = await Begin(["fake"], fallback: "fake/echo-big");

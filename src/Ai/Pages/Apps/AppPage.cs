@@ -5,7 +5,7 @@ using Base.Ui;
 namespace Ai.Apps;
 
 /// <summary>
-/// One app: what matters to the owner (a preset), who does which task now, what is released, its pictures and voices and its entry; block or unblock, a new key (shown once, a step with a step-up), delete (its own question page).
+/// One app: what matters to the owner (a preset), who does which task now, what is released, its pictures and voices, its key and its entry; a blocked app says so at the top. Block or unblock, a new key (shown once, at the top; a step with a step-up), delete (its own question page).
 /// The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
 // Budget: a visit reads the app, then what each provider that is on offers and has left (the lists, the key and the prices are cached; the switches, keys and amounts are read per provider and kind).
@@ -73,7 +73,7 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
         }
         // nothing changes: an app without an order stays without one
         if (step != "mode" && next.SequenceEqual(order)) return PageResult.Redirect(fold);
-        var saved = await OrderPost.Save(c, setOrder, widenOrder, new AppOrder(id, next, mode, Nothing: next.Length == 0));
+        var saved = await OrderPost.Save(c, setOrder, widenOrder, OrderPost.AsSeen(new AppOrder(id, next, mode, Nothing: next.Length == 0), form.Get("seen")));
         return saved.Ok ? PageResult.Redirect(fold, "apps.saved") : PageResult.Again(saved.Error!);
     }
 
@@ -130,9 +130,15 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
     {
         var a = _row.App;
         page.TitleOf(a.Name).Back("/apps").Layout("narrow stack");
+        if (!a.Active) page.Add(Notice.Warn(new T("apps.blocked_top")));
         if (_newKey is not null)
             page.Add(new Card("apps.key_title", new Muted("apps.key_once"), new CopyText(_newKey, "apps.key_copy")));
-        page.Add(new Card("apps.key_card",
+        // a refused press says why where it was made
+        var step = Form.Value("do");
+        var problem = Form.Problem;
+        var released = step is "provider" or "move" or "mode";
+        var key = new Card("apps.key_card",
+            new ProblemNotice(step is "block" or "unblock" ? problem : null),
             new Notice(a.Active ? "ok" : "warn", new T(a.Active ? "apps.active" : "apps.blocked")),
             new El(Tag.P, string.IsNullOrEmpty(a.KeyHint) ? new T("apps.key_none") : new Say("apps.key_hint", ("hint", a.KeyHint))).Class("muted"),
             new El(Tag.P, new Say("apps.used", ("day", _row.DayUsed.ToString()), ("month", _row.MonthUsed.ToString()))).Class("muted"),
@@ -141,18 +147,18 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                 new Form("/apps/" + a.Id, new HiddenField("do", a.Active ? "block" : "unblock"),
                     new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" }) { Layout = "", Confirms = a.Active ? null : AppStepUp },
                 new Form("/apps/" + a.Id, new HiddenField("do", "key"), new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }) { Layout = "", Confirms = AppStepUp },
-                new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true }).Class("form-actions").Class("actions-row") : new Text("")));
-        // everything under the key is one part: a press above may widen what the entry says, so the entry is written again with it
+                new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true }).Class("form-actions").Class("actions-row") : new Text(""));
+        // everything under a new key is one part: a press in it may widen what the entry says, so the entry is written again with it
         var parts = new List<IComponent>();
-        var step = Form.Value("do");
-        if (step is "preset" or "provider" or "move" or "mode") parts.Add(new ProblemNotice(Form.Problem));
+        if (step == "preset") parts.Add(new ProblemNotice(problem));
         if (a.ModelOrder is { Length: 0 }) parts.Add(Notice.Warn(new El(Tag.B, new T("apps.closed_title")), new Base.Ui.Text(" "), new Say("apps.closed_text", ("name", a.Name))));
         parts.AddRange(PresetsPart.Of(_view, _canWrite));
         parts.AddRange(TasksPart.Of(_view, _canWrite));
-        parts.Add(new ReleasedPart(_view, Form, _canWrite, _open));
+        parts.Add(new ReleasedPart(_view, new ProblemNotice(released ? problem : null), _canWrite, _open || released));
         parts.Add(MediaForm.Card(Form, _row, _canWrite));
+        parts.Add(key);
         parts.Add(new Card("apps.entry",
-            new ProblemNotice(step == "save" ? Form.Problem : null),
+            new ProblemNotice(step == "save" ? problem : null),
             _canWrite
                 ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")]) { Id = "entry", Confirms = AppStepUp }
                 : new El(Tag.P, new T("apps.read_only")).Class("muted")));

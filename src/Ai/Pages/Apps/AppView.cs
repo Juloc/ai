@@ -117,6 +117,16 @@ internal static class OrderPost
         return !done.Ok && done.Error!.Code == "order_needs_proof" ? await c.Run(widen, order) : done;
     }
 
+    /// <summary>What a form of the page says it saw, in one field: "mode|model|model", "mode|-" without an order.</summary>
+    public static string Seen(AiApp app) => app.OrderMode + "|" + (app.ModelOrder is null ? "-" : string.Join('|', app.ModelOrder));
+
+    /// <summary>The change with what its sender saw, so that it is refused when this is no longer so. A post without the field compares nothing.</summary>
+    public static AppOrder AsSeen(AppOrder order, string seen)
+    {
+        var parts = seen.Split('|');
+        return parts.Length < 2 ? order : order with { WasMode = parts[0], Was = parts[1] == "-" ? null : [.. parts.Skip(1).Where(p => p.Length > 0)] };
+    }
+
     /// <summary>A form of one button that saves at once: it stays in place with script and is a plain post without.</summary>
     public static Form Press(string action, Button button, params (string Name, string Value)[] fields) =>
         new(action, [.. fields.Select(f => (IComponent)new HiddenField(f.Name, f.Value)), button]) { Layout = "", Confirms = AppPage.AppStepUp, SwapParts = Parts };

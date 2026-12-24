@@ -116,7 +116,7 @@ public sealed class AppModelsPage(ReadApp read, ReadAppModels readModels, SetApp
         else if (model.Length == 0 || OrderEdit.Provider(model) != provider || order.Contains(model)) next = order;
         else if (order.Length >= Candidates.MaxOrder) return PageResult.Again(Error.Invalid("order_full", "Five models are the most."));
         else next = [.. order, model];
-        var saved = await OrderPost.Save(c, setOrder, widenOrder, new AppOrder(id, next, current.Value.App.OrderMode, Nothing: next.Length == 0));
+        var saved = await OrderPost.Save(c, setOrder, widenOrder, OrderPost.AsSeen(new AppOrder(id, next, current.Value.App.OrderMode, Nothing: next.Length == 0), form.Get("seen")));
         return saved.Ok ? PageResult.Redirect($"/apps/{id}/models/{provider}", "apps.saved") : PageResult.Again(saved.Error!);
     }
 
@@ -140,7 +140,7 @@ public sealed class AppModelsPage(ReadApp read, ReadAppModels readModels, SetApp
                 if (AppView.Words(ref h, view.RestOf(model)) is { Length: > 0 } left) says.Add(left);
                 if (view.Costs(model)) says.Add(h.Plain("apps.costs"));
                 rows.Add(new ListRow(null, new Base.Ui.Text(view.Name(model)), says.Count == 0 ? null : new Base.Ui.Text(string.Join(" · ", says)),
-                    new Form(here, new HiddenField("do", "remove"), new HiddenField("model", model), new Button("apps.remove", ButtonKind.Outline) { IconName = Ic.Trash }) { Layout = "", Confirms = AppPage.AppStepUp }));
+                    new Form(here, new HiddenField("do", "remove"), new HiddenField("model", model), new HiddenField("seen", OrderPost.Seen(view.App)), new Button("apps.remove", ButtonKind.Outline) { IconName = Ic.Trash }) { Layout = "", Confirms = AppPage.AppStepUp }));
             }
             if (rows.Count > 0) new RowList(rows).Write(ref h);
             else new Muted("apps.none_released").Write(ref h);
@@ -149,7 +149,7 @@ public sealed class AppModelsPage(ReadApp read, ReadAppModels readModels, SetApp
             if (more.Count == 0) return;
             if (order.Length >= Candidates.MaxOrder) { new Muted("apps.five").Write(ref h); return; }
             var choices = ModelChoices.Build(ref h, new ModelList(more, [], view.Offer.Default), "", null);
-            new Form(here, new HiddenField("do", "add"),
+            new Form(here, new HiddenField("do", "add"), new HiddenField("seen", OrderPost.Seen(view.App)),
                 new FormSelect("model", "apps.add_model", state, choices) { Search = true },
                 new El(Tag.Div, new Button("apps.add", ButtonKind.Primary) { IconName = Ic.Plus }).Class("cluster").Class("end")) { Confirms = AppPage.AppStepUp }.Write(ref h);
         }

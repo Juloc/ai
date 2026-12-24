@@ -27,25 +27,27 @@ internal static class PresetsPart
             rows.Add(new ListRow(new Lead(icon, tone), new T("apps.preset_" + key), new T(empty ? "apps.preset_empty" : "apps.preset_" + key + "_sub"), [.. end]));
         }
         var own = app.ModelOrder is not null && app.OrderPreset is null;
-        IComponent? fold = canWrite ? new LinkButton(here + "?open=1#released", "apps.open", ButtonKind.Quiet) : null;
-        // chosen, its badge stands where the presets have theirs and the way to the fold goes under the text: side by side they leave a phone no room
-        rows.Add(new ListRow(new Lead(Ic.Edit), new T("apps.preset_own"), new T(own ? "apps.preset_own_on" : "apps.preset_own_sub"), own ? [Badge.Ok("apps.chosen")] : fold is null ? [] : [fold]) { Extra = own && fold is not null ? [fold] : null });
+        var ownEnd = new List<IComponent>();
+        if (own) ownEnd.Add(Badge.Ok("apps.chosen"));
+        if (canWrite) ownEnd.Add(new LinkButton(here + "?open=1#released", "apps.open", ButtonKind.Quiet));
+        // chosen, the badge and the way to the fold stand above each other at the right: side by side they leave a phone no room
+        rows.Add(new ListRow(new Lead(Ic.Edit), new T("apps.preset_own"), new T(own ? "apps.preset_own_on" : "apps.preset_own_sub"),
+            ownEnd.Count > 1 ? [new El(Tag.Div, [.. ownEnd]).Class("stack").Class("s").Class("center")] : [.. ownEnd]));
 
-        return [new El(Tag.H2, new T("apps.preset_title")).Class("section-title"), app.ModelOrder is null ? new Card(null, new RowList(rows), new Muted("apps.no_order")) : new Card(null, new RowList(rows))];
+        return [app.ModelOrder is null ? new Card("apps.preset_title", new RowList(rows), new Muted("apps.no_order")) : new Card("apps.preset_title", new RowList(rows))];
     }
 }
 
 /// <summary>"Wer macht was": one card for each task the app reports, or one for all its texts.</summary>
 internal static class TasksPart
 {
+    // the heading is the title of the first card, so it looks like every card title of the page
     public static IComponent[] Of(AppView view, bool canWrite) =>
-    [
-        new El(Tag.H2, new T("apps.who")).Class("section-title"),
-        .. view.Tasks.Count == 0 ? [new TaskCard(view, null, canWrite)] : view.Tasks.OrderBy(t => t.Kind switch { PurposeRules.Text => 0, PurposeRules.Speech => 1, _ => 2 }).Select(t => (IComponent)new TaskCard(view, t, canWrite)),
-    ];
+        view.Tasks.Count == 0 ? [new TaskCard(view, null, canWrite, "apps.who")]
+        : [.. view.Tasks.OrderBy(t => t.Kind switch { PurposeRules.Text => 0, PurposeRules.Speech => 1, _ => 2 }).Select((t, i) => (IComponent)new TaskCard(view, t, canWrite, i == 0 ? "apps.who" : null))];
 
     /// <summary>One task: who does it now and what is left there, how it was chosen, and the way to change it.</summary>
-    private sealed class TaskCard(AppView view, AppPurpose? task, bool canWrite) : IComponent
+    private sealed class TaskCard(AppView view, AppPurpose? task, bool canWrite, string? title) : IComponent
     {
         public void Write(ref Html h)
         {
@@ -76,7 +78,8 @@ internal static class TasksPart
                 foot.Add(task is null
                     ? new LinkButton(here + "?open=1#released", "apps.change", ButtonKind.Outline)
                     : new LinkButton(here + "/task/" + task.Key, "apps.change", ButtonKind.Outline) { Dialog = true });
-            new Card(null, new El(Tag.Div, [.. top]).Class("line").Class("between"), new El(Tag.Div, [.. foot]).Class("cluster").Class("between")).Write(ref h);
+            // a card has no gap of its own: the stack keeps the button a normal step under the text and the ring
+            new Card(title, new El(Tag.Div, new El(Tag.Div, [.. top]).Class("line").Class("between"), new El(Tag.Div, [.. foot]).Class("cluster").Class("between")).Class("stack")).Write(ref h);
         }
     }
 
@@ -108,7 +111,7 @@ internal static class TasksPart
 }
 
 /// <summary>The fold "Freigegeben": one switch per connected provider, the order of the providers and how the order is read. Every press saves at once.</summary>
-internal sealed class ReleasedPart(AppView view, FormState state, bool canWrite, bool open) : IComponent
+internal sealed class ReleasedPart(AppView view, IComponent problem, bool canWrite, bool open) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -117,7 +120,7 @@ internal sealed class ReleasedPart(AppView view, FormState state, bool canWrite,
         var inOrder = OrderEdit.Providers(order);
         var ids = inOrder.Concat(view.Offer.Providers.Select(p => p.Id)).Distinct(StringComparer.Ordinal).ToList();
 
-        var body = new List<IComponent>();
+        var body = new List<IComponent> { problem };
         if (ids.Count == 0)
         {
             body.Add(new Muted("apps.no_provider"));
@@ -133,8 +136,8 @@ internal sealed class ReleasedPart(AppView view, FormState state, bool canWrite,
         {
             var here = "/apps/" + app.Id;
             if (canWrite)
-                body.Add(new Form(here, new HiddenField("do", "mode"),
-                    new FormSegmented("mode", "apps.mode", state, [new(Candidates.ByOrder, "apps.mode_order"), new(Candidates.ByRoom, "apps.mode_room")], app.OrderMode))
+                body.Add(new Form(here, new HiddenField("do", "mode"), new HiddenField("seen", OrderPost.Seen(app)),
+                    new FormSegmented("mode", "apps.mode", FormState.Empty, [new(Candidates.ByOrder, "apps.mode_order"), new(Candidates.ByRoom, "apps.mode_room")], app.OrderMode))
                     { Id = "mode", Confirms = AppPage.AppStepUp, Autosave = true, SwapParts = OrderPost.Parts });
             body.Add(new Muted(app.OrderMode == Candidates.ByRoom ? "apps.mode_room_hint" : "apps.mode_order_hint"));
         }
@@ -166,14 +169,17 @@ internal sealed class ReleasedPart(AppView view, FormState state, bool canWrite,
         {
             var keys = new List<IComponent>();
             var at = inOrder.ToList().IndexOf(id);
-            if (at > 0) keys.Add(OrderPost.Press(here, Move("apps.up", Ic.ArrowUp), ("do", "move"), ("provider", id), ("dir", "up")));
-            if (at < inOrder.Count - 1) keys.Add(OrderPost.Press(here, Move("apps.down", Ic.ArrowDown), ("do", "move"), ("provider", id), ("dir", "down")));
+            var seen = OrderPost.Seen(view.App);
+            if (at > 0) keys.Add(OrderPost.Press(here, Move("apps.up", Ic.ArrowUp), ("do", "move"), ("provider", id), ("dir", "up"), ("seen", seen)));
+            if (at < inOrder.Count - 1) keys.Add(OrderPost.Press(here, Move("apps.down", Ic.ArrowDown), ("do", "move"), ("provider", id), ("dir", "down"), ("seen", seen)));
             keys.Add(new LinkButton(here + "/models/" + id, "apps.models_change", ButtonKind.Quiet) { Dialog = true });
-            extra.Add(new El(Tag.Div, [.. keys]).Class("cluster"));
+            // the empty line keeps the keys a small step under the row's words: a row has no gap of its own there
+            extra.Add(new El(Tag.Div, new El(Tag.Span), new El(Tag.Div, [.. keys]).Class("cluster")).Class("stack").Class("s"));
         }
         IComponent end = canWrite
-            ? new Form(here, new HiddenField("do", "provider"), new HiddenField("provider", id),
-                new FormSwitch("on", "apps.release", state, on) { HideLabel = true, Words = [("name", name)] })
+            // the switch shows what is stored, also after a refused press: every press saves at once, so there is nothing typed to keep
+            ? new Form(here, new HiddenField("do", "provider"), new HiddenField("provider", id), new HiddenField("seen", OrderPost.Seen(view.App)),
+                new FormSwitch("on", "apps.release", FormState.Empty, on) { HideLabel = true, Words = [("name", name)] })
                 { Id = "sw-" + id, Layout = "", Confirms = AppPage.AppStepUp, Autosave = true, SwapParts = OrderPost.Parts }
             : on ? Badge.Ok("apps.on") : Badge.Neutral("apps.off");
         return new ListRow(null, new Title(name, costs), says.Count == 0 ? null : new Base.Ui.Text(string.Join(" · ", says)), end) { Extra = extra.Count == 0 ? null : extra };
