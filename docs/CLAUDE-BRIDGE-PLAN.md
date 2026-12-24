@@ -1,6 +1,6 @@
 # Plan: Claude by subscription, and choosing who may use what (2026-12-24)
 
-Nothing here is built. The bridge, its container and every changed page wait for the owner's yes.
+The owner agreed on 2026-12-24 to a trial of the bridge in a throw-away container (B0) and to the principle of the pages; the look is still open (variants). The fixed container waits for his yes after B0.
 
 ## What is wanted
 
@@ -75,6 +75,15 @@ The model per task exists on branch `feature/app-media-page` (the administrator 
 - `GET /api/ai/v1/purposes`: the tasks of the calling app, for each the models it may use, with names and room, and the choice now.
 - `PUT /api/ai/v1/purposes/{key}/model`: the app sets the choice, only from what it may use. "Automatisch" means the order. One store: both pages show the same choice.
 - In base: the two calls in `HubAi` and one ready card "Modell je Aufgabe" for the settings of every app, so no app builds its own. For the base chief to judge.
+
+### How a call finds its model (contract for A2)
+
+1. A model chosen for the task (`purpose`) goes first. "Automatisch" is no choice.
+2. Then the order of the app. With an order the model the app names in the call no longer counts; without one everything stays as before (the named model, then the default).
+3. "Was am meisten frei ist" sorts the order anew for each call: plan providers by the share left in their fuller window (no reading: after those with one), then free models, then paid ones, each group in the owner's order.
+4. A model is passed over when it is not allowed now, its provider is off, not verified, not signed in or at its limit (also the reserve), or it cannot take what the message carries. Each is tried once, and only before the first piece of the answer. Any other error is the answer, as today.
+5. Nothing left: the refusal of the first one that was tried.
+6. `fallback` in the answer, the mark in the usage and the notice for a paid model stay as they are and mean "not the first of the list".
 
 ## Slices
 
