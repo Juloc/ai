@@ -34,7 +34,22 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
         return [.. providers.Where(p => p.Id == AiRules.FakeId || flags.TryGetValue(p.Id, out var f) && f.Enabled && (p.Id != "codex" || confirmed))];
     }
 
+    /// <summary>Whether only free models of this provider may be used ("Nur Gratis-Modelle").</summary>
+    public async Task<bool> FreeOnlyAsync(string providerId, CancellationToken ct) => providerId == "openrouter" && await store.FreeOnlyAsync(providerId, ct);
+
+    /// <summary>The models of a provider that may be used: with "Nur Gratis-Modelle" the paid ones are not among them.</summary>
     public async Task<IReadOnlyList<AiModel>> ModelsAsync(IAiProvider provider, CancellationToken ct)
+    {
+        var all = await AllModelsAsync(provider, ct);
+        return await FreeOnlyAsync(provider.Id, ct) ? [.. all.Where(static m => m.Free)] : all;
+    }
+
+    /// <summary>Whether the call of this model is refused because it costs money and "Nur Gratis-Modelle" is on. A model the provider does not list counts as paid then (nothing made up slips through).</summary>
+    public async Task<bool> PaidRefusedAsync(IAiProvider provider, string model, CancellationToken ct) =>
+        await FreeOnlyAsync(provider.Id, ct) && !(await AllModelsAsync(provider, ct)).Any(m => m.Id == model && m.Free);
+
+    /// <summary>Every model the provider lists, paid ones too, kept for a minute.</summary>
+    public async Task<IReadOnlyList<AiModel>> AllModelsAsync(IAiProvider provider, CancellationToken ct)
     {
         if (_models.TryGetValue(provider.Id, out var c) && time.GetUtcNow() - c.At < ModelTtl) return c.Models;
         // its own deadline, so a provider that hangs cannot hold the page; the caller's cancel still wins.
@@ -50,8 +65,15 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
 
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<AiSpeechModel> Models)> _speech = new();
 
-    /// <summary>The speech models of a provider, kept for a minute like the chat models; empty for a provider that cannot speak.</summary>
+    /// <summary>The speech models of a provider that may be used (only the free ones with "Nur Gratis-Modelle"); empty for a provider that cannot speak.</summary>
     public async Task<IReadOnlyList<AiSpeechModel>> SpeechModelsAsync(IAiProvider provider, CancellationToken ct)
+    {
+        var all = await AllSpeechModelsAsync(provider, ct);
+        return await FreeOnlyAsync(provider.Id, ct) ? [.. all.Where(static m => m.Free)] : all;
+    }
+
+    /// <summary>Every speech model the provider lists, kept for a minute like the chat models.</summary>
+    public async Task<IReadOnlyList<AiSpeechModel>> AllSpeechModelsAsync(IAiProvider provider, CancellationToken ct)
     {
         if (provider is not ISpeechProvider speech) return [];
         if (_speech.TryGetValue(provider.Id, out var c) && time.GetUtcNow() - c.At < ModelTtl) return c.Models;

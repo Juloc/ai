@@ -5,15 +5,16 @@ namespace Ai;
 /// <summary>
 /// The suggestion cards that JulOS holds for the person's own approval (the press came back <c>waiting</c>: over 30 an hour, the person's switch off, a dangerous tool). Every turn of the <see cref="ApprovalWorker"/> they go the same steps as an agent's request that outlived
 /// its call, through the shared <see cref="ApprovedRun"/>: tell JulOS the request is gone, ask its state, and for an approved one take the card (ONE conditional update, so it runs once), get the values (ONCE), the statement, the call, the end. Denied at JulOS: the card is
-/// declined; ended any other way: failed. A card taken and never finished is given up (never retried). The caller to JulOS is the card: no client headers, no step-up (a really dangerous tool is refused by its app and the card fails).
+/// declined; ended any other way: failed. A card taken and never finished is given up (never retried), at once when the process that took it is gone. The caller to JulOS is the card: no client headers, no step-up (a really dangerous tool is refused by its app and the card fails).
 /// </summary>
 public sealed class SuggestionApprovals(SuggestionStore store, ApprovedRun run, McpClientStore clients, ApprovalTiming timing, TimeProvider time, ILogger<SuggestionApprovals> log)
 {
     private const int PerTurn = 20;
 
-    public async Task RunOnceAsync(CancellationToken ct)
+    /// <summary>One turn. <paramref name="abandoned"/>: a card still running since before this moment was left by a run that is gone (<see cref="ApprovalWorker"/>).</summary>
+    public async Task RunOnceAsync(DateTimeOffset abandoned, CancellationToken ct)
     {
-        await store.GiveUpRunningAsync(SuggestionRules.RunningStale, ct);
+        foreach (var lost in await store.GiveUpRunningAsync(abandoned, ct)) await run.EndWithoutRunAsync(ToolClient.ForCard, lost, "unclear", CancellationToken.None);
         foreach (var card in await store.WaitingAsync(PerTurn, ct))
         {
             ct.ThrowIfCancellationRequested();

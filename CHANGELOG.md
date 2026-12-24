@@ -6,8 +6,71 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - The page of an app has a card to choose a model for each task the app reports. Die Seite einer App hat die Karte „Modell je Aufgabe“.
 - Chat, speech and pictures take an optional `purpose`; the model chosen for it goes before the one the app names. A picture call without a model now uses the first model the app may use.
-- Database (migration 026): the tasks an app reports (`PUT /api/ai/v1/purposes`) and the model chosen for one. A new table; nothing is changed or removed. Apps melden ihre Aufgaben.
+- Database (migration 030): the tasks an app reports (`PUT /api/ai/v1/purposes`) and the model chosen for one. A new table; nothing is changed or removed. Apps melden ihre Aufgaben.
+- The tool `set_app_models` asks every time: it decides which provider gets an app's data. Die KI ändert ein Modell je Aufgabe nie ohne deinen Knopf.
 - The page of an app has a card for pictures and voices: the limits per month and day, and the pictures of this month. Die Seite einer App hat die Karte „Bilder und Stimmen“: Grenzen je Monat und Tag, mit den Bildern dieses Monats.
+
+## 0.6.0-dev.16 (2026-12-23, dev release)
+
+- Database: one small addition (029: a sixth outcome of a request, and when an update was allowed in a chat of an agent). Coming from 0.6.0-dev.12 the additions 027, 028 and 029 run: dump first. Update both images together.
+- **Fewer questions:** 56 more tools of the apps are judged to stay inside (tidying mail, files, backups, fetching images, going back one version), so they run as before, also with "yes for this chat". Updating and installing, stopping an app, sending, writing a published site, typing commands and schedules ask every time; so do calendars and task lists at Google until the app says which ones you gave to the AI. 56 weitere Werkzeuge gelten als harmlos; eine App anhalten fragt immer.
+- **Updating an installed app** will run without a question in the AI's own chat as soon as the Docker app says that it stays inside; after text from outside it asks, and an agent from outside is asked once in each chat. An update to a version somebody picks (it can be an older one) asks every time. Updates fragen dann nicht mehr jedes Mal, sobald die Docker-App es selbst sagt.
+- A change that was sent and got no answer is no longer called "not reachable", and a run the app answered with an error is no longer called "not carried out". Der Agent erfährt, dass etwas geschehen sein kann, und wiederholt es nicht.
+- Staging a proxy route, taking a stack over, pausing or resuming a schedule, rolling out a stored version and loosening or tightening the proxy's lists ask again. Diese Schritte fragen wieder.
+- The answers of Docker, Caddy and the NAS are judged one by one: a new tool counts as text of others until somebody read it, and a nightly run compares the names with the apps. Neue Werkzeuge gelten erst einmal als fremder Text.
+
+## 0.6.0-dev.15 (2026-12-23, dev release)
+
+- Base 2.0.1-dev.77. No database change of this app since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.
+- A change that may still run or has run is no longer reported as "not reachable": JulOS away during a wait says the request is still open, and a held-back answer of a change says it may have been made. Eine offene oder gemachte Änderung heißt nicht mehr "nicht erreichbar".
+- For developers: a test holds the gateway's tool tables against the real tool names of the apps (`scripts/app-tools.sh`). Ein Test prüft die Werkzeugnamen.
+- The history of the NAS counts as text of others again: it was named wrongly and did not. Der NAS-Verlauf gilt jetzt wirklich als fremder Text.
+- When the same change is asked twice at once, the second call now hears that it is being carried out (or how it ended), never "nothing was done", and it no longer removes the first call's request. Zwei gleiche Aufrufe: der zweite hört, dass es läuft, nie "nichts passiert".
+- A change now runs without your button only when somebody judged that it stays inside: a tool whose app says nothing counts as going out unless the AI app's list names it (a new tool counts as going out). Change and sync tools, addresses, installs, publishing and anything to another server ask every time. Eine Änderung läuft nur ohne Knopf, wenn geprüft ist, dass sie drinnen bleibt; sonst fragt sie.
+
+## 0.6.0-dev.14 (2026-12-23, dev release)
+
+- No database change since 0.6.0-dev.13. Coming from 0.6.0-dev.12 the additions 027 and 028 run: dump first. Update both images together.
+- JulOS is told when a tool gives something out (`goesOut`), so an earlier yes, a yes for the chat or automatic access never runs it: you are asked every time. Was nach außen geht, fragt jedes Mal.
+- The refusal of a call that is too large names no size any more: the limit is JulOS's.
+## 0.6.0-dev.13 (2026-12-23, dev release)
+
+- Dump the database first; update both images together (`ai` and its Codex container). Erst sichern, beide Images zusammen aktualisieren.
+- On a phone the input box of the chat no longer covers the buttons of the last card. Am Handy verdeckt das Eingabefeld keine Knöpfe mehr.
+- On a wide screen the round "⋮" no longer lies on the chat's input box. Am Rechner liegt der Knopf nicht mehr auf dem Eingabefeld.
+- An agent that starts a new session no longer loses that it read text from outside. Ein Agent verliert beim Neuverbinden nicht mehr, dass er fremden Text gelesen hat.
+- When a request cannot be put to you (too large, too many open), the agent hears why instead of "JulOS did not release the call". Der Agent erfährt den Grund.
+- Many calls in a row no longer run into the app's limit and turn a harmless read into a question to you: the app's tool list is kept for a minute. Viele Aufrufe hintereinander fragen nicht mehr unnötig.
+- Fewer answers count as your own state: tasks from to-do (only the list of areas is yours), what containers say about themselves, the Caddy shield and the NAS history now count as text of others, and only the exact app name counts. Aufgaben gelten jetzt als fremder Text, nur die Liste der Bereiche nicht.
+- The AI's own tools: model lists count as text of others, and saving the AI settings (it picks the default provider) counts as giving something out. Modelllisten gelten als fremder Text, das Speichern der KI-Einstellungen als nach außen.
+- The chat shows a step that was waiting when the app stopped as still waiting, not as done or failed. Der Chat zeigt so einen Schritt als noch wartend.
+- `ai.approval_wait` says how a request ended (done, denied, expired, ended, unclear), for 24 hours, also without an id. ai.approval_wait sagt, wie eine Anfrage ausging.
+- After a restart, open requests are settled at once: a waiting one stays open for your yes, one that was running is not run again and is written as unclear. Database (migration 028): one new table. Nach einem Neustart: Wartendes bleibt offen, Laufendes gilt als unklar und wird nie wiederholt.
+- An agent that cannot show progress is told after 50 seconds that the request is still open, instead of a cut connection. Ohne Fortschrittsanzeige kommt nach 50 Sekunden die Antwort "noch offen".
+- A waiting request is answered when the app stops (an update, a restart): the agent hears that it is still open and runs after your yes, instead of a cut connection. Eine wartende Anfrage wird beim Neustart beantwortet: sie bleibt offen.
+- **Text from apps is only content.** After a chat read text that is not the family's own state (a mail, a file, a calendar entry, a booking, a web page, a log, a daily note; every app nobody judged) every write in it asks you, also with "yes for this chat" or automatic access, and the request says where the push came from. Nach Text von außen fragt der Chat vor jeder Änderung und nennt, woher der Anstoß kam.
+- A tool that gives something out, or whose danger is not known, is sent to JulOS as dangerous and never becomes a suggestion card. Werkzeuge, die etwas nach außen geben, fragen als gefährlich.
+- For agents: the text an app answers with comes inside `<outside-data>` tags, and a tool call reads the app's tool list first. Für Agenten steht der Text einer App gekennzeichnet in der Antwort.
+- Base 2.0.1-dev.74. The AI's own reads that can hold app text say so to every client, and saving the daily note asks every time (it chooses which provider gets your day). Die Tagesnotiz zu speichern fragt jedes Mal.
+- The suggestion card and the memory card say where the push came from. Die Karten nennen, woher der Anstoß kam.
+- Database (migration 027): only new columns; chats that already hold a step of an app, every chat of an agent however old, and the agents used in the last day, count as having read text from outside. Not tried against the real JulOS or a real model.
+
+## 0.6.0-dev.12 (2026-12-22, dev release)
+
+- No database change since 0.6.0-dev.11.
+- **"Gratis" means nothing costs money.** Music models with a price per request were shown as free and passed "Nur Gratis-Modelle". Now every price of a model must be 0. Gratis heißt: kostet wirklich nichts.
+- The chat, the default model and the daily note no longer offer models that answer with music, pictures, sound or video.
+- An empty chat starts with your default, your last used or a starred model, else with one that costs nothing per message. The suggestion "lowest price" is gone.
+
+## 0.6.0-dev.11 (2026-12-22, dev release)
+
+- Base 2.0.1-dev.71. Database: the addition 011 of the base (large AI orders) besides 026 below; dump first. Update both images together (`ai` and its Codex container).
+- Database: two small additions (026: the switch "only free models" at a provider and each person's starred models); nothing is changed or removed. Dump first.
+- **Connecting a provider takes one button.** Paste the key and press "Verbinden": the app tests the key, stores it only when the test is good and turns the provider on. A wrong key stays in the dialog with a plain sentence. A link leads to the page where the key is made. Anbieter verbinden: Schlüssel einfügen, ein Knopf, fertig.
+- **Choosing a model is quick with hundreds of models:** search, groups by provider (OpenRouter by vendor), a badge "Gratis", your starred and last used models and a few suggestions at the top; the same for the default model and the daily note, and search on the models page. Modellwahl mit Suche, Gruppen, Sternen und Vorschlägen.
+- **New switch "Nur Gratis-Modelle" at OpenRouter** (off): paid models disappear and are refused, in the chat and for every app. Switching it off asks you to confirm.
+- The start page shows three things, each with one sentence: where the answers come from, who uses the AI, and JulOS. "Agent verbinden" asks for the name first and then shows the steps.
+- "Testen" at a provider now really checks the key (OpenRouter lists its models without one).
 
 ## 0.6.0-dev.10 (2026-12-22, dev release)
 

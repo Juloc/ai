@@ -71,7 +71,7 @@ public sealed partial class McpOneDoorTests
         Assert.Equal(["CLAUDE CODE", "Claude Code 2", "Claude Code 3", "claude code 4", "Claude Code 5"], (await Names(env)).OrderBy(x => x.ToLowerInvariant(), StringComparer.Ordinal).ToList());
         // the page itself offers the tap as a post button without fields and the named way as a quiet link
         var page = await Html(env, "/mcp");
-        Assert.Contains("Agent verbinden", page); Assert.Contains("Mit Namen anlegen", page); Assert.Contains("name=\"one\" value=\"1\"", page);
+        Assert.Contains("Agent verbinden", page); Assert.Contains("href=\"/mcp/new\"", page); Assert.DoesNotContain("name=\"one\"", page);          // the name is asked first (22 Dec)
     }
 
     [Fact]

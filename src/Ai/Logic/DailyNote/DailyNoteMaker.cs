@@ -60,7 +60,11 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         if (!AiRules.TrySplitModel(wanted, out var providerId, out var model)) return NoteOutcome.NoProvider;
         var provider = (await registry.ActiveAsync(ct)).FirstOrDefault(p => p.Id == providerId);
         if (provider is null) return NoteOutcome.NoProvider;
-        try { if (!(await provider.GetStateAsync(ct)).Ready) return NoteOutcome.NoProvider; }
+        try
+        {
+            if (!(await provider.GetStateAsync(ct)).Ready) return NoteOutcome.NoProvider;
+            if (await registry.PaidRefusedAsync(provider, model, ct)) return NoteOutcome.NoProvider;          // "Nur Gratis-Modelle": the note spends no money either
+        }
         catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException) { return NoteOutcome.NoProvider; }
 
         var label = ChatRules.PersonLabel(prefs.UserId);
@@ -68,7 +72,8 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
 
         var zone = DailyNoteRules.ZoneOf(prefs.Zone);
         var open = await OpenAsync(prefs.UserId, person.Name, ct);
-        var (appointments, tasks, mail) = await ReadSourcesAsync(open, due.Day, zone, due.Kind == DailyNoteRules.Morning, ct);
+        var read = new List<(string Source, bool Foreign)>();
+        var (appointments, tasks, mail) = await ReadSourcesAsync(open, due.Day, zone, due.Kind == DailyNoteRules.Morning, read, ct);
         // suggestion cards (docs/SUGGEST-PLAN.md): the note's call is offered ONLY the tool suggest (never a read, never another write), and only when the provider can use tools and the person has a tool that adds or changes something
         var write = provider.SupportsTools && open?.Client is not null ? SuggestionRules.WriteTools(open.Tools).ToList() : [];
         var suggestTool = write.Count > 0 ? SuggestionRules.ForNote(write) : null;
@@ -113,7 +118,8 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         var note = DailyNoteRules.CleanNote(text.ToString());
         if (note.Length == 0) return NoteOutcome.Failed;
         if (await store.AddAsync(prefs.UserId, due.Kind, due.Day, note, (int)Math.Min(int.MaxValue, tin + tout), CancellationToken.None) is not { } noteId) return NoteOutcome.Exists;
-        if (suggestTool is not null && open is not null) await KeepSuggestionsAsync(prefs.UserId, open, noteId, calls);
+        if (suggestTool is not null && open is not null)
+            await KeepSuggestionsAsync(prefs.UserId, open, noteId, new ChatReading([.. read.Where(r => r.Foreign).Select(r => r.Source)], [.. read.Select(r => r.Source)]), calls);
 
         // ONE notification, after the note is stored; its text names the kind and nothing of the note, the tap opens the overview
         var set = texts.For(person.Language);
@@ -147,7 +153,7 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
     }
 
     /// <summary>The cards the note's model proposed: at most <see cref="SuggestionRules.MaxPerSource"/>, each checked against the person's FULL set of tools (not the two read tools the note itself uses) and refused when the app calls the tool dangerous. A refused one is simply not a card.</summary>
-    private async Task KeepSuggestionsAsync(Guid userId, ChatToolSet open, Guid note, List<AiToolCall> calls)
+    private async Task KeepSuggestionsAsync(Guid userId, ChatToolSet open, Guid note, ChatReading origin, List<AiToolCall> calls)
     {
         var kept = 0;
         foreach (var call in calls)
@@ -156,13 +162,13 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
             try
             {
                 var (draft, _) = await suggestions.PrepareAsync(userId, open, call.ArgumentsJson, CancellationToken.None);
-                if (draft is not null && await suggestions.KeepAsync(userId, SuggestionRules.Note, note, null, draft, CancellationToken.None) is not null) kept++;
+                if (draft is not null && await suggestions.KeepAsync(userId, SuggestionRules.Note, note, null, draft, origin, CancellationToken.None) is not null) kept++;
             }
             catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Daily note: a suggestion could not be checked ({Type})", e.GetType().Name); }
         }
     }
 
-    private async Task<(string Appointments, string Tasks, string? Mail)> ReadSourcesAsync(ChatToolSet? open, DateOnly day, TimeZoneInfo zone, bool morning, CancellationToken ct)
+    private async Task<(string Appointments, string Tasks, string? Mail)> ReadSourcesAsync(ChatToolSet? open, DateOnly day, TimeZoneInfo zone, bool morning, List<(string Source, bool Foreign)> read, CancellationToken ct)
     {
         if (open is null) return (DailyNoteRules.Missing("Calendar", "no tools"), DailyNoteRules.Missing("To-Do", "no tools"), null);
         var calendar = Pick(open.Tools, DailyNoteRules.CalendarTool); var todo = Pick(open.Tools, DailyNoteRules.TasksTool);
@@ -175,14 +181,14 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         var end = new DateTimeOffset(day.AddDays(1).ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(day.AddDays(1).ToDateTime(TimeOnly.MinValue)));
         var calendarArgs = JsonSerializer.Serialize(new { from = Iso(start), to = Iso(end) });
         var todoArgs = JsonSerializer.Serialize(new { day = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
-        var appointments = await ReadAsync(set, calendar, "Calendar", calendarArgs, open.Off, ct);
-        var tasks = await ReadAsync(set, todo, "To-Do", todoArgs, open.Off, ct);
-        return (appointments, tasks, mail is null ? null : await ReadAsync(set, mail, "Mail", "{}", open.Off, ct));
+        var appointments = await ReadAsync(set, calendar, "Calendar", calendarArgs, open.Off, read, ct);
+        var tasks = await ReadAsync(set, todo, "To-Do", todoArgs, open.Off, read, ct);
+        return (appointments, tasks, mail is null ? null : await ReadAsync(set, mail, "Mail", "{}", open.Off, read, ct));
     }
 
     private static string Iso(DateTimeOffset t) => t.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
 
-    private async Task<string> ReadAsync(ChatToolSet set, ChatTool? tool, string what, string args, string? off, CancellationToken ct)
+    private async Task<string> ReadAsync(ChatToolSet set, ChatTool? tool, string what, string args, string? off, List<(string Source, bool Foreign)> read, CancellationToken ct)
     {
         if (tool is null) return DailyNoteRules.Missing(what, off ?? "no such read tool");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -190,7 +196,9 @@ public sealed class DailyNoteMaker(DailyNoteStore store, ChatToolbox toolbox, Su
         try
         {
             var r = await toolbox.CallAsync(set, tool.Name, args, new NoWait(cts), cts.Token);
-            return r.State == "ok" ? r.Text : DailyNoteRules.Missing(what, r.State);
+            if (r.State != "ok") return DailyNoteRules.Missing(what, r.State);
+            read.Add((r.Entry ?? ChatRules.Source(tool.Name), ChatToolbox.ForeignRead(set, tool.Name) is not null));
+            return r.Text;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return DailyNoteRules.Missing(what, "too slow or waiting for an approval"); }
     }

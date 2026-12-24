@@ -37,7 +37,7 @@ public sealed class ChatAgentStore(DataSources data)
 
 /// <summary>One tool the model may use: the name as the door shows it (<c>todo_add_item</c>), its text and the schema of its arguments. <see cref="ReadOnly"/> is the app's own <c>readOnlyHint</c> (the daily note uses only such tools).
 /// <see cref="Transient"/> is the tool's own <c>_meta.transient</c> (its answer is only for the moment, TOOL-01). <see cref="Destructive"/> is its <c>destructiveHint</c> (it deletes).</summary>
-public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false, bool Destructive = false);
+public sealed record ChatTool(string Name, string Description, string SchemaJson, bool ReadOnly = false, bool Transient = false, bool Destructive = false, ToolFacts? Facts = null);
 
 /// <summary>What <c>find_tools</c> keeps for the turn of one chat (never across turns): the list of ALL tools (asked once) and the names of the tools found so far, oldest first.</summary>
 public sealed class FindState
@@ -87,6 +87,9 @@ public sealed record ChatToolResult(string State, string Text, bool Transient = 
 {
     /// <summary>What is stored and handed to later turns.</summary>
     public string Kept => Transient ? ChatRules.TransientLine(Text) : Text;
+
+    /// <summary>The source of an answer as the marks keep it, with the app's shown name (<see cref="ChatMarks.Entry"/>); null for a line of the chat's own.</summary>
+    public string? Entry { get; init; }
 }
 
 /// <summary>
@@ -144,7 +147,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var hints = t.TryGetProperty("annotations", out var an) && an.ValueKind == JsonValueKind.Object ? an : default;
         bool Hint(string key) => hints.ValueKind == JsonValueKind.Object && hints.TryGetProperty(key, out var h) && h.ValueKind == JsonValueKind.True;
         return new ChatTool(name, description.Length > 1000 ? description[..1000] : description, t.TryGetProperty("inputSchema", out var schema) && schema.ValueKind == JsonValueKind.Object ? schema.GetRawText() : "{}",
-            Hint("readOnlyHint"), IsTransient(t), Hint("destructiveHint"));
+            Hint("readOnlyHint"), IsTransient(t), Hint("destructiveHint"), ToolFacts.Of(t));
     }
 
     // ---- find_tools ----
@@ -219,7 +222,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         var sb = new StringBuilder();
         foreach (var t in kept)
             sb.Append("- ").Append(t.Name).Append(" (").Append(Effect(t)).Append("): ").Append(t.Description.Length > 300 ? t.Description[..300] : t.Description).Append('\n');
-        var text = ChatRules.OutsideData("find_tools", ChatRules.CapToolResult(sb.ToString().TrimEnd(), ChatRules.OutsideOverhead("find_tools"))) + "\nThese tools can be called now.";
+        var text = ChatRules.OutsideData("find_tools", ChatRules.CapToolResult(sb.ToString().TrimEnd(), ChatRules.OutsideOverhead("find_tools"))) + "\n" + ChatRules.FoundToolsLine;
         return (new ChatToolResult("ok", text), next);
     }
 
@@ -227,7 +230,7 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     /// Runs one tool the model asked for. <paramref name="name"/> is the original name (the engine mapped it back; a name that is not in the list of this turn is <c>unknown_tool</c> and its text never reaches the history). A write waits for the
     /// person inside this call (<paramref name="progress"/> hears the request id at once). Nothing is ever thrown for a source that fails: the model is told.
     /// </summary>
-    public async Task<ChatToolResult> CallAsync(ChatToolSet set, string? name, string argumentsJson, IMcpProgress progress, CancellationToken ct)
+    public async Task<ChatToolResult> CallAsync(ChatToolSet set, string? name, string argumentsJson, IMcpProgress progress, CancellationToken ct, IReadOnlyList<string>? batch = null)
     {
         if (set.Client is not { } client) return new ChatToolResult("blocked", "Tools are not available in this chat.");
         if (name is null || set.Tools.All(t => t.Name != name))
@@ -241,9 +244,14 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         if (args.ValueKind != JsonValueKind.Object) return new ChatToolResult("error", "The arguments of the call are not a JSON object.");
 
         SourceReply reply;
+        string? entry = null;
         try
         {
-            if (await apps.ResolveAsync(client, name, ct) is { } target) reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct);
+            if (await apps.ResolveAsync(client, name, ct) is { } target)
+            {
+                entry = ChatMarks.Entry(ChatRules.Source(name), target.App.Name);
+                reply = await apps.CallAsync(client, target.App, target.Tool, name, args, progress, ct, set.Tools.First(t => t.Name == name).Facts, batch);
+            }
             else { await AuditAsync(client, "unknown", "unknown_tool"); return new ChatToolResult("unknown_tool", "There is no such tool."); }
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Chat: {Tool} failed ({Type})", name, e.GetType().Name); reply = SourceReply.Unavailable; }
@@ -251,9 +259,13 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         // the approval flow wrote its own lines (where they happen, also for a worker that runs after the person left); every other result gets its line here, as at the door
         var flowWroteIt = reply.Refused is null && reply.Code.StartsWith("approval_", StringComparison.Ordinal);
         if (!flowWroteIt && !await AuditAsync(client, name, reply.ResultCode)) return new ChatToolResult("error", "The history could not be written; the tool result was held back.");
-        var described = Describe(reply, name);
+        var described = Describe(reply, name) with { Entry = entry };
         return described.State is "ok" or "error" && set.Tools.First(t => t.Name == name).Transient ? described with { Transient = true } : described;
     }
+
+    /// <summary>The source of a call that reads text of strangers ("mail/read_mail"), or null: what a write of the same answer of the model has to know before either runs.</summary>
+    public static string? ForeignRead(ChatToolSet set, string? name) =>
+        set.Tools.FirstOrDefault(t => t.Name == name) is { Facts: { ReadOnly: not false } facts } && McpRules.SplitAppTool(name) is { } split && ForeignTools.Is(split.Prefix, split.Tool, facts) ? ChatRules.Source(name) : null;
 
     /// <summary>True when an object carries <c>"_meta": {"transient": true}</c> (a list entry or a result, TOOL-01).</summary>
     internal static bool IsTransient(JsonElement e) =>
@@ -267,6 +279,10 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
             case { Refused: "not_permitted" }: return new ChatToolResult("not_permitted", "JulOS does not let this chat use this app.");
             case { Refused: not null }: return new ChatToolResult("error", "JulOS did not release the call.");
             case { Reached: false }: return new ChatToolResult("unavailable", "The source could not be reached.");
+            // the app is stopping while the call waited for the person: the step stays "waiting" (the request is still open); the chat has no ai.approval_wait, so the text of the door is not passed on
+            case { Code: ApprovalFlow.OpenCode }: return new ChatToolResult("waiting", "The request is still open: the person can still allow it and it then runs by itself. Do not call the tool again.");
+            // another call is carrying it out: the chat has no ai.approval_wait either
+            case { Code: ApprovalFlow.RunningCode }: return new ChatToolResult("running", "The person allowed it and it is being carried out right now. Do not call the tool again.");
         }
         var state = reply.Code switch { "approval_denied" => "denied", "approval_ended" or "approval_gone" or "approval_expired" => "ended", "approval_unclear" => "unclear", _ => null };
         if (reply.Error is { } err)

@@ -30,7 +30,7 @@ OpenRouter, `POST /api/v1/audio/speech`; the models from `/api/v1/audio/speech/m
 
 - Text at most 4000 characters, one clip of at most 4 MiB (wav, mp3), sound at most 16 MiB, 5 minutes.
 - A clip needs `files allowed` for the app, like a picture. A clip is a voice of a person: never stored, never logged.
-- Free means the id ends in `:free`; everything else is refused (`403 paid_not_allowed`) until an admin switches paid voices on.
+- Free means the id ends in `:free` (and no price above 0, should the list name one); everything else is refused (`403 paid_not_allowed`) until an admin switches paid voices on.
 - OpenRouter is not trusted, so a `sensitive` app gets no speech.
 
 **Limit of the free models, important for a volume:** OpenRouter allows 20 free calls a minute and **50 a day**; 1000 a day once an account has bought 10 dollars of credit in total. All free models share it, the labels too. A volume spoken sentence by sentence does not fit into 50 a day.
@@ -94,7 +94,7 @@ Tokens do not fit a voice or a picture, so each has its own number and is never 
 | S2 | Proof of the pictures: **done, yes** | - | - |
 | S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits (set on the app page), tests: **built**, tested with the fake provider, the way as a whole not tried with the real program | `ai` | - |
 | S4 | Pages: limits of an app (**built**: the app page, card "Bilder und Stimmen"), usage, models, paid switch | `ai` | the owner's yes to the pictures of the pages |
-| S5 | One model per task: purposes, choice, page: **built** (tested with the fake provider; no app sends purposes yet) | `ai` | - |
+| S5 | One model per task: purposes, choice, page: **built** (migration 030; tested with the fake provider; no app sends purposes yet) | `ai` | - |
 | S6 | `SpeakAsync`, `DrawAsync`, purposes, orders | base | the base chief; the owner for new settings |
 | S7 | Limits per person for speech and pictures | `ai` | S4 |
 

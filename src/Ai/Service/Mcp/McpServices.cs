@@ -33,7 +33,8 @@ public sealed record CreatedMcpClient(Guid Id, string Key, string? JulosOrigin =
 [Tool]
 public sealed class ReadMcp(McpSourceStore sources, TimeProvider clock) : Service<McpListRequest, McpOverview>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // names of agents (of other people too), of apps and of their tools
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
     public const int PageSize = 15;          // a row of a dense table with its app tags and buttons is about 3.5 kB: a page of agents keeps the page under its 100 kB (PERF-01)
 
@@ -91,7 +92,8 @@ public sealed record McpClientView(McpClient Client, bool Expired, string? Owner
 [Tool]
 public sealed class ReadMcpClient(TimeProvider clock, McpSourceStore sources) : Service<Guid, McpClientView>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // names of agents (of other people too), of apps and of their tools
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
     protected override async ValueTask<Result<McpClientView>> Run(Call<Guid> c)
     {

@@ -34,6 +34,7 @@ public sealed class StatementTests
         public Guid Id = Guid.NewGuid();
         public int Seq = Interlocked.Increment(ref _seq);
         public string Tool = "", Args = "", Danger = "", State = "waiting", Preview = "";
+        public string? Owner;          // the X-Tool-Client that proposed it: JulOS answers another one "not found"
         public bool Gone, Used, ValuesTaken;
         public string? EndCode;
         public int Ends, ValueTakes;
@@ -49,10 +50,16 @@ public sealed class StatementTests
         public readonly HashSet<string> Refused = [];                  // origins JulOS refuses a statement for (not_permitted)
         private readonly ConcurrentDictionary<string, bool> _seen = new();
         public Action? OnValues;                                       // runs when JulOS hands out the values of a gone request
+        public Action<Proposal>? OnApprovedStatement;                  // runs when JulOS is asked for the statement of a request, before it looks at it
+        public Task? HoldWrite;                                        // the app's write waits for it (before the answer)
         public bool AppBreaksAfterWriting;                             // the app writes, then the answer never arrives
         private int _n;
 
+        public bool StateFails;                                        // JulOS does not answer a look at a request
         public bool ChatEndFails;
+        public (int Status, string Code)? ProposalRefusal;            // JulOS refuses the next proposals with this
+        public bool ListLimited;                                       // the app's door takes no more calls for now: 429 for its tool list
+        public int Lists => App.Count(c => c.Body.Contains("\"tools/list\""));
         public int EndStatus;                                          // not 0: JulOS answers the end of a request with this status and does not take it
         public string? AppsList;                                       // the body JulOS answers GET apps with; null: JulOS has no such door (it fails)
         public List<Req> Julos => [.. Calls.Where(c => c.Host == "julos.example")];
@@ -86,7 +93,11 @@ public sealed class StatementTests
             var host = req.RequestUri!.Host;
             Calls.Enqueue(new Req(host, req.Method.Method, req.RequestUri.AbsolutePath, req.RequestUri.Query, req.Headers.Authorization?.ToString(), req.Headers.TryGetValues("X-Hub-Statement", out var s) ? s.Single() : null,
                 req.Headers.TryGetValues("X-Tool-Client", out var c) ? c.Single() : null, body));
-            return host == "julos.example" ? await JulosAsync(req, body, ct) : host is "notes.example" or "docs.example" ? AppAsync(req, body) : new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (host == "julos.example") return await JulosAsync(req, body, ct);
+            var before = Written.Count;
+            var answer = host is "notes.example" or "docs.example" ? AppAsync(req, body) : new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (HoldWrite is { } hold && Written.Count > before) await hold;          // the write is made, its answer is not out yet
+            return answer;
         }
 
         // ---------------------------------------------------------------- JulOS
@@ -109,6 +120,7 @@ public sealed class StatementTests
                 var mode = "read"; var stp = false;
                 if (Guid.TryParse(Text("proposal"), out var pid))
                 {
+                    if (Proposals.TryGetValue(pid, out var asked)) OnApprovedStatement?.Invoke(asked);
                     if (!Proposals.TryGetValue(pid, out var p) || p.State != "approved" || p.Used || p.Tool != Text("tool") || p.Args != Raw("arguments")) return Fail(409, "approval_not_usable");
                     p.Used = true; p.State = "used"; mode = "approved"; stp = p.Danger == "dangerous";
                 }
@@ -118,19 +130,21 @@ public sealed class StatementTests
             }
             if (path == "/proposals")
             {
+                if (ProposalRefusal is { } no) return Fail(no.Status, no.Code);
                 // like JulOS (ExistingAsync): the same values of the same client asked again while the request is waiting or approved give the SAME request and clear its "gone"
                 var tool = Text("tool")!; var arguments = Raw("arguments");
                 var have = Proposals.Values.FirstOrDefault(x => x.Tool == tool && x.Args == arguments && (x.State == "waiting" || x.State == "approved"));
                 if (have is not null) { have.Gone = false; return Json(HttpStatusCode.OK, $$"""{"proposal":"{{have.Id}}","state":"{{have.State}}","notified":"none"}"""); }
-                var p = new Proposal { Tool = tool, Args = arguments, Danger = Text("danger")!, Preview = Text("preview") ?? "" };
+                var p = new Proposal { Tool = tool, Args = arguments, Danger = Text("danger")!, Preview = Text("preview") ?? "", Owner = req.Headers.TryGetValues("X-Tool-Client", out var by) ? by.Single() : null };
                 Proposals[p.Id] = p;
                 return Json(HttpStatusCode.Created, $$"""{"proposal":"{{p.Id}}","state":"waiting","notified":"none"}""");
             }
             if (path == "/chats/end") return ChatEndFails ? Fail(500, "boom") : new HttpResponseMessage(HttpStatusCode.NoContent);
             var parts = path["/proposals/".Length..].Split('/');
-            if (!Proposals.TryGetValue(Guid.Parse(parts[0]), out var one)) return Fail(404, "not_found");
+            if (!Proposals.TryGetValue(Guid.Parse(parts[0]), out var one) || one.Owner is { } owner && (!req.Headers.TryGetValues("X-Tool-Client", out var asks) || asks.Single() != owner)) return Fail(404, "not_found");
             if (parts.Length == 1)
             {
+                if (StateFails) return Fail(500, "boom");
                 if (int.TryParse(System.Web.HttpUtility.ParseQueryString(req.RequestUri.Query)["wait"], out var wait) && wait > 0 && one.State == "waiting")
                     await Task.WhenAny(one.Changed.Task, Task.Delay(40, ct));          // the long poll, short in a test
                 return Json(HttpStatusCode.OK, $$"""{"state":"{{one.State}}","gone":{{(one.Gone ? "true" : "false")}}}""");
@@ -171,11 +185,12 @@ public sealed class StatementTests
             var mode = st.RootElement.GetProperty("mode").GetString();
             if (st.RootElement.GetProperty("aud").GetString() != (statementOnly ? Docs : Notes)) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
 
+            if (method == "tools/list" && ListLimited) return Json(HttpStatusCode.TooManyRequests, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"More than 60 requests a minute.\",\"data\":{\"code\":\"rate_limited\"}}}");
             if (method is "initialize" or "tools/list")
             {
                 if (stTool != method || stArgs != (ps.ValueKind == JsonValueKind.Object ? ps.GetRawText() : "{}")) return Json(HttpStatusCode.Unauthorized, Err("invalid_statement"));
                 if (method == "initialize") return Rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"notes\",\"version\":\"1\"}}}");
-                static string Tool(string name, bool destructive) => "{\"name\":\"" + name + "\",\"description\":\"d\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":" + (destructive ? "true" : "false") + "}}";
+                static string Tool(string name, bool destructive) => "{\"name\":\"" + name + "\",\"description\":\"d\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":" + (name == "read_items" ? "true" : "false") + ",\"destructiveHint\":" + (destructive ? "true" : "false") + "}}";
                 // a name too long to carry behind a prefix and one that is no name are in the list too: they must be left out
                 var tools = new[] { Tool("read_items", false), Tool("add_item", false), Tool("purge_items", false), Tool("delete_item", true), Tool(new string('x', 70), false), Tool("bad name!", false) };
                 return Rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[" + string.Join(",", tools) + "]}}");
@@ -239,7 +254,7 @@ public sealed class StatementTests
     /// <summary>The events of a stream: the JSON of every <c>data:</c> line.</summary>
     private static List<JsonElement> Events(string body) => [.. body.Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(e => JsonDocument.Parse(e.Split('\n').Single(l => l.StartsWith("data: "))["data: ".Length..]).RootElement.Clone())];
 
-    private static readonly string[] AskedOnly = ["sub", "app", "kind", "tool", "arguments", "outside", "chat", "proposal", "title", "danger", "preview", "code"];          // "code" is the short end code of an approval, never a mode
+    private static readonly string[] AskedOnly = ["sub", "app", "kind", "tool", "arguments", "outside", "chat", "proposal", "title", "danger", "preview", "reason", "goesOut", "code"];          // "code" is the short end code of an approval, never a mode
 
     /// <summary>What this app sent to JulOS is never a mode, a trust, a level or a step-up: only who, what, for which app, and "outside".</summary>
     private static void AssertNoModeChosen(World w)
@@ -266,15 +281,15 @@ public sealed class StatementTests
         Assert.Equal(["notes_read_items", "notes_add_item", "notes_purge_items", "notes_delete_item", McpRules.ApprovalWaitTool], ToolNames(list).Where(n => !n.StartsWith("julos.")).ToArray());   // a name too long or not a name is left out
         for (var i = 0; i < 3; i++) Assert.False((await J(await Rpc(s.S, CallJson("notes_read_items", """{"search":"a"}""")))).GetProperty("result").GetProperty("isError").GetBoolean());
 
-        // one statement per request, never the same twice (the fake app refuses a statement it has seen: all four requests got through)
+        // one statement per request, never the same twice (the fake app refuses a statement it has seen: all four requests got through): one for the list, whose facts serve the calls of the next minute, and one for every call
         var statements = world.App.Select(c => c.Statement).ToList();
         Assert.Equal(4, statements.Count);
         Assert.Equal(4, statements.Distinct().Count());
         var asked = world.Julos.Where(c => c.Path.EndsWith("/statement")).ToList();
-        Assert.Equal(4, asked.Count);
+        Assert.Equal(["tools/list", "read_items", "read_items", "read_items"], asked.Select(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString()));
         Assert.Equal("tools/list", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("tool").GetString());          // the method is the tool, the params are the arguments
         Assert.Equal("""{"all":true}""", JsonDocument.Parse(asked[0].Body).RootElement.GetProperty("arguments").GetRawText());          // the door lists every tool: the params say so, and the app gets the same text
-        Assert.All(asked.Skip(1), c => Assert.Equal("""{"search":"a"}""", JsonDocument.Parse(c.Body).RootElement.GetProperty("arguments").GetRawText()));
+        Assert.All(asked.Where(c => JsonDocument.Parse(c.Body).RootElement.GetProperty("tool").GetString() == "read_items"), c => Assert.Equal("""{"search":"a"}""", JsonDocument.Parse(c.Body).RootElement.GetProperty("arguments").GetRawText()));
         // a key goes only where it belongs, and the person and the client are named
         Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
         Assert.All(world.Julos, c => { Assert.Equal("Bearer " + JulosKey, c.Auth); Assert.Equal(s.S.Client.Id.ToString(), c.Client); });
@@ -588,11 +603,203 @@ public sealed class StatementTests
         world.Decide(p.Id, "denied");
         var state = JsonDocument.Parse(ResultText(await J(await wait))).RootElement;
         Assert.Equal("denied", state.GetProperty("state").GetString()); Assert.Equal(p.Id.ToString(), state.GetProperty("id").GetString());
-        Assert.Equal(new[] { "gone", "id", "state" }, state.EnumerateObject().Select(x => x.Name).Order().ToArray());          // the state and nothing else
+        Assert.Equal(new[] { "id", "message", "state", "tool" }, state.EnumerateObject().Select(x => x.Name).Order().ToArray());          // the outcome and nothing else
         await first;
         Assert.Equal("unknown_request", JsonDocument.Parse(ResultText(await J(await Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, $$"""{"id":"{{Guid.NewGuid()}}"}"""))))).RootElement.GetProperty("error").GetString());
         Assert.Equal("invalid_arguments", JsonDocument.Parse(ResultText(await J(await Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, """{"id":"not-an-id"}"""))))).RootElement.GetProperty("error").GetString());
         _ = env;
+    }
+
+    // ---------------------------------------------------------------- the app stops
+
+    private static JsonElement Refused(JsonElement answer) => JsonDocument.Parse(ResultText(answer)).RootElement;
+
+    [Fact]
+    public async Task A_stopping_app_answers_the_waiting_calls_with_approval_open_and_the_id_and_the_request_still_runs_once()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var call = Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}"""));
+        var p = await world.NextProposalAsync(0, env);
+        var wait = Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, $$"""{"id":"{{p.Id}}","minutes":10}"""));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        env.Kit.App.Lifetime.StopApplication();
+        foreach (var answer in new[] { await J(await call), await J(await wait) })
+        {
+            Assert.Equal("approval_open", Refused(answer).GetProperty("error").GetString());
+            Assert.Contains(p.Id.ToString(), Refused(answer).GetProperty("message").GetString());
+        }
+        Assert.True(since.Elapsed < TimeSpan.FromSeconds(3), since.Elapsed.ToString());
+        Assert.True(p.Gone);
+        Assert.Equal("gone", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        world.Decide(p.Id, "approved");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+    }
+
+    [Fact]
+    public async Task A_caller_without_a_progress_channel_is_answered_approval_open_after_the_limit_and_one_with_it_keeps_waiting()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.ShortCall = TimeSpan.FromMilliseconds(300))); var (env, world) = (s.S.Env, s.S.World);
+        var answer = await J(await Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}""")));
+        var p = world.Proposals.Values.Single();
+        Assert.Equal("approval_open", Refused(answer).GetProperty("error").GetString());
+        Assert.Contains(p.Id.ToString(), Refused(answer).GetProperty("message").GetString());
+        Assert.True(p.Gone);
+        var waited = await J(await Rpc(s.S, CallJson(McpRules.ApprovalWaitTool, $$"""{"id":"{{p.Id}}","minutes":10}""")));          // no channel: the state, not ten minutes
+        Assert.Equal("waiting", JsonDocument.Parse(ResultText(waited)).RootElement.GetProperty("state").GetString());
+
+        var streamed = Rpc(s.S, CallJson("notes_add_item", """{"title":"b"}""", progress: true), stream: true);
+        var second = await world.NextProposalAsync(1, env);
+        await Task.Delay(800, TestContext.Current.CancellationToken);          // well past the limit
+        Assert.False(second.Gone);
+        world.Decide(second.Id, "denied");
+        Assert.Contains("approval_denied", await (await streamed).Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        world.Decide(p.Id, "approved");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+    }
+
+    /// <summary>The app starts again on the same database, and the fakes of JulOS and the app are put back (nothing in memory is left).</summary>
+    private static async Task RestartAsync(Setup s)
+    {
+        await s.Env.Kit.RestartAsync();
+        s.Env.Svc<ToolHttp>().Create = () => new HttpClient(s.World, disposeHandler: false);
+        var t = s.Env.Svc<ApprovalTiming>();
+        t.PollSeconds = 1; t.Gap = TimeSpan.FromMilliseconds(5);          // Silent and TakingStale stay as long as in real life: a restart must not wait for them
+    }
+
+    /// <summary>A request as a process that died left it: the row of this app and the request at JulOS.</summary>
+    private static async Task<Proposal> LeftBehindAsync(Setup s, string state)
+    {
+        var p = new Proposal { Tool = "add_item", Args = """{"title":"left"}""", Danger = "routine", Owner = s.Client.Id.ToString() };
+        s.World.Proposals[p.Id] = p;
+        await s.Env.Svc<McpApprovalStore>().AddAsync(p.Id, s.Client, s.Client.UserId!.Value, Notes, "add_item", TestContext.Current.CancellationToken);
+        await s.Env.Exec("update mcp_approvals set state = $2 where id = $1", p.Id, state);
+        return p;
+    }
+
+    [Fact]
+    public async Task After_a_restart_a_waiting_request_is_gone_at_once_and_a_later_allow_runs_it_exactly_once()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var p = await LeftBehindAsync(s.S, "waiting");
+        await RestartAsync(s.S);
+        var worker = env.Svc<ApprovalWorker>();
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.True(p.Gone);
+        Assert.Equal("gone", await env.Kit.Data.ScalarAsync<string>("select state from mcp_approvals", TestContext.Current.CancellationToken));
+        world.Decide(p.Id, "approved");
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => worker.RunOnceAsync(TestContext.Current.CancellationToken)));
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(world.Written);
+        Assert.Equal((1, "ok"), (p.ValueTakes, p.EndCode));
+    }
+
+    [Theory]
+    [InlineData("approved")]          // taken, the call not yet sent: still not run
+    [InlineData("used")]              // the statement was taken: the app may have done it
+    public async Task After_a_restart_a_request_that_was_running_is_never_run_again_and_is_written_as_unclear_once(string atJulos)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var p = await LeftBehindAsync(s.S, "taking");
+        p.State = atJulos; p.Gone = true;
+        await RestartAsync(s.S);
+        var worker = env.Svc<ApprovalWorker>();
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => worker.RunOnceAsync(TestContext.Current.CancellationToken)));
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(world.Written);
+        Assert.Equal((1, "unclear", 0), (p.Ends, p.EndCode, p.ValueTakes));
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_unclear'"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_outcomes where id = $1 and outcome = 'unclear'", p.Id));
+    }
+
+    private static async Task<JsonElement> Waited(Setup s, string args, string? key = null) =>
+        JsonDocument.Parse(ResultText(await J(await Rpc(key is null ? s : s with { Key = key }, CallJson(McpRules.ApprovalWaitTool, args))))).RootElement.Clone();
+
+    [Fact]
+    public async Task After_a_restart_ai_approval_wait_says_that_it_is_not_known_whether_it_was_done_and_only_to_its_own_client()
+    {
+        await using var s = new Disposing(await StartAsync()); var env = s.S.Env;
+        var p = await LeftBehindAsync(s.S, "taking");
+        p.State = "used";
+        await RestartAsync(s.S);
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        foreach (var args in new[] { $$"""{"id":"{{p.Id}}"}""", "{}" })
+        {
+            var said = await Waited(s.S, args);
+            Assert.Equal(("unclear", p.Id.ToString(), "notes_add_item"), (said.GetProperty("state").GetString(), said.GetProperty("id").GetString(), said.GetProperty("tool").GetString()));
+            Assert.Contains("look at the app before trying again", said.GetProperty("message").GetString());
+        }
+        var other = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Other", null));
+        Assert.True(other.Ok);
+        Assert.Equal("unknown_request", (await Waited(s.S, $$"""{"id":"{{p.Id}}"}""", other.Value.Key)).GetProperty("error").GetString());
+        Assert.Equal("unknown_request", (await Waited(s.S, "{}", other.Value.Key)).GetProperty("error").GetString());
+        // 24 hours later the outcome is gone (the worker removes it)
+        await env.Exec("update mcp_outcomes set at = now() - interval '25 hours'");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_outcomes"));
+        Assert.Equal("unknown_request", (await Waited(s.S, "{}")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task The_outcome_of_a_request_that_ran_after_its_call_left_is_said_and_another_clients_open_one_is_unknown()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.ShortCall = TimeSpan.FromMilliseconds(300))); var (env, world) = (s.S.Env, s.S.World);
+        await Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}"""));
+        var p = world.Proposals.Values.Single();
+        var open = await Waited(s.S, "{}");
+        Assert.Equal("waiting", open.GetProperty("state").GetString());
+        var other = await env.Run(env.Svc<CreateMcpClient>(), new NewMcpClient("Other", null));
+        Assert.Equal("unknown_request", (await Waited(s.S, $$"""{"id":"{{p.Id}}"}""", other.Value.Key)).GetProperty("error").GetString());
+        world.Decide(p.Id, "approved");
+        await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);
+        var done = await Waited(s.S, "{}");
+        Assert.Equal(("done", "It was done."), (done.GetProperty("state").GetString(), done.GetProperty("message").GetString()));
+    }
+
+    [Theory]
+    [InlineData(429, "too_many_waiting", 10, "ask the person")]
+    [InlineData(400, "bad_args", 9000, "too large to be approved")]
+    [InlineData(413, "request_too_large", 10, "too large to be approved")]
+    public async Task A_proposal_JulOS_refuses_is_said_in_a_plain_sentence(int status, string code, int size, string says)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        world.ProposalRefusal = (status, code);
+        var answer = await J(await Rpc(s.S, CallJson("notes_add_item", $$"""{"title":"{{new string('x', size)}}"}""")));
+        Assert.Equal(code, Refused(answer).GetProperty("error").GetString());
+        Assert.Contains(says, Refused(answer).GetProperty("message").GetString());
+        Assert.Empty(world.Written);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_calls where result = 'approval_ended'"));
+    }
+
+    // ---------------------------------------------------------------- the facts of a list
+
+    [Fact]
+    public async Task The_tool_list_of_an_app_is_read_once_for_many_calls_and_a_list_that_failed_is_not_kept()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        world.ListLimited = true;
+        var busy = await J(await Rpc(s.S, CallJson("notes_read_items", "{}")));
+        Assert.Equal("rate_limited", Refused(busy).GetProperty("error").GetString());
+        Assert.Contains("try again in a minute", Refused(busy).GetProperty("message").GetString());
+        Assert.Empty(world.Proposals);          // a harmless read never becomes a question to the person
+        Assert.Equal(1, world.Lists);
+        world.ListLimited = false;
+        for (var i = 0; i < 3; i++) Assert.Contains("items", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.Equal(2, world.Lists);
+        Assert.Equal(1L, await s.S.Env.Scalar("select count(*) from mcp_calls where result = 'rate_limited'"));
+    }
+
+    [Fact]
+    public async Task The_tool_list_the_agent_asked_for_serves_its_calls()
+    {
+        await using var s = new Disposing(await StartAsync()); var world = s.S.World;
+        await Rpc(s.S, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
+        var lists = world.Lists;
+        await Rpc(s.S, CallJson("notes_read_items", "{}"));
+        Assert.Equal(lists, world.Lists);
     }
 
     // ---------------------------------------------------------------- hidden, no person, names
@@ -708,6 +915,92 @@ public sealed class StatementTests
 
     // ---------------------------------------------------------------- review fixes
 
+    [Fact]
+    public async Task JulOS_away_too_long_inside_a_wait_is_answered_as_still_open()
+    {
+        await using var s = new Disposing(await StartAsync(timing: t => t.GiveUpAfter = TimeSpan.FromMilliseconds(200))); var (env, world) = (s.S.Env, s.S.World);
+        var (call, p) = await WaitingWriteAsync(s.S);
+        world.StateFails = true;
+        var told = ResultText(await J(await call));
+        Assert.Contains("approval_open", told);
+        Assert.Contains(p.Id.ToString(), told);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_approvals where id = $1", p.Id));          // the worker looks after it
+    }
+
+    // ---------------------------------------------------------------- two equal calls
+
+    [Fact]
+    public async Task Two_equal_calls_run_the_change_once_and_the_second_hears_that_it_is_being_carried_out()
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.HoldWrite = release.Task;
+        var (first, p) = await WaitingWriteAsync(s.S);
+        var second = Rpc(s.S, CallJson("notes_add_item", """{"title":"a"}"""));
+        for (var i = 0; i < 500 && world.Julos.Count(c => c.Path.EndsWith("/proposals")) < 2; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Single(world.Proposals);          // the same values: the same request
+        world.Decide(p.Id, "approved");
+        var done = await Task.WhenAny(first, second);          // the one that does not run it answers while the other one is still at the app
+        var told = ResultText(await J(await done));
+        Assert.Contains("approval_running", told);
+        Assert.Contains(p.Id.ToString(), told);
+        Assert.DoesNotContain("Nothing was done", told);
+        Assert.Equal(1L, await env.Scalar("select count(*) from mcp_approvals where id = $1 and state = 'taking'", p.Id));          // the runner's row stays
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_outcomes where id = $1", p.Id));
+        release.SetResult();
+        var other = ResultText(await J(await (done == first ? second : first)));
+        Assert.Contains("ok", other);
+        Assert.Single(world.Written);
+        Assert.Equal(0L, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Theory]
+    [InlineData("used", "waiting", "approval_running", true)]
+    [InlineData("used", "taking", "approval_running", true)]
+    [InlineData("done", "waiting", "approval_done", false)]
+    [InlineData("done", "taking", "approval_done", true)]          // a row somebody is running is never removed
+    [InlineData("failed", "waiting", "approval_unclear", false)]
+    [InlineData("failed", "taking", "approval_unclear", true)]
+    public async Task A_request_somebody_else_has_run_is_answered_with_its_real_end(string atJulos, string row, string code, bool rowStays)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var (call, p) = await WaitingWriteAsync(s.S);
+        await env.Exec("update mcp_approvals set state = $1", row);
+        world.Decide(p.Id, atJulos);
+        var told = ResultText(await J(await call));
+        Assert.Contains(code, told);
+        Assert.DoesNotContain("Nothing was done", told);
+        Assert.Empty(world.Written);          // this call ran nothing
+        Assert.Equal(rowStays ? 1L : 0L, await env.Scalar("select count(*) from mcp_approvals"));
+        Assert.Equal(atJulos == "used" ? 0L : 1L, await env.Scalar("select count(*) from mcp_outcomes where id = $1", p.Id));
+    }
+
+    [Theory]
+    [InlineData("used", "approval_running", 1L)]
+    [InlineData("done", "approval_done", 0L)]
+    [InlineData("failed", "approval_unclear", 0L)]
+    [InlineData("approved", "approval_unclear", 0L)]
+    public async Task A_statement_refused_as_not_usable_is_answered_with_what_is_known(string atJulos, string code, long rows)
+    {
+        await using var s = new Disposing(await StartAsync()); var (env, world) = (s.S.Env, s.S.World);
+        var (call, p) = await WaitingWriteAsync(s.S);
+        world.OnApprovedStatement = x => { x.Used = true; x.State = atJulos; };          // somebody else used it up just before
+        world.Decide(p.Id, "approved");
+        var told = ResultText(await J(await call));
+        Assert.Contains(code, told);
+        Assert.DoesNotContain("Nothing was done", told);
+        Assert.Empty(world.Written);
+        Assert.Equal(rows, await env.Scalar("select count(*) from mcp_approvals"));
+    }
+
+    [Fact]
+    public void The_chat_shows_a_change_another_call_is_carrying_out_as_running()
+    {
+        var reply = ApprovalFlow.Said(ApprovalFlow.RunningCode, "x", ApprovalFlow.RunningCode);
+        Assert.Equal("running", ChatToolbox.Describe(reply, "notes_add_item").State);
+        Assert.False(AppSource.FromApp(reply));
+    }
+
     private static async Task<(Task<HttpResponseMessage> Call, Proposal Proposal)> WaitingWriteAsync(Setup s, string args = """{"title":"a"}""")
     {
         var call = Rpc(s, CallJson("notes_add_item", args));
@@ -789,7 +1082,9 @@ public sealed class StatementTests
         // the worker has the row (it took it over after a silence): the call that is still waiting does not run it
         await env.Exec("update mcp_approvals set state = 'gone', told_gone = true"); p.Gone = true;
         world.Decide(p.Id, "approved");
-        Assert.Contains("approval_ended", ResultText(await J(await call)));                          // the call did not run it
+        var told = ResultText(await J(await call));
+        Assert.Contains("approval_running", told);                                                   // the call did not run it, and does not say nothing was done
+        Assert.DoesNotContain("Nothing was done", told);
         Assert.Empty(world.Written); Assert.Equal(0, p.Ends);                                         // and told JulOS nothing
         await env.Svc<ApprovalWorker>().RunOnceAsync(TestContext.Current.CancellationToken);         // the one who has the row runs it, once
         Assert.Single(world.Written);
@@ -917,7 +1212,7 @@ public sealed class StatementTests
         var app = (await apps.AppsAsync(TestContext.Current.CancellationToken)).Single();
         await env.Exec("update mcp_clients set active = false");                                       // between the refusal of the app and the proposal
         using var doc = JsonDocument.Parse("""{"title":"a"}""");
-        var reply = await env.Svc<ApprovalFlow>().RunAsync(apps, s.S.Client, s.S.Client.UserId!.Value, Guid.NewGuid(), app, "add_item", "notes_add_item", doc.RootElement, new ApprovalRefusal("approval_needed", null), null, TestContext.Current.CancellationToken);
+        var reply = await env.Svc<ApprovalFlow>().RunAsync(apps, s.S.Client, s.S.Client.UserId!.Value, Guid.NewGuid(), app, "add_item", "notes_add_item", doc.RootElement, new ApprovalRefusal("approval_needed", null), AppSource.Routine, false, [], null, TestContext.Current.CancellationToken);
         Assert.Contains("approval_ended", reply.Result!.Value.ToString());
         Assert.Empty(world.Proposals);
         Assert.DoesNotContain(world.Julos, c => c.Path.EndsWith("/proposals"));
@@ -961,7 +1256,9 @@ public sealed class StatementTests
         var (call, p) = await WaitingWriteAsync(s.S);
         p.Used = true;                                                                                // JulOS already gave this approval to another taker
         world.Decide(p.Id, "approved");
-        Assert.Contains("approval_ended", ResultText(await J(await call)));
+        var told = ResultText(await J(await call));
+        Assert.Contains("approval_unclear", told);          // the other taker may have run it: never "nothing was done"
+        Assert.DoesNotContain("Nothing was done", told);
         Assert.Empty(world.Written); Assert.Equal(0, p.Ends);
         var history = await env.Kit.Data.QueryAsync("select result from mcp_calls", r => r.GetString(0), TestContext.Current.CancellationToken);
         Assert.DoesNotContain("approval_done", history);
@@ -1315,8 +1612,8 @@ public sealed class StatementTests
         var asked = Assert.Single(world.Julos, c => c.Path == "/api/tools/v1/apps");                    // the list is asked once per tools/list, with the key and the headers of the client
         Assert.Equal(("GET", "Bearer " + JulosKey), (asked.Method, asked.Auth));
         Assert.NotNull(asked.Client);
-        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("docs_read_items", "{}")))));
-        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.Equal(ChatRules.OutsideData("docs_read_items", """{"items":[]}"""), ResultText(await J(await Rpc(s.S, CallJson("docs_read_items", "{}")))));
+        Assert.Equal(ChatRules.OutsideData("notes_read_items", """{"items":[]}"""), ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
         Assert.All(world.DocsApp, c => Assert.Null(c.Auth));
         Assert.All(world.App, c => Assert.Equal("Bearer " + NotesKey, c.Auth));
         var seen = await SeenApps(env);
@@ -1357,7 +1654,7 @@ public sealed class StatementTests
         await using var s = new Disposing(await StartAsync()); var world = s.S.World;
         world.AppsList = null;                                                                         // the list door fails
         Assert.Contains("notes_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
-        Assert.Equal("""{"items":[]}""", ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
+        Assert.Equal(ChatRules.OutsideData("notes_read_items", """{"items":[]}"""), ResultText(await J(await Rpc(s.S, CallJson("notes_read_items", "{}")))));
         world.AppsList = """{"nope":1}""";                                                            // an answer that is no list
         Assert.Contains("notes_read_items", ToolNames(await J(await Rpc(s.S, ListJson))));
         Assert.Empty(world.DocsApp);

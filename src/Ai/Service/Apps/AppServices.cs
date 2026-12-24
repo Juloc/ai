@@ -65,7 +65,8 @@ public static class AppRules
 [Tool]
 public sealed class ReadApps(TimeProvider time) : Service<None, IReadOnlyList<AppRow>>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // names that apps and other people gave
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
     protected override async ValueTask<Result<IReadOnlyList<AppRow>>> Run(Call<None> c)
     {
@@ -83,7 +84,8 @@ public sealed class ReadApps(TimeProvider time) : Service<None, IReadOnlyList<Ap
 [Tool]
 public sealed class ReadApp(TimeProvider time) : Service<Guid, AppRow>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // names that apps and other people gave
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
     protected override async ValueTask<Result<AppRow>> Run(Call<Guid> c)
     {

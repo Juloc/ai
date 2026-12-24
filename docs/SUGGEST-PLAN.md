@@ -7,7 +7,7 @@ The AI proposes a concrete step as a card ("Aufgabe anlegen: Zug buchen, morgen"
 - Made from a write tool of a connected app that the person may use (first: To-Do `add_item`, Calendar `add_entry`), with the exact arguments, a short title and the app's own preview.
 - The model never runs the write. In the chat it calls a built-in tool `suggest(tool, arguments)`, like `memory_propose`; in the morning note the note may carry at most three suggestions. Both store the card as data (`suggestions`: id, user_id, source chat or note, app, tool, arguments, preview, state proposed/done/declined/failed, created_at), every statement filtered by the person (DATA-03).
 - The card shows the app, the title, the preview and two buttons: the action ("Anlegen") and "Nein". The press is a POST of the person's own session (SEC-04); what runs is what the card stored, never what the browser sends. Once only: proposed to done or failed in one conditional update.
-- A dangerous tool (the app marks it `destructiveHint`) never becomes a card; it stays with the JulOS approval.
+- A dangerous tool (the app marks it `destructiveHint`, or `_meta.outside`: it gives something out) never becomes a card; it stays with the JulOS approval. A tool that only goes out because nobody said so (docs/MCP.md, "What goes out") is still a card: the press is then no yes at JulOS, the card waits for the person on its sheet.
 
 ## The JulOS side (the final contract of the JulOS chief, 13 Dec)
 

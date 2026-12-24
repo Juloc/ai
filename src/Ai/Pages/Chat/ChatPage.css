@@ -42,26 +42,23 @@
 
 /* the composer sticks to the bottom of the screen, above the pill of a phone (the pill steps aside while the field has focus) */
 .composer { position: sticky; z-index: 5; bottom: calc(var(--pill-h) + var(--s3) * 2 + env(safe-area-inset-bottom)); margin-top: var(--s2); }
-/* the page's pill (rename, delete) floats above the phone's bar: the composer stands above that too, so the pill never covers "Senden" (the same height the base gives the toasts above a bar) */
-@media (max-width: 899px) { body:has(.action-bar) .composer { bottom: calc(var(--pill-h) + var(--s3) * 3 + 58px + env(safe-area-inset-bottom)); } }
 body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe-area-inset-bottom)); }
 .composer-box { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2); border-radius: var(--r-xl); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--shadow-float, 0 6px 24px rgb(0 0 0 / 0.14)); }
 .composer-text { width: 100%; min-height: 44px; max-height: 40dvh; resize: none; field-sizing: content; box-sizing: border-box; }
-.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.composer-choices { display: flex; align-items: center; gap: var(--s2); min-width: 0; flex: 1 1 auto; }
+.composer-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.composer-choices { display: flex; align-items: center; gap: var(--s2); min-width: 0; flex: 1 1 18rem; }          /* on a phone the model takes a line of its own, so its name can be read */
 .composer-choices select { min-height: var(--control-h); min-width: 0; max-width: 100%; font-size: var(--text-s); }
-.composer-choices select[name=model] { flex: 1 1 auto; }
+.composer-choices b-dropdown { flex: 1 1 8rem; min-width: 0; }
 .composer-choices select[name=effort] { flex: 0 0 auto; width: auto; min-width: 5.5em; }
 .composer-choices select[name=effort][hidden] { display: none; }
-.composer-choices select[name=model] { text-overflow: ellipsis; }
 /* Send and Stop take the same place and the same width, so nothing moves while an answer streams; Stop is the strong red button */
-.composer-go { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: none; min-width: 7.5rem; }
+.composer-go { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: none; min-width: 7.5rem; margin-left: auto; }
 .composer-go .btn { min-width: 7.5rem; justify-content: center; }
 .composer-go [hidden] { display: none; }
 .composer-stop[hidden] { display: none; }
 @media (min-width: 900px) {
-  .composer { bottom: var(--s4); }
-  body:has(.composer textarea:focus) .composer { bottom: var(--s4); }
+  .composer { bottom: calc(var(--s5) + var(--pill-h) + var(--s2)); }
+  body:has(.composer textarea:focus) .composer { bottom: calc(var(--s5) + var(--pill-h) + var(--s2)); }
 }
 @media (max-width: 420px) {
   .composer-go, .composer-go .btn { min-width: 6.5rem; }
@@ -78,9 +75,5 @@ body:has(.composer textarea:focus) .composer { bottom: calc(var(--s2) + env(safe
 .memory-card .mc-q { margin: 0; font: 500 var(--text-m)/1.45 var(--font); color: var(--text); overflow-wrap: anywhere; }
 .memory-card .mc-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .msg.card-msg { align-items: flex-start; }
-/* the chat menu in the pill of a phone opens upwards and shows its name, as in the mockup */
+/* the chat menu in the dock of a wide screen opens upwards */
 .action-pill b-menu .menu-wrap .menu { top: auto; bottom: calc(100% + var(--s2)); }
-@media (max-width: 899px) {
-  .action-pill b-menu summary.icon-only { width: auto; padding-inline: var(--s4); gap: var(--s2); }
-  .action-pill b-menu summary.icon-only::after { content: attr(aria-label); font: inherit; }
-}

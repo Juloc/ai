@@ -1,0 +1,29 @@
+name: app-tools
+
+# Every night: the real tools of the apps against tests/Ai.Tests/Data/app-tools.txt. Red when an app gained, lost or renamed a tool: run
+# scripts/app-tools.sh, read what the new tool does and answers, and judge it in src/Ai/Integrations/Apps/ForeignText.cs.
+on:
+  schedule:
+    - cron: "40 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          path: ai
+      - name: The apps (public, only their dev)
+        run: |
+          for pair in $(sed -n 's/^apps="\(.*\)"$/\1/p' ai/scripts/app-tools.sh); do
+            git clone -q --depth 1 --branch dev "https://github.com/${{ github.repository_owner }}/${pair#*:}.git" "${pair#*:}"
+          done
+      - name: Compare the names
+        run: |
+          ai/scripts/app-tools.sh "$PWD"
+          git -C ai diff --exit-code -- tests/Ai.Tests/Data/app-tools.txt

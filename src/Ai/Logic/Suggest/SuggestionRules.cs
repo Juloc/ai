@@ -11,7 +11,12 @@ public sealed record SuggestionDraft(string Shown, AppRef App, string Tool, stri
 public sealed record SuggestionRefusal(string Code);
 
 /// <summary>One card as the pages read it (table <c>suggestions</c>). <see cref="State"/> is proposed, running, waiting, done, declined or failed.</summary>
-public sealed record SuggestionRow(Guid Id, Guid UserId, string SourceKind, Guid SourceId, Guid? SourceMessage, string App, string AppName, string Tool, string Title, string ArgumentsJson, string Preview, string State, Guid? Proposal, bool ToldGone, string? ResultCode, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record SuggestionRow(Guid Id, Guid UserId, string SourceKind, Guid SourceId, Guid? SourceMessage, string App, string AppName, string Tool, string Title, string ArgumentsJson, string Preview, string State, Guid? Proposal, bool ToldGone, string? ResultCode, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string[]? Read = null, string[]? Foreign = null)
+{
+    /// <summary>What the chat or the note had read when the card was made: where the push came from.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatReading Origin => new(Foreign ?? [], Read ?? []);
+}
 
 /// <summary>
 /// Pure rules of the suggestion cards (docs/SUGGEST-PLAN.md): the names and limits, the check of a proposal of the model against the tools the person may use, the title and the preview a card shows, and the texts the model is told. No database, no clock, no call.
@@ -44,7 +49,7 @@ public static class SuggestionRules
         "bad_arguments" => "The arguments are not a JSON object of at most 8 KB.",
         "too_long" => "The arguments are too long to show on a card in full. The person must see everything the press does: make them shorter, or ask in words.",
         "bad_title" => "The title is empty. Say in a few words what the card does.",
-        "dangerous" => "This tool is dangerous: it is not offered as a card. Ask the person in words, the normal approval protects it.",
+        "dangerous" => "This tool is dangerous (it deletes or gives something out): it is not offered as a card. Call the tool itself or ask the person in words, the normal approval protects it.",
         "danger_unknown" => "It could not be checked whether this tool is dangerous, so it is not offered as a card. Call the tool itself: the person is then asked to approve it.",
         "too_many" => "Too many suggestions in one answer. Ask the person in words instead.",
         "unavailable" => "The suggestion could not be kept.",

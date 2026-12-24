@@ -1,9 +1,13 @@
+using Ai.Providers;
 using Base.Service;
 using Base.Ui;
 
 namespace Ai.Overview;
 
-/// <summary>The home of the app: whether the AI is on, and each provider with its switch. Reads one service (one statement batch); nothing asks a provider here.</summary>
+/// <summary>
+/// The home of the app: the note of today, whether the AI is on, the numbers of tokens, and the three kinds of connection in three groups, each said in one sentence: the providers (where the answers come from, one button to connect each),
+/// who uses the AI (apps and agents) and JulOS (the sign-in and the tools: the state only, with the way to the details). Nothing asks a provider here.
+/// </summary>
 [Page("/", "ai.read")]
 [Budget(Calls = 4, Trips = 6)]      // the state, the totals and the last 7 days of usage (the usage page folded in, user test 12 Dec) and the person's note of today (the card on top; it reads the zone kept with the note, review fix)
 public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, ReadUsage readUsage, ReadDailyNoteToday readNote) : Page
@@ -22,12 +26,6 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
         new("usage.col.day", static (ref Html h, DayUsage r) => h.ShortDate(r.Day)),
         new("usage.col.requests", static (ref Html h, DayUsage r) => h.Num(r.Requests, 0)),
         new("usage.col.tokens", static (ref Html h, DayUsage r) => h.Num(r.Tokens, 0)),
-    ];
-
-    private static readonly Column<ProviderView>[] Columns =
-    [
-        new("overview.col.provider", static (ref Html h, ProviderView r) => h.T("provider." + r.Id)),
-        new("overview.col.state", static (ref Html h, ProviderView r) => Badge.Write(ref h, r.Enabled ? "overview.on" : "overview.off", r.Enabled ? "ok" : "neutral")),
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -50,15 +48,36 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
     {
         page.Title("overview.title").Sub("overview.sub");
         if (_note is { } today) page.Add(new DailyNoteCard(today, _cards));          // on top: it is what the person came for in the morning
-        page.Add(new Notice(_view.Settings.Enabled ? "ok" : "warn", new T(_view.Settings.Enabled ? "overview.ai_on" : "overview.ai_off"), new Text(" "), new El(Tag.A, new T("overview.manage")).Set(Attr.Href, "/providers")));
+        page.Add(new Notice(_view.Settings.Enabled ? "ok" : "warn", new T(_view.Settings.Enabled ? "overview.ai_on" : "overview.ai_off"), new Text(" "), new El(Tag.A, new T("overview.manage")).Set(Attr.Href, "/settings")));
+        page.Add(Providers());
+        page.Add(Users());
+        page.Add(Julos());
         page.Add(new NumberTrio(
             new TrioItem(new Count(_totals.TokensToday), new T("overview.tokens_today"), "/usage"),
             new TrioItem(new Count(_totals.TokensMonth), new T("overview.tokens_month"), "/usage"),
             new TrioItem(new Count(_totals.ActiveApps), new T("overview.apps_active"), "/apps"),
             new TrioItem(new Count(_totals.WaitingRequests), new T("overview.requests_waiting"), "/mcp")));
-        page.Add(new Card("overview.providers", new Table<ProviderView>([.. _view.Providers.Where(static p => p.Id != AiRules.FakeId)], Columns, "overview.empty")) { Flush = true });          // a card that holds only a table has no padding of its own: the table is not a box in a box
         page.Add(new Card("overview.usage", new Table<DayUsage>(_days, DayColumns, "usage.empty")) { Flush = true, Action = new El(Tag.A, new T("overview.usage_all")).Set(Attr.Href, "/usage") });
     }
+
+    /// <summary>Where the answers come from: one row per provider with its state and the one button that opens its dialog.</summary>
+    private IComponent Providers()
+    {
+        var rows = _view.Providers.Where(static p => p.Id != AiRules.FakeId).Select(p => (IComponent)new ListRow(new Lead("spark"), new T("provider." + p.Id), ProviderState.Sub(p),
+            new LinkButton("/providers/" + p.Id, ProviderState.Connected(p) ? "providers.setup" : "providers.connect", ProviderState.Connected(p) ? ButtonKind.Quiet : ButtonKind.Outline) { Dialog = true, Mini = true }));
+        return new Card("overview.group.providers", new Muted("overview.group.providers_hint"), new RowList(rows));
+    }
+
+    /// <summary>Who asks this AI: the apps of the family and the agents.</summary>
+    private IComponent Users() => new Card("overview.group.users", new Muted("overview.group.users_hint"), new RowList([
+        new ListRow(new Lead(Ic.Grid), new T("nav.apps"), new Say("overview.users.apps", ("n", _totals.ActiveApps.ToString(System.Globalization.CultureInfo.InvariantCulture)))) { Href = "/apps" },
+        new ListRow(new Lead(Ic.Key), new T("nav.mcp"), new Say("overview.users.agents", ("n", _totals.Agents.ToString(System.Globalization.CultureInfo.InvariantCulture)))) { Href = "/mcp" },
+    ]));
+
+    /// <summary>JulOS: the sign-in and the tools. State only; the details are on the agents page (tools) and the sign-in page.</summary>
+    private IComponent Julos() => new Card("overview.group.julos", new Muted("overview.group.julos_hint"), new RowList([
+        new ListRow(new Lead(Ic.Globe), new T("overview.julos.state"), _totals.JulosSince is { } since ? new SayAt("overview.julos.linked", "since", since) : new T("overview.julos.none")) { Href = "/mcp" },
+    ]));
 }
 
 /// <summary>A whole number, written the way the person's language writes it (a thousands separator).</summary>

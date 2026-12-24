@@ -11,6 +11,9 @@ public sealed record McpClient(Guid Id, string Name, string KeyHint, bool Active
     /// <summary>The chat the current request belongs to (derived id, see <see cref="McpRules.ChatId"/>); set per request, never stored.</summary>
     public string? Chat { get; init; }
 
+    /// <summary>The conversation of the built-in chat this call belongs to; set per turn, never stored.</summary>
+    public Guid? Conversation { get; init; }
+
     /// <summary>The built-in agent of a person's chat (<c>kind = 'chat'</c>): its key hash is random and nobody holds a key for it, and no step may give it one.</summary>
     public bool IsChat { get; init; }
 
@@ -87,12 +90,12 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24), Keep = TimeSpan.FromDays(7);
 
-    /// <summary>A new chat for the client; the id is returned once. Rows older than seven days are pruned here (cheap: an index-free delete on a small table).</summary>
+    /// <summary>A new chat for the client; the id is returned once. Rows older than seven days are pruned here (cheap: an index-free delete on a small table); a marked chat stays, so its marks are still there when its id comes back (<see cref="ChatMarks.CarryAsync"/>). It goes with the client.</summary>
     public async Task<string> CreateAsync(Guid clientId, CancellationToken ct)
     {
         var id = McpRules.NewSessionId();
         var now = time.GetUtcNow();
-        await data.Write.ExecAsync("delete from mcp_chats where created_at < $1", ct, now - Keep);
+        await data.Write.ExecAsync("delete from mcp_chats where created_at < $1 and cardinality(foreign_sources) = 0", ct, now - Keep);
         await data.Write.ExecAsync("insert into mcp_chats (client_id, hash, chat, created_at) values ($1, $2, $3, $4)", ct, clientId, McpRules.SessionHash(id), McpRules.ChatId(id), now);
         return id;
     }
@@ -101,13 +104,18 @@ public sealed class McpChatStore(DataSources data, TimeProvider time)
     public async Task<bool> ValidAsync(Guid clientId, string sessionId, CancellationToken ct) =>
         await data.Read.ScalarAsync<long>("select count(*) from mcp_chats where client_id = $1 and hash = $2 and ended_at is null and created_at > $3", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow() - Lifetime) == 1;
 
+    /// <summary>Is this id a chat of THIS client that is not ended, however old? What <c>initialize</c> may still name, to take its marks along.</summary>
+    public async Task<bool> OpenAsync(Guid clientId, string sessionId, CancellationToken ct) =>
+        await data.Read.ScalarAsync<long>("select count(*) from mcp_chats where client_id = $1 and hash = $2 and ended_at is null", ct, clientId, McpRules.SessionHash(sessionId)) == 1;
+
     /// <summary>Ends the chat of this client; false when there is none (unknown, another client's, or already ended).</summary>
     public async Task<bool> EndAsync(Guid clientId, string sessionId, CancellationToken ct) =>
         await data.Write.ExecAsync("update mcp_chats set ended_at = $3 where client_id = $1 and hash = $2 and ended_at is null", ct, clientId, McpRules.SessionHash(sessionId), time.GetUtcNow()) == 1;
 
     /// <summary>Ends every open chat of a client (blocked, re-keyed, deleted: in the transaction that shuts the door; deleting the client removes the rows by the foreign key, so the ids are read here, before). Returns the derived chat ids (none for rows made before migration 013) so JulOS can be told after the commit.</summary>
     public static async Task<IReadOnlyList<string>> EndOfClientAsync(Base.Data.SqlTx tx, Guid clientId, CancellationToken ct) =>
-        [.. (await tx.QueryAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null returning chat", r => r.IsDBNull(0) ? null : r.GetString(0), ct, clientId)).OfType<string>()];
+        // a marked chat stays past seven days for its marks; JulOS hears nothing about it again (its "yes for this chat" ended long ago)
+        [.. (await tx.QueryAsync("update mcp_chats set ended_at = now() where client_id = $1 and ended_at is null returning case when created_at > now() - interval '7 days' then chat end", r => r.IsDBNull(0) ? null : r.GetString(0), ct, clientId)).OfType<string>()];
 
 }
 

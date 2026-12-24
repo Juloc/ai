@@ -91,7 +91,8 @@ public static class DailyNoteRules
     public static string UserPrompt(DailyNoteInput i) =>
         (i.Kind == Morning ? "Write my morning overview." : "Write my evening look back.") + "\n\nDATA\n\nAppointments:\n" + Cap(i.Appointments) + "\n\nTasks:\n" + Cap(i.Tasks) + (i.Mail is null ? "" : "\n\nMail:\n" + Cap(i.Mail));
 
-    private static string Cap(string text) => ChatRules.Fit(text, 6000);
+    /// <summary>A block is cut inside its frame, so a long one never loses the end of the frame.</summary>
+    private static string Cap(string text) => text.StartsWith("<" + ChatRules.OutsideTag, StringComparison.Ordinal) ? ChatRules.Framed("app", text, 6000) : ChatRules.Fit(text, 6000);
 
     /// <summary>The note as it is stored: control characters out, at most <see cref="MaxNoteChars"/> characters, trimmed. Empty when the model said nothing.</summary>
     public static string CleanNote(string? text) => ChatRules.Fit(text, MaxNoteChars).Trim();

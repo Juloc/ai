@@ -13,7 +13,8 @@ namespace Ai;
 [Tool]
 public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore settings, RateLimit limit) : Service<string, ProviderTest>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.write");
+    // lists the models of a provider the owner set up, with the stored key; nothing of the caller goes with it
+    public override ServiceInfo Info => new(Op.Execute, "ai.write") { GoesOut = false };
 
     protected override Error? Validate(string input) => registry.Get(input) is null ? Error.NotFound() : null;
 
@@ -27,6 +28,7 @@ public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore sett
         {
             var state = await provider.GetStateAsync(c.Ct);
             if (!state.Ready) return new ProviderTest(false, 0, state.Status);
+            await provider.CheckKeyAsync(c.Ct);          // the key itself: OpenRouter's model list answers without one
             registry.ForgetModels(c.In);
             return new ProviderTest(true, (await registry.ModelsAsync(provider, c.Ct)).Count, null);
         }
@@ -36,11 +38,17 @@ public sealed class TestProvider(ProviderRegistry registry, AiSettingsStore sett
 
 /// <summary>The models of every provider that is on, for the models page. Live (kept for a minute); a provider that does not answer is named. Permission <c>ai.read</c>.</summary>
 [Tool(Main = true)]
-public sealed class ReadModels(ModelCatalog catalog) : Service<None, ModelList>
+public sealed class ReadModels(ModelCatalog catalog, ModelMarkStore marks) : Service<None, ModelList>
 {
-    public override ServiceInfo Info => new(Op.Read, "ai.read");
+    // the names of the models are written by the providers
+    public override ServiceInfo Info => new(Op.Read, "ai.read") { ForeignText = true };
 
-    protected override async ValueTask<Result<ModelList>> Run(Call<None> c) => await catalog.ListAsync(null, c.Ct);
+    protected override async ValueTask<Result<ModelList>> Run(Call<None> c)
+    {
+        var list = await catalog.ListAsync(null, c.Ct);
+        var (favorites, recent) = await marks.ReadAsync(c.UserId, c.Ct);
+        return list with { Favorites = favorites, Recent = recent };
+    }
 }
 
 /// <summary>Starts the device sign-in of the Codex bridge (a running one is reused): the page then shows the address and the code, the person signs in in their own browser. No password goes through this app. Permission <c>ai.write</c>.</summary>
@@ -96,7 +104,8 @@ public sealed class CodexLogout(ProviderRegistry registry, AuditStore audit) : S
 [Tool]
 public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore audit, RateLimit limit) : Service<None, CodexSelfTestResult>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.write");
+    // checks the separation of the Codex container with a word of our own; no model, nothing of the caller
+    public override ServiceInfo Info => new(Op.Execute, "ai.write") { GoesOut = false };
 
     protected override async ValueTask<Result<CodexSelfTestResult>> Run(Call<None> c)
     {
@@ -111,7 +120,8 @@ public sealed class CodexSelfTestNow(CodexVerification verification, AuditStore 
 [Tool]
 public sealed class ReadCodexReserve(CodexReserve reserve) : Service<None, ReserveState>
 {
-    public override ServiceInfo Info => new(Op.Execute, "ai.read");
+    // asks the owner's ChatGPT plan how much is left; nothing of the caller goes with it
+    public override ServiceInfo Info => new(Op.Execute, "ai.read") { GoesOut = false };
 
     protected override async ValueTask<Result<ReserveState>> Run(Call<None> c) => await reserve.StateAsync(c.Ct);
 }

@@ -49,16 +49,8 @@ public sealed class DailyNotePage(ReadDailyNoteSettings read, ReadChatModels rea
                 new FormSwitch("on", "daily.on", Form, _prefs.On, "daily.on_hint"),
                 new FormControl("morning", "daily.morning", Form, ControlKind.Time, start: _prefs.Morning.ToString("HH:mm")).Required().Hint("daily.time_hint"),
                 new FormControl("evening", "daily.evening", Form, ControlKind.Time, start: _prefs.Evening.ToString("HH:mm")).Required().Hint("daily.evening_hint"),
-                new FormSelect("model", "daily.model", Form, ModelChoices(_prefs.Model), _prefs.Model ?? "").Hint("daily.model_hint"),
+                new ModelField(Form, "model", "daily.model", _models, _prefs.Model ?? "", "daily.model_default", "daily.model_hint"),
                 new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"))));
-    }
-
-    /// <summary>"Default model" and every model the enabled providers offer (the person's own choice too when its provider is off now, so saving never drops it silently).</summary>
-    private Choice[] ModelChoices(string? current)
-    {
-        var ids = _models.Models.Select(m => m.Id).ToList();
-        if (!string.IsNullOrEmpty(current) && !ids.Contains(current)) ids.Insert(0, current);
-        return [new("", "daily.model_default"), .. ids.Select(id => new Choice(id, "providers.model", Text: id))];
     }
 }
 

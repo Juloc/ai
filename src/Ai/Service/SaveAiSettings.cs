@@ -40,7 +40,8 @@ internal static class AiSettingsWrite
 [Tool]
 public sealed class SaveAiSettings(AuditStore audit, ProviderRegistry registry) : Service<AiSettingsInput, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    // it picks the default provider, which from then on gets what is asked without a model (the same reason as save_daily_note): it goes out, and it asks every time
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
     protected override Error? Validate(AiSettingsInput input) => AiSettingsWrite.Check(input, registry);
     protected override ValueTask<Result<None>> Run(Call<AiSettingsInput> c) => AiSettingsWrite.Run(c, audit, refuseWidening: true);
 }
