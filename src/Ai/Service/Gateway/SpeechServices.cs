@@ -32,7 +32,7 @@ public sealed record SpeechOutcome(string Id, string Model, string? Warning, AiS
 /// known before the call, so a call that would go over a limit is refused. No fallback model. Neither the text nor a voice clip is stored or logged; a refused request never reaches a provider.
 /// </summary>
 [NoTool("a door for other apps, never a tool")]
-public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, SpeechReservations held, TimeProvider time, ILogger<GatewaySpeech> log) : Service<SpeechCall, SpeechOutcome>
+public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, SpeechReservations held, PurposeStore purposes, TimeProvider time, ILogger<GatewaySpeech> log) : Service<SpeechCall, SpeechOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
 
@@ -47,7 +47,10 @@ public sealed class GatewaySpeech(ProviderRegistry registry, AiSettingsStore set
         var (app, person, dto) = c.In;
         var ct = c.Ct;
 
-        // ---- the input, then what this app may do ----
+        // ---- the input, then what this app may do; the administrator's choice for the purpose goes before the model the call names ----
+        var (choice, badPurpose) = await purposes.ChoiceAsync(app.Id, dto.Purpose, PurposeRules.Speech, ct);
+        if (badPurpose is not null) return Gw.Fail(badPurpose);
+        if (choice is not null) dto = dto with { Model = choice };
         if (Check(app, dto) is { } bad) return Gw.Fail(bad);
         if (!AiRules.TrySplitModel(dto.Model, out var providerId, out var model)) return Gw.Fail(Bad("Das Modell ist anbieter/modell."));
         if (app.SpeechMonthChars is null) return Gw.Fail(new AiFail(403, "speech_not_allowed", "Diese App darf nicht sprechen."));

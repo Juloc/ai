@@ -21,7 +21,7 @@ public sealed class OwnToolsTests
     private static readonly string[] NeverTools =
     [
         "create_mcp_client", "unblock_mcp_client", "rekey_mcp_client", "enable_mcp", "set_mcp_client_person",
-        "create_app", "widen_app", "unblock_app", "rotate_app_key", "delete_app", "enable_provider", "enable_provider_trust", "set_provider_trusted",
+        "create_app", "widen_app", "set_app_media", "widen_app_media", "unblock_app", "rotate_app_key", "delete_app", "enable_provider", "enable_provider_trust", "set_provider_trusted",
         "set_provider_key", "clear_provider_key", "widen_ai_settings", "widen_person_limits",
         "codex_start_login", "codex_cancel_login", "codex_logout", "run_suggestion", "decline_suggestion",
         "save_memory_proposal", "decline_memory_proposal", "undo_memory_proposal", "continue_daily_note_in_chat",
@@ -272,7 +272,7 @@ public sealed class OwnToolsTests
         bool Meta(string tool, string mark) => tools[tool].TryGetProperty("_meta", out var m) && m.TryGetProperty(mark, out var v) && v.ValueKind == JsonValueKind.True;
         foreach (var read in new[] { "read_chats", "read_chat", "read_daily_note_today", "read_memory", "read_mcp", "read_mcp_client", "read_apps", "read_app", "read_usage", "delete_memory", "read_models", "read_chat_models" }) Assert.True(Meta(read, "foreignText"), read);
         Assert.True(Meta("save_daily_note", "outside"));
-        Assert.Equal(["save_ai_settings", "save_daily_note"], tools.Keys.Where(t => Meta(t, "outside")).Order());
+        Assert.Equal(["save_ai_settings", "save_daily_note", "set_app_models"], tools.Keys.Where(t => Meta(t, "outside")).Order());
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed class OwnToolsTests
         await using var env = await Start();
         var (_, token) = await Person(env, "tools-danger");
         var tools = await ListAll(env, token);
-        foreach (var name in new[] { "save_ai_settings", "set_provider_enabled", "set_paid_speech", "set_app_speech", "set_app_images", "update_app", "save_person_limits" })
+        foreach (var name in new[] { "save_ai_settings", "set_provider_enabled", "set_paid_speech", "set_app_speech", "set_app_images", "set_app_models", "update_app", "save_person_limits" })
             Assert.True(tools[name].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean(), name);
     }
 

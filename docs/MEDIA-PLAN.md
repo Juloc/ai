@@ -59,7 +59,7 @@ The reserve of the owner holds for pictures as for text.
 An app names a purpose with every call (`"purpose":"novel.labels"`); `HubAi` has the word already and only logs it today.
 
 - At its start the app tells its purposes once: `PUT /api/ai/v1/purposes` `[{"key":"novel.labels","kind":"text","name":{"de":"…","en":"…"}}]`, at most 20, kinds `text`, `speech`, `image`. They then stand on the app's page here before the first call.
-- The admin picks a model (and the effort) per purpose from the models the app may use. Nothing picked: the default as today.
+- The admin picks a model per purpose from the models the app may use. Nothing picked: the default as today. The effort is **not** chosen per task: the owner's approved page has only the model.
 - Order: the choice for the purpose, then the model the call names, then the default. An app that sends no purpose sees no change.
 - A choice widens nothing: the allowed list, `sensitive`, limits and the paid switch are checked after it.
 
@@ -90,15 +90,15 @@ Tokens do not fit a voice or a picture, so each has its own number and is never 
 
 | | What | Where | Waits for |
 |---|---|---|---|
-| S1 | Speech: provider, way, limits per app, counting, tests; no page: **built**, not tried with a real key | `ai` | - |
+| S1 | Speech: provider, way, limits per app (set on the app page), counting, tests: **built**, not tried with a real key | `ai` | - |
 | S2 | Proof of the pictures: **done, yes** | - | - |
-| S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits, tests; no page: **built**, tested with the fake provider, the way as a whole not tried with the real program | `ai` | - |
-| S4 | Pages: limits of an app, usage, models, paid switch | `ai` | the owner's yes to the pictures of the pages |
-| S5 | One model per task: purposes, choice, page | `ai` | the owner's yes to the page |
+| S3 | Pictures: a) the bridge and the gate: **built**, b) the way, limits (set on the app page), tests: **built**, tested with the fake provider, the way as a whole not tried with the real program | `ai` | - |
+| S4 | Pages: limits of an app (**built**: the app page, card "Bilder und Stimmen"), usage, models, paid switch | `ai` | the owner's yes to the pictures of the pages |
+| S5 | One model per task: purposes, choice, page: **built** (migration 030; tested with the fake provider; no app sends purposes yet) | `ai` | - |
 | S6 | `SpeakAsync`, `DrawAsync`, purposes, orders | base | the base chief; the owner for new settings |
 | S7 | Limits per person for speech and pictures | `ai` | S4 |
 
-Until S4 nobody can switch speech on by hand: it is there and off.
+Speech and pictures are off for every app until an admin sets a month limit on its page; paid voices stay off until the switch of S4 exists.
 
 ## Open for the owner, with S4 and S6
 

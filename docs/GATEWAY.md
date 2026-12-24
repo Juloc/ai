@@ -63,7 +63,7 @@ curl -sN https://julos.example/api/ai/v1/chat \
 
 ## Speech
 
-An addition of this app (not part of the JulOS contract). Read in OpenRouter's contract, **not tried against the real OpenRouter**. No page sets the limits or the switch yet, so speech is there and off (docs/MEDIA-PLAN.md, slice S4).
+An addition of this app (not part of the JulOS contract). Read in OpenRouter's contract, **not tried against the real OpenRouter**. The limits of an app are set on its page ("Pictures and voices"); no page sets the paid switch yet.
 
 ```json
 {"model":"openrouter/fish-audio/s3-pro:free","text":"Hello","voice":"…","instructions":"calm","speed":1.0,"format":"mp3","reference":{"mediaType":"audio/wav","data":"<base64>","text":"what is said in it"}}
@@ -71,7 +71,7 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 
 | Field | Meaning |
 |---|---|
-| `model` | required, `provider/model`; there is no default model |
+| `model` | `provider/model`; required unless a choice for the `purpose` gives one: there is no default model |
 | `text` | required, 1 to 4000 characters |
 | `voice` | optional, a name the model takes (at most 200 characters) |
 | `instructions` | optional, the mood in words, at most 1000 characters |
@@ -96,13 +96,13 @@ An addition of this app (not part of the JulOS contract). Read in OpenRouter's c
 
 **Limits** are in characters (of the text), per app, per UTC day and month, never converted into tokens. A month limit is what allows speech; a day limit is optional and at most the month. The characters are known before the call, so a call that would go over a limit is refused, and running calls hold theirs, so calls at the same time cannot pass it together. **Booked:** the characters of the text after success, an abort, a timeout, or an accepted call whose answer was unusable; a clear refusal by the provider is booked as a failed request with 0 characters. `GET /usage` does not show characters yet; a speech request counts there as a request with 0 tokens. Per person the characters are counted (`X-AI-Person`), without a limit yet.
 
-Who may change what: `SetAppSpeech` / `WidenAppSpeech` (first allowing, a higher or removed limit need the proof) and `SetPaidSpeech` / `WidenPaidSpeech` (switching paid voices on needs the proof), all `ai.write` and in the history. Saving an app's form and the system door leave the speech limits as they are.
+Who may change what: the app page saves both kinds of limits with `SetAppMedia` / `WidenAppMedia` and the tool `set_app_speech` (`SetAppSpeech`) only lowers (first allowing, a higher or removed limit need the proof) and `SetPaidSpeech` / `WidenPaidSpeech` (switching paid voices on needs the proof), all `ai.write` and in the history. Saving an app's form and the system door leave the speech limits as they are.
 
 **Privacy:** the text, instructions, voice and clip go to the provider (OpenRouter forwards them to third parties) and are neither stored nor logged here; a clip is the voice of a person. Only counts are stored.
 
 ## Pictures
 
-An addition of this app (not part of the JulOS contract). One picture per call, made by the Codex bridge within the ChatGPT plan; the bridge's picture call was tried once with the real program (docs/MEDIA-PLAN.md), **this way as a whole not**. No page sets the limits yet, so pictures are there and off (slice S4).
+An addition of this app (not part of the JulOS contract). One picture per call, made by the Codex bridge within the ChatGPT plan; the bridge's picture call was tried once with the real program (docs/MEDIA-PLAN.md), **this way as a whole not**. The limits of an app are set on its page ("Pictures and voices"); without a month limit pictures are off.
 
 ```json
 {"model":"codex/<model>","prompt":"a red fox in the snow","references":[{"mediaType":"image/png","data":"<base64>"}]}
@@ -110,7 +110,7 @@ An addition of this app (not part of the JulOS contract). One picture per call, 
 
 | Field | Meaning |
 |---|---|
-| `model` | required, `provider/model` of a provider that can draw; there is no default model |
+| `model` | optional, `provider/model` of a provider that can draw; left out or `default`: the first model this app may use (`400 no_default_model` when there is none) |
 | `prompt` | required, 1 to 8000 characters, not only blanks. A wish for the size goes into the text |
 | `references` | optional, at most 4 pictures to follow: `image/png`, `image/jpeg` or `image/webp`, at most 8 MiB decoded together. Only for apps that may send files |
 
@@ -133,9 +133,27 @@ An addition of this app (not part of the JulOS contract). One picture per call, 
 
 **Limits** are in pieces (one call is one), per app, per UTC day and month, never converted into tokens or characters. A month limit is what allows pictures; a day limit is optional and at most the month. Running calls hold their piece, so calls at the same time cannot pass a limit together. **Booked:** 1 piece after success, an abort, a timeout, or an accepted call whose answer was unusable; 0 after a clear refusal (a failed request). The Codex bridge does not mark a picture that arrived and was then refused by the bridge as accepted, so that one books 0. The tokens a provider names for a picture are not booked. `GET /usage` does not show pieces yet; a picture request counts there as a request with 0 tokens. Per person the pieces are counted (`X-AI-Person`), without a limit yet.
 
-Who may change what: `SetAppImages` / `WidenAppImages` (first allowing, a higher or removed limit need the proof), `ai.write` and in the history. Saving an app's form and the system door leave the picture limits as they are.
+Who may change what: the app page saves with `SetAppMedia` / `WidenAppMedia` and the tool `set_app_images` (`SetAppImages`) only lowers (first allowing, a higher or removed limit need the proof), all `ai.write` and in the history. Saving an app's form and the system door leave the picture limits as they are.
 
 **Privacy:** the prompt and the references go to OpenAI within the ChatGPT plan and are neither stored nor logged here; a copy of a made picture stays in the Codex container for up to about an hour. Only counts are stored.
+
+## Purposes
+
+An addition of this app (not part of the JulOS contract): one model per task. An app tells its tasks once, at its start; the administrator may then choose a model for each on the app's page (card "Model per task", shown once the app reported tasks; the tool `set_app_models` does the same).
+
+`PUT /api/ai/v1/purposes` with the app's key, body the whole list:
+
+```json
+[{"key":"novel.labels","kind":"text","name":{"de":"Wer spricht welchen Satz","en":"Who speaks which line"}}]
+```
+
+0 to 20 entries; `key` is `^[a-z][a-z0-9._-]{0,39}$` and stands once; `kind` is `text`, `speech` or `image`; `name.de` and `name.en` have 1 to 60 characters without control characters. Anything wrong is `400 bad_request` and nothing changes. Body at most 16 KiB (`413`). The same access as the POST calls (key, scope `ai`, rate per minute, AI on). Answer `204`.
+
+The list replaces what the app reported before. A task that is no longer reported is deleted when it has no chosen model, else it is kept unlisted (not shown, not applied), so the choice survives an old version of the app. A changed `kind` clears the choice. Sending the same list again writes nothing.
+
+## Purpose in a call
+
+`/chat`, `/speech` and `/images` take an optional `"purpose"`, the `key` of a task (below). A value that is not of that shape is `400 bad_request`; an unknown one, or one of another kind, is ignored as if not sent. The model is then: the administrator's choice for the purpose, else the `model` of the call, else the default (chat: the gateway's default model; pictures: the first model the app may use; speech: none). The choice widens nothing: allowed list, `sensitive`, listed model, reserve, limits and the paid switch are checked after it. A chosen speech model may not take the voice or format the app sends (`400 unsupported_input`). The effort is not chosen per task. Without `purpose` nothing changes and nothing extra is read.
 
 ## Security
 

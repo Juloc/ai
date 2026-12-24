@@ -160,7 +160,7 @@ public sealed class ModelChoiceTests
 
         // speech: the name ends in ":free", the list names a price: paid, refused while paid voices are off and with "only free"
         var speaker = await env.NewApp("Reader", allowed: ["openrouter"]);
-        await env.Ok(env.Svc<WidenAppSpeech>(), new AppSpeech(speaker.Id, null, 10_000));
+        await env.Ok(env.Svc<WidenAppMedia>(), new AppMedia(speaker.Id, null, null, null, 10_000));
         var said = await env.Call(HttpMethod.Post, "/api/ai/v1/speech", speaker.Key, new { model = "openrouter/maker/voice:free", text = "hi" });
         Assert.Equal("paid_not_allowed", await Code(said));
         await env.Ok(env.Svc<WidenPaidSpeech>(), true);

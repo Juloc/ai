@@ -31,7 +31,7 @@ public sealed record ImageOutcome(string Id, string Model, string? Warning, AiPi
 /// Neither the prompt nor a reference is stored or logged; a refused request never reaches a provider.
 /// </summary>
 [NoTool("a door for other apps, never a tool")]
-public sealed class GatewayImages(ProviderRegistry registry, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, PictureReservations held, CodexReserve reserve, TimeProvider time, ILogger<GatewayImages> log) : Service<ImageCall, ImageOutcome>
+public sealed class GatewayImages(ProviderRegistry registry, AiUsageStore usage, AiAppStore apps, AiConcurrency concurrency, PictureReservations held, CodexReserve reserve, ModelCatalog catalog, PurposeStore purposes, TimeProvider time, ILogger<GatewayImages> log) : Service<ImageCall, ImageOutcome>
 {
     public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
 
@@ -45,10 +45,19 @@ public sealed class GatewayImages(ProviderRegistry registry, AiUsageStore usage,
         var (app, person, dto) = c.In;
         var ct = c.Ct;
 
-        // ---- the input, then what this app may do ----
+        // ---- the input, then what this app may do; the model: the administrator's choice for the purpose, then the one the call names, then the first this app may use ----
+        var (choice, badPurpose) = await purposes.ChoiceAsync(app.Id, dto.Purpose, PurposeRules.Image, ct);
+        if (badPurpose is not null) return Gw.Fail(badPurpose);
+        if (choice is not null) dto = dto with { Model = choice };
         if (Check(app, dto) is { } bad) return Gw.Fail(bad);
-        if (!AiRules.TrySplitModel(dto.Model, out var providerId, out var model)) return Gw.Fail(Bad("Das Modell ist anbieter/modell."));
         if (app.ImageMonth is null) return Gw.Fail(new AiFail(403, "image_not_allowed", "Diese App darf keine Bilder bestellen."));
+        if (dto.Model is null or "default")
+        {
+            var (painters, _) = await catalog.ListPicturesAsync(app.Allowed, app.Sensitive, ct);
+            if (painters.Count == 0) return Gw.Fail(new AiFail(400, "no_default_model", "Kein Bildmodell für diese App; ein Modell als anbieter/modell angeben."));
+            dto = dto with { Model = painters[0].Provider + "/" + painters[0].Model.Id };
+        }
+        if (!AiRules.TrySplitModel(dto.Model, out var providerId, out var model)) return Gw.Fail(Bad("Das Modell ist anbieter/modell."));
         if (!AiRules.Allows(app.Allowed, dto.Model!) || app.Sensitive && !AiRules.IsTrusted(providerId)) return Gw.Fail(new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen."));
 
         // ---- the provider, the model, the owner's reserve ----
@@ -74,7 +83,6 @@ public sealed class GatewayImages(ProviderRegistry registry, AiUsageStore usage,
 
     private static AiFail? Check(AiApp app, ImageRequestDto dto)
     {
-        if (dto.Model is null) return Bad("model fehlt.");
         if (string.IsNullOrWhiteSpace(dto.Prompt) || dto.Prompt.Length > MaxPromptChars) return Bad($"prompt hat 1 bis {MaxPromptChars} Zeichen.");
         if (dto.References is not { Length: > 0 } references) return null;
         if (!app.AllowFiles) return new AiFail(403, "files_not_allowed", "Diese App darf keine Dateien senden.");

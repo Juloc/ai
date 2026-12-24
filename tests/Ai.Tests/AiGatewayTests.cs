@@ -52,6 +52,19 @@ public sealed class AiGatewayTests
 
         public T Svc<T>() where T : class => Kit.App.Services.GetRequiredService<T>();
 
+        /// <summary>Allows pictures (or speech) to an app as the app page does, with the proof, the other kind kept.</summary>
+        public async Task AllowImages(Guid app, long? day, long? month)
+        {
+            var now = (await Run(Svc<ReadApp>(), app)).Value.App;
+            await Ok(Svc<WidenAppMedia>(), new AppMedia(app, day, month, now.SpeechDayChars, now.SpeechMonthChars));
+        }
+
+        public async Task AllowSpeech(Guid app, long? day, long? month)
+        {
+            var now = (await Run(Svc<ReadApp>(), app)).Value.App;
+            await Ok(Svc<WidenAppMedia>(), new AppMedia(app, now.ImageDay, now.ImageMonth, day, month));
+        }
+
         public async Task Ok<TIn, TOut>(Service<TIn, TOut> service, TIn input) { var r = await Run(service, input); Assert.True(r.Ok, r.Error?.Code); }
 
         public async Task<(Guid Id, string Key)> NewApp(string name = "Notes", string[]? allowed = null, long? daily = null, long? monthly = null, int rate = 60, bool files = false, string[]? scopes = null, bool sensitive = false, string? fallback = null)
