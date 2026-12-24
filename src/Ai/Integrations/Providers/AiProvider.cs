@@ -41,7 +41,7 @@ public sealed record AiProviderState(string Status, string? Detail = null)
 }
 
 /// <summary>
-/// Fehler eines Anbieters mit festem Code (not_signed_in, provider_unavailable, plan_limit, timeout, provider_error, bad_request, unsupported_input). Der Text ist kurz und frei von Geheimnissen
+/// Fehler eines Anbieters mit festem Code (not_signed_in, provider_unavailable, plan_limit, no_credit, timeout, provider_error, bad_request, unsupported_input). Der Text ist kurz und frei von Geheimnissen
 /// (<see cref="AiText.Safe"/>); er darf an die aufrufende App weitergegeben werden.
 /// </summary>
 public sealed class AiProviderException(string code, string message) : Exception(message)

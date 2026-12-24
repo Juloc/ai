@@ -172,11 +172,15 @@ Only listed tasks of the calling app. `model` is the choice now, `null`: automat
 1. The model chosen for the task (`purpose`) goes first.
 2. Then the app's **order** (at most five models; set by `SetAppOrder`, tool `set_app_order`, each in the allowed list, a `sensitive` app only trusted providers; a model that costs money, so no plan and not free, and is new, neither in the order nor the fallback, widens the app like a new paid fallback: `order_needs_proof`, and only `WidenAppOrder` with a fresh proof takes it). With an order the model the call names does not count, and the fallback model is not used. **Without an order everything is as before:** the chosen or named model (else the default), then the fallback model on `plan_limit`.
 3. With the mode `room` the order is sorted anew for each call: plan providers (Codex) by the share left in their fuller window (no reading: after those with one), then free models, then paid ones, each group in the owner's order.
-4. A model is passed over when the app may not use it now, its provider is off, not verified, not signed in or at its limit (also the reserve), it does not list the model (or the model is paid while only free ones are allowed), or it cannot take what the message carries. Each is tried once, and only before the first piece of the answer. Any other error is the answer.
+4. A model is passed over when the app may not use it now, its provider is off, not verified, not signed in or at its limit (also the reserve) or out of credit (`no_credit`: HTTP 402, or the documented type or code of Anthropic and OpenAI for used-up credit or a spending limit; this one also lets the fallback model of an app without an order step in), it does not list the model (or the model is paid while only free ones are allowed), or it cannot take what the message carries. Each is tried once, and only before the first piece of the answer. Any other error is the answer.
 5. Nothing left: the refusal of the first one that was tried.
 6. `fallback: true`, the mark in the usage and the notice mean "not the first of the list". A call is booked once, under the model that answered (or, when none did, under the last one that was called).
 
 Narrowing an app's allowed list (or making it `sensitive`) takes the entries it may no longer use out of its order. An order emptied that way stays an order (an empty list, not none): every chat call without a chosen task model gets `403 order_empty`, and the saving service answers `orderEmptied`. Only `SetAppOrder` with an empty list takes the order away. Pictures and speech do not use the order.
+
+## Used-up credit
+
+`429 no_credit`: the provider says its credit or a spending limit is used up. It is read from the status 402 or from a documented `type` or `code` (Anthropic `billing_error`, `enforced_spend_limit_reached`; OpenAI `insufficient_quota`, `credit_balance_exhausted` and its `*_limit_exceeded` codes), never from the text of a message. A wrong key or another 400 stays the answer it was. Anthropic answers 400 for a spending limit the owner set himself and names it only in the text, so that one is not recognized.
 
 ## What is left
 

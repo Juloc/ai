@@ -300,6 +300,7 @@ err.not_signed_in = The ChatGPT account is not signed in. Sign it in on the prov
 #! override
 err.timeout = The provider took too long to answer. Please try again later.
 err.plan_limit = The plan of this provider is used up for now.
+err.no_credit = The credit or spending limit at this provider is used up.
 err.budget_exceeded = Your budget of AI use is used up for now.
 err.no_model = No model is chosen. Choose one under the message.
 err.unknown_model = This model is not known.
@@ -608,6 +609,7 @@ providers.fail.not_signed_in = The key was refused. Check that you copied all of
 providers.fail.provider_unavailable = The provider cannot be reached right now. Try again in a moment.
 providers.fail.timeout = The provider did not answer in time. Try again.
 providers.fail.plan_limit = A limit at the provider is reached. Look at your credit there.
+providers.fail.no_credit = The credit or spending limit at the provider is used up. Add credit or raise the limit there.
 providers.fail.other = The provider answered in an unexpected way ({code}).
 models.search = Search a model
 models.search_go = Search

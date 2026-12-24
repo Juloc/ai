@@ -88,23 +88,43 @@ internal static class AiHttp
         }
     }
 
+    /// <summary>
+    /// Whether the "error" object of a provider says that credit or a spending limit is used up: only by its documented type or code, never by its text.
+    /// Anthropic (platform.claude.com, API errors): type billing_error (402), details.error_code enforced_spend_limit_reached (429). OpenAI (developers.openai.com, error codes): these codes and the type insufficient_quota (429).
+    /// OpenRouter: code 402.
+    /// </summary>
+    public static bool SpentUp(JsonElement error)
+    {
+        if (error.ValueKind != JsonValueKind.Object) return false;
+        static bool Spent(JsonElement o, string name) => o.TryGetProperty(name, out var v) && (v.ValueKind == JsonValueKind.String && SpentCodes.Contains(v.GetString()) || v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n == 402);
+        return Spent(error, "type") || Spent(error, "code") || error.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object && Spent(details, "error_code");
+    }
+
+    private static readonly HashSet<string?> SpentCodes = ["billing_error", "enforced_spend_limit_reached", "insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded",
+        "project_spend_limit_exceeded", "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded"];
+
+    public static AiProviderException NoCredit() => new("no_credit", "Beim Anbieter ist das Guthaben oder das Ausgabenlimit aufgebraucht.");
+
     private static AiProviderException Unreadable() => new("provider_error", "Die Antwort des Anbieters ist nicht lesbar.");
 
     /// <summary>Die Fehlerantwort eines Anbieters als Ausnahme mit festem Code und gekuerztem Text.</summary>
     public static async Task<AiProviderException> ErrorAsync(HttpResponseMessage response, CancellationToken ct)
     {
         string? detail = null;
+        var spent = false;
         try
         {
             var buffer = new char[4096];
             using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct), Encoding.UTF8);
             var n = await reader.ReadBlockAsync(buffer, ct);
             using var doc = JsonDocument.Parse(new string(buffer, 0, n));
-            if (doc.RootElement.TryGetProperty("error", out var error))
+            if (doc.RootElement.TryGetProperty("error", out var error) && (spent = SpentUp(error)) | true)
                 detail = error.ValueKind == JsonValueKind.String ? error.GetString() : error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or IOException or HttpRequestException) { }
         var safe = AiText.Safe(detail);
+        // used-up credit: the status 402, or one of the documented types and codes on a 429. A wrong key and every other 400 stay what they were.
+        if (response.StatusCode == HttpStatusCode.PaymentRequired || response.StatusCode == HttpStatusCode.TooManyRequests && spent) return NoCredit();
         return response.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new AiProviderException("not_signed_in", "Der Anbieter hat den Schlüssel abgelehnt."),

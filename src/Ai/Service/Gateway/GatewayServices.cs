@@ -110,7 +110,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
                 if (target is not null) return (target, null);
                 first ??= fail;
                 // without an order only a limit of the FIRST model lets the fallback step in, and whatever stops the fallback, the answer is the first refusal
-                if (!ordered && next == 1 && fail!.Code != "plan_limit") break;
+                if (!ordered && next == 1 && fail!.Code is not ("plan_limit" or "no_credit")) break;
                 if (ordered && !PassesOver(fail!.Code)) return (null, fail);
             }
             return (null, first);
@@ -184,7 +184,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
                 chunks = current.Provider.ChatAsync(request, cts.Token).GetAsyncEnumerator(cts.Token);
                 try { has = await chunks.MoveNextAsync(); break; }          // a provider failure before the first piece is still a real HTTP error
                 // the provider is at its limit (with an order also: not signed in, or it cannot take the input): the next candidate, never after the first piece and never for another error
-                catch (AiProviderException e) when (e.Code == "plan_limit" || ordered && e.Code is "not_signed_in" or "unsupported_input")
+                catch (AiProviderException e) when (e.Code is "plan_limit" or "no_credit" || ordered && e.Code is "not_signed_in" or "unsupported_input")
                 {
                     await chunks.DisposeAsync();
                     first ??= FromProvider(e);
@@ -248,6 +248,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
     public static AiFail FromProvider(AiProviderException e) => e.Code switch
     {
         "plan_limit" => new AiFail(429, "plan_limit", e.Message),
+        "no_credit" => new AiFail(429, "no_credit", e.Message),
         "timeout" => new AiFail(504, "timeout", e.Message),
         "bad_request" => new AiFail(400, "bad_request", e.Message),
         "unsupported_input" => new AiFail(400, "unsupported_input", e.Message),
@@ -275,7 +276,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
 
     /// <summary>The reasons of a refusal before the call that another model of the order may answer; every other one is the answer.</summary>
     private static bool PassesOver(string code) =>
-        code is "model_not_allowed" or "provider_off" or "provider_unverified" or "provider_not_ready" or "plan_limit" or "unsupported_input" or "unknown_model" or "paid_not_allowed";
+        code is "model_not_allowed" or "provider_off" or "provider_unverified" or "provider_not_ready" or "plan_limit" or "no_credit" or "unsupported_input" or "unknown_model" or "paid_not_allowed";
 
     /// <summary>One candidate: it must be a model the app may use (a sensitive app: a trusted provider), then the provider's own checks.</summary>
     private async Task<(Target? Target, AiFail? Fail)> CandidateAsync(AiApp app, string wanted, AiChatRequest request, CancellationToken ct)

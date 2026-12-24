@@ -300,6 +300,7 @@ err.not_signed_in = Das ChatGPT-Konto ist nicht angemeldet. Melde es auf der Anb
 #! override
 err.timeout = Der Anbieter hat zu lange nicht geantwortet. Bitte versuche es später noch einmal.
 err.plan_limit = Der Tarif dieses Anbieters ist vorerst aufgebraucht.
+err.no_credit = Beim Anbieter ist das Guthaben oder das Ausgabenlimit aufgebraucht.
 err.budget_exceeded = Dein Budget für KI-Nutzung ist vorerst aufgebraucht.
 err.no_model = Es ist kein Modell gewählt. Wähle eines unter der Nachricht.
 err.unknown_model = Dieses Modell ist nicht bekannt.
@@ -608,6 +609,7 @@ providers.fail.not_signed_in = Der Schlüssel wurde abgelehnt. Prüfe, ob du ihn
 providers.fail.provider_unavailable = Der Anbieter ist gerade nicht erreichbar. Versuche es gleich noch einmal.
 providers.fail.timeout = Der Anbieter hat nicht rechtzeitig geantwortet. Versuche es noch einmal.
 providers.fail.plan_limit = Beim Anbieter ist ein Limit erreicht. Schau dort nach deinem Guthaben.
+providers.fail.no_credit = Das Guthaben oder das Ausgabenlimit beim Anbieter ist aufgebraucht. Lade dort Guthaben auf oder hebe das Limit an.
 providers.fail.other = Der Anbieter hat unerwartet geantwortet ({code}).
 models.search = Modell suchen
 models.search_go = Suchen

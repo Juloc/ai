@@ -65,7 +65,7 @@ public partial class OpenAiProvider(Func<CancellationToken, Task<string?>> keySo
             if (data == "[DONE]") break;
             using var doc = AiHttp.ParseLine(data);
             var root = doc.RootElement;
-            if (root.TryGetProperty("error", out var error)) throw new AiProviderException("provider_error", AiText.Safe(error.TryGetProperty("message", out var m) ? m.GetString() : null));
+            if (root.TryGetProperty("error", out var error)) throw AiHttp.SpentUp(error) ? AiHttp.NoCredit() : new AiProviderException("provider_error", AiText.Safe(error.TryGetProperty("message", out var m) ? m.GetString() : null));
             if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
                 usage = new AiUsage(AiHttp.Number(u, "prompt_tokens"), AiHttp.Number(u, "completion_tokens"));
             if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 && choices[0].TryGetProperty("delta", out var delta))

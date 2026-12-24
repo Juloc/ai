@@ -78,6 +78,7 @@ public sealed class AnthropicProvider(Func<CancellationToken, Task<string?>> key
                 case "error":
                     var type = root.TryGetProperty("error", out var error) && error.TryGetProperty("type", out var t) ? t.GetString() : null;
                     var msg = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) ? m.GetString() : null;
+                    if (AiHttp.SpentUp(error)) throw AiHttp.NoCredit();
                     throw new AiProviderException(type is "overloaded_error" or "api_error" ? "provider_unavailable" : "provider_error", AiText.Safe(msg));
             }
         }
