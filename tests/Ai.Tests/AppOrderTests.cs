@@ -19,11 +19,18 @@ public sealed class AppOrderTests
         public bool Images = true;
         public bool SupportsImages => Images;
         public string? ListFails, FailsBefore, FailsAfter;
-        public int Calls;
+        public int Calls, ListCalls;
+        /// <summary>The model list waits for this (a provider that hangs).</summary>
+        public Task? Hold;
 
         public Task<AiProviderState> GetStateAsync(CancellationToken ct) => Task.FromResult(new AiProviderState("ready"));
-        public Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct) => ListFails is { } code ? throw new AiProviderException(code, "list")
-            : Task.FromResult<IReadOnlyList<AiModel>>([new AiModel("a", "A", [], null), new AiModel("b", "B", [], null)]);
+        public async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref ListCalls);
+            if (Hold is { } wait) await wait.WaitAsync(ct);
+            if (ListFails is { } code) throw new AiProviderException(code, "list");
+            return [new AiModel("a", "A", [], null), new AiModel("b", "B", [], null), new AiModel("f", "F", [], null, Free: true)];
+        }
 
         public async IAsyncEnumerable<AiChunk> ChatAsync(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
         {
@@ -52,7 +59,7 @@ public sealed class AppOrderTests
         return (env, stubs);
     }
 
-    private static async Task Order(Env env, Guid app, params string[] models) => await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(app, models, Candidates.ByOrder));
+    private static async Task Order(Env env, Guid app, params string[] models) => await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(app, models, Candidates.ByOrder));
 
     private static async Task<(string Model, bool Fallback)> Answer(HttpResponseMessage r)
     {
@@ -215,9 +222,9 @@ public sealed class AppOrderTests
         Assert.Equal(0L, await env.Scalar("select cardinality(model_order)::bigint from ai_apps where id = $1", id));
         Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<SetAppOrder>(), new AppOrder(Guid.NewGuid(), [], "order"))).Error!.Kind);
 
-        Assert.Null(await Set("room", "openai/a", "openrouter/x/y:free", "anthropic/b"));
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a", "openrouter/x/y:free", "anthropic/b"], "room"));
         Assert.Null(await Set("room", "openai/a", "openrouter/x/y:free", "anthropic/b"));          // unchanged: no second line
-        Assert.Equal(1L, await env.Scalar("select count(*) from account_audit where event = 'ai.app.order' and detail = 'Notes room openai/a openrouter/x/y:free anthropic/b'"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from account_audit where event = 'ai.app.order.widen' and detail = 'Notes room openai/a openrouter/x/y:free anthropic/b'"));
         var info = env.Svc<SetAppOrder>().Info;
         Assert.True(info.Danger == Danger.Dangerous && info.GoesOut == true);
 
@@ -230,5 +237,102 @@ public sealed class AppOrderTests
         Assert.Equal("invalid", await Set("order", "openrouter/x/y:free"));
         // an empty order takes it away
         Assert.Null(await Set("order"));
+        Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where id = $1 and model_order is null", id));
+    }
+
+    [Fact]
+    public async Task A_new_model_that_costs_money_needs_the_proof_like_a_paid_fallback()
+    {
+        var (env, _) = await Begin();
+        await using var __ = env;
+        var (id, _) = await env.NewApp(allowed: ["openai", "anthropic", "codex"], fallback: "anthropic/a");
+        async Task<string?> Set(params string[] models) => (await env.Run(env.Svc<SetAppOrder>(), new AppOrder(id, models, "order"))).Error?.Code;
+
+        Assert.Equal("order_needs_proof", await Set("openai/a"));
+        Assert.Equal("order_needs_proof", await Set("openai/f", "openai/a"));
+        // a plan, a free model and the fallback of now cost nothing new
+        Assert.Null(await Set("codex/x", "openai/f", "anthropic/a"));
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a", "openai/b"], "order"));
+        // reordering and removing stay as they are
+        Assert.Null(await Set("openai/b", "openai/a"));
+        Assert.Null(await Set("openai/b"));
+        Assert.Equal("order_needs_proof", await Set("openai/b", "openai/a"));
+        // a list that cannot be read: nothing of it counts as free
+        env.Svc<ProviderRegistry>().ForgetModels();
+        await env.Exec("update ai_providers set enabled = false where id = 'openai'");
+        Assert.Equal("order_needs_proof", await Set("openai/b", "openai/f"));
+        Assert.NotNull(env.Svc<WidenAppOrder>().Info.StepUp);
+        Assert.False(ToolMarks.IsTool(typeof(WidenAppOrder)));
+    }
+
+    [Fact]
+    public async Task An_order_that_narrowing_empties_never_becomes_no_order()
+    {
+        var (env, stubs) = await Begin();
+        await using var _ = env;
+        var (id, key) = await env.NewApp(allowed: ["openai", "anthropic"], fallback: null);
+        await Order(env, id, "openai/a");
+
+        var saved = await env.Run(env.Svc<UpdateApp>(), new AppChange(id, new AppInput("Notes", ["anthropic"], null, null, 60, false, ["ai"], false, null)));
+        Assert.True(saved.Value.OrderEmptied);
+        var refused = await env.Chat(key, "hi", model: "anthropic/a");
+        Assert.Equal((HttpStatusCode.Forbidden, "order_empty"), (refused.StatusCode, await Code(refused)));
+        Assert.Equal(0, stubs.Anthropic.Calls);
+        // the model chosen for a task still answers
+        await env.Exec("insert into ai_app_purposes (app_id, key, kind, name_de, name_en, model) values ($1, 'write', 'text', 'n', 'n', 'anthropic/b')", id);
+        Assert.Equal(("anthropic/b", false), await Answer(await env.Call(HttpMethod.Post, "/api/ai/v1/chat", key, new { purpose = "write", messages = new[] { new { role = "user", content = "hi" } } })));
+        // a later change keeps it emptied; only an empty list takes the order away
+        var again = await env.Run(env.Svc<UpdateApp>(), new AppChange(id, new AppInput("Notes", ["anthropic"], null, null, 50, false, ["ai"], false, null)));
+        Assert.False(again.Value.OrderEmptied);
+        Assert.Equal("order_empty", await Code(await env.Chat(key, "hi", model: "anthropic/a")));
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, [], "order"));
+        Assert.Equal(("anthropic/a", false), await Answer(await env.Chat(key, "hi", model: "anthropic/a")));
+    }
+
+    [Fact]
+    public async Task Used_up_credit_passes_over_and_is_the_answer_when_nothing_is_left()
+    {
+        var (env, stubs) = await Begin();
+        await using var _ = env;
+        var (id, key) = await env.NewApp(allowed: ["openai", "anthropic"], fallback: "anthropic/a");
+        stubs.OpenAi.FailsBefore = "no_credit";
+        // without an order the fallback steps in, with one the next of the order
+        Assert.Equal(("anthropic/a", true), await Answer(await env.Chat(key, "hi", model: "openai/a")));
+        await Order(env, id, "openai/a", "anthropic/b");
+        Assert.Equal(("anthropic/b", true), await Answer(await env.Chat(key, "hi")));
+        stubs.Anthropic.FailsBefore = "no_credit";
+        var none = await env.Chat(key, "hi");
+        Assert.Equal((HttpStatusCode.TooManyRequests, "no_credit"), (none.StatusCode, await Code(none)));
+    }
+
+    [Fact]
+    public async Task Most_room_uses_only_the_lists_that_are_kept_and_reads_the_others_behind_the_back()
+    {
+        var (env, stubs) = await Begin();
+        await using var _ = env;
+        var (id, key) = await env.NewApp(allowed: ["openai", "anthropic"]);
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["anthropic/a", "openai/f"], Candidates.ByRoom));
+
+        // nothing kept yet, and one list hangs: the call does not wait and takes the free one as paid
+        var hang = new TaskCompletionSource();
+        stubs.OpenAi.Hold = hang.Task;
+        Assert.Equal(("anthropic/a", false), await Answer(await env.Chat(key, "hi")));
+        Assert.Equal(("anthropic/a", false), await Answer(await env.Chat(key, "hi")));
+        Assert.Equal(1, stubs.OpenAi.ListCalls);
+        hang.SetResult();
+        var registry = env.Svc<ProviderRegistry>();
+        for (var i = 0; i < 100 && registry.CachedModels(stubs.OpenAi) is null; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+        Assert.Equal(("openai/f", false), await Answer(await env.Chat(key, "hi")));
+
+        // a list that cannot be read is not asked again for a while
+        registry.ForgetModels();
+        stubs.OpenAi.ListFails = "provider_unavailable";
+        var before = stubs.OpenAi.ListCalls;
+        Assert.Null(registry.CachedModels(stubs.OpenAi));
+        for (var i = 0; i < 100 && stubs.OpenAi.ListCalls == before; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Null(registry.CachedModels(stubs.OpenAi));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(before + 1, stubs.OpenAi.ListCalls);
     }
 }

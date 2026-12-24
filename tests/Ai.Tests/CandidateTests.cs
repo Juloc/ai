@@ -35,6 +35,18 @@ public sealed class CandidateTests
         Assert.True(Candidates.ValidMode("order") && Candidates.ValidMode("room") && !Candidates.ValidMode("cheap") && !Candidates.ValidMode(null));
     }
 
+    [Theory]
+    [InlineData(30, 70, 40.0)]
+    [InlineData(70, 70, 0.0)]
+    [InlineData(90, 70, 0.0)]
+    [InlineData(30, 100, 70.0)]
+    [InlineData(0, 0, 0.0)]
+    public void For_apps_the_plan_is_left_only_up_to_the_reserve(double used, int reserve, double left)
+    {
+        Assert.Equal(left, ProviderRoom.PlanLeftForApps(new("plus", [new(used, 300, null)]), reserve));
+        Assert.Null(ProviderRoom.PlanLeftForApps(null, reserve));
+    }
+
     [Fact]
     public void The_plan_left_is_that_of_the_fuller_window()
     {

@@ -30,7 +30,7 @@ public sealed class RoomTests
         }
     }
 
-    private static async Task<Env> Begin(Server server, TimeSpan? timeout = null)
+    private static async Task<Env> Begin(Server server, TimeSpan? timeout = null, TimeSpan? priceWait = null)
     {
         var stubs = new AppOrderTests.Stubs();
         var env = await Start(replace: s =>
@@ -39,8 +39,8 @@ public sealed class RoomTests
                 [stubs.OpenAi, stubs.Anthropic, new OpenRouterProvider(_ => Task.FromResult<string?>("test-only"), server), new FakeAiProvider()], sp.GetRequiredService<CodexBridge>(), sp.GetRequiredService<ProviderStore>(),
                 sp.GetRequiredService<AiSettingsStore>(), sp.GetRequiredService<CodexCheckStore>(), sp.GetRequiredService<TimeProvider>()));
             s.AddSingleton(new OpenRouterPrices(server));
-            if (timeout is { } t) s.AddSingleton(sp => new ProviderRoom(sp.GetRequiredService<ProviderRegistry>(), sp.GetRequiredService<ProviderStore>(), sp.GetRequiredService<AiUsageStore>(), sp.GetRequiredService<CodexReserve>(),
-                sp.GetRequiredService<OpenRouterPrices>(), sp.GetRequiredService<TimeProvider>()) { AskTimeout = t });
+            if (timeout is not null || priceWait is not null) s.AddSingleton(sp => new ProviderRoom(sp.GetRequiredService<ProviderRegistry>(), sp.GetRequiredService<ProviderStore>(), sp.GetRequiredService<AiUsageStore>(), sp.GetRequiredService<CodexReserve>(),
+                sp.GetRequiredService<OpenRouterPrices>(), sp.GetRequiredService<TimeProvider>()) { AskTimeout = timeout ?? TimeSpan.FromSeconds(10), PriceWait = priceWait ?? TimeSpan.FromSeconds(2) });
         });
         var box = env.Svc<SecretBox>();
         foreach (var id in new[] { "openai", "anthropic", "openrouter" })
@@ -117,6 +117,25 @@ public sealed class RoomTests
             Assert.Equal(100, rooms["anthropic"].Models!.Single().TokensIn);
         }
         Assert.Equal((1, 1), (server.Keys, server.Lists));
+    }
+
+    [Fact]
+    public async Task An_app_asks_prices_only_for_a_typed_amount_and_never_waits_long_for_them()
+    {
+        var server = new Server();
+        await using var env = await Begin(server, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200));
+        var (id, _) = await env.NewApp();
+        await Used(env, id, "anthropic", "claude-sonnet-4-5", 1_000_000, 0);
+        var room = env.Svc<ProviderRoom>();
+        Assert.Null(await room.LeftForAppAsync("anthropic", TestContext.Current.CancellationToken));
+        Assert.Equal(0, server.Lists);
+
+        server.Hangs = true;
+        await env.Ok(env.Svc<SetProviderAmount>(), new ProviderAmount("anthropic", 6));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(await room.LeftForAppAsync("anthropic", TestContext.Current.CancellationToken));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
+        Assert.Equal(1, server.Lists);
     }
 
     [Fact]

@@ -72,7 +72,7 @@ internal static class AppOrderWrite
         // an empty list takes the order away; an order that narrowing emptied is another state ([] in the row, not null)
         var order = models.Length == 0 ? null : models;
         if ((order is null ? app.ModelOrder is null : app.ModelOrder is not null && order.SequenceEqual(app.ModelOrder)) && c.In.Mode == app.OrderMode) return new None();
-        if (refuseWidening && (order is null ? app.ModelOrder is { Length: 0 } : order.Any(m => !free!.Contains(m) && !Candidates.IsPlan(m[..m.IndexOf('/')]) && m != app.FallbackModel && app.ModelOrder?.Contains(m) != true)))
+        if (refuseWidening && order is not null && order.Any(m => !free!.Contains(m) && !Candidates.IsPlan(m[..m.IndexOf('/')]) && m != app.FallbackModel && app.ModelOrder?.Contains(m) != true))
             return NeedsProof;
         await c.Tx.ExecAsync("update ai_apps set model_order = $2, order_mode = $3 where id = $1", c.Ct, app.Id, order, c.In.Mode);
         await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.order" : "ai.app.order.widen", c.Client.Address, app.Name + " " + c.In.Mode + " " + (order is null ? "-" : string.Join(' ', order)), c.Ct);
