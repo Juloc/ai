@@ -55,7 +55,7 @@ public sealed partial class McpOneDoorTests
         await env.Exec("update sessions set confirmed_at = now() - interval '1 day'");          // no fresh proof: making a key needs none
         var first = await Post(env, "/mcp/new", env.Admin, ("one", "1"));
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        var html = await first.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var html = (await first.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Replace("<wbr>", "", StringComparison.Ordinal);          // where a long address may break (base's CopyText); it is not in the copied text
         Assert.Contains("ai_mcp_", html); Assert.Contains("claude mcp add --transport http ai http://localhost/api/agents/v1", html);
         var id = await env.Kit.Data.ScalarAsync<Guid>("select id from mcp_clients", TestContext.Current.CancellationToken);
         Assert.Contains($"href=\"/mcp/{id}\"", html);          // Done
