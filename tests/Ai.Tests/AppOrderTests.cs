@@ -237,9 +237,57 @@ public sealed class AppOrderTests
         await env.Ok(env.Svc<WidenApp>(), new AppChange(id, now with { Allowed = ["openai/a"], Sensitive = true }));
         Assert.Equal("openai/a", await env.Kit.Data.ScalarAsync<string>("select array_to_string(model_order, ' ') from ai_apps where id = $1", TestContext.Current.CancellationToken, id));
         Assert.Equal("invalid", await Set("order", "openrouter/x/y:free"));
-        // an empty order takes it away
-        Assert.Null(await Set("order"));
+        // taking the order away releases everything allowed again: the confirmed service only
+        Assert.Equal("order_needs_proof", await Set("order"));
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, [], "order"));
         Assert.Equal(1L, await env.Scalar("select count(*) from ai_apps where id = $1 and model_order is null", id));
+    }
+
+    [Fact]
+    public async Task Taking_an_order_away_releases_more_and_needs_the_proof_also_when_it_is_empty()
+    {
+        var (env, _) = await Begin();
+        await using var __ = env;
+        var (id, _) = await env.NewApp(allowed: ["openai", "anthropic"]);
+        async Task<string> Row() => (await env.Kit.Data.ScalarAsync<string>("select coalesce('[' || array_to_string(model_order, ' ') || ']', '-') from ai_apps where id = $1", TestContext.Current.CancellationToken, id))!;
+        async Task<string?> Set(AppOrder order) => (await env.Run(env.Svc<SetAppOrder>(), order)).Error?.Code;
+        var away = new AppOrder(id, [], "order");
+        // no order to take away: nothing happens
+        Assert.Null(await Set(away));
+
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a"], "order"));
+        Assert.Equal("order_needs_proof", await Set(away));
+        Assert.Equal("[openai/a]", await Row());
+        // releasing nothing gives nothing away
+        Assert.Null(await Set(away with { Nothing = true }));
+        Assert.Equal("[]", await Row());
+        Assert.Equal("order_needs_proof", await Set(away));
+        Assert.Equal("[]", await Row());
+        await env.Ok(env.Svc<WidenAppOrder>(), away);
+        Assert.Equal("-", await Row());
+    }
+
+    [Fact]
+    public async Task A_change_made_on_an_older_order_writes_nothing()
+    {
+        var (env, _) = await Begin();
+        await using var __ = env;
+        var (id, _) = await env.NewApp(allowed: ["openai", "anthropic"]);
+        async Task<string> Row() => (await env.Kit.Data.ScalarAsync<string>("select order_mode || ' ' || coalesce(array_to_string(model_order, ' '), '-') from ai_apps where id = $1", TestContext.Current.CancellationToken, id))!;
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a", "anthropic/b"], "order", Was: null, WasMode: "order"));
+        // one press switches anthropic off; another one, made on the state before it, would bring it back
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, ["openai/a"], "order", Was: ["openai/a", "anthropic/b"], WasMode: "order"));
+        var stale = new AppOrder(id, ["anthropic/b", "openai/a"], "order", Was: ["openai/a", "anthropic/b"], WasMode: "order");
+        foreach (var order in new[] { stale, stale with { Was = null }, stale with { Was = ["openai/a"], WasMode = "room" } })
+        {
+            Assert.Equal("order_changed", (await env.Run(env.Svc<SetAppOrder>(), order)).Error?.Code);
+            var widened = await env.Run(env.Svc<WidenAppOrder>(), order);
+            Assert.Equal((ErrorKind.Conflict, "order_changed"), (widened.Error!.Kind, widened.Error.Code));
+        }
+        Assert.Equal("order openai/a", await Row());
+        // without what the sender saw, nothing is compared (a tool may leave it out)
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, ["openai/a"], "room"));
+        Assert.Equal("room openai/a", await Row());
     }
 
     [Fact]
@@ -343,7 +391,8 @@ public sealed class AppOrderTests
         var again = await env.Run(env.Svc<UpdateApp>(), new AppChange(id, new AppInput("Notes", ["anthropic"], null, null, 50, false, ["ai"], false, null)));
         Assert.False(again.Value.OrderEmptied);
         Assert.Equal("order_empty", await Code(await env.Chat(key, "hi", model: "anthropic/a")));
-        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, [], "order"));
+        Assert.Equal("order_needs_proof", (await env.Run(env.Svc<SetAppOrder>(), new AppOrder(id, [], "order"))).Error?.Code);
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, [], "order"));
         Assert.Equal(("anthropic/a", false), await Answer(await env.Chat(key, "hi", model: "anthropic/a")));
     }
 

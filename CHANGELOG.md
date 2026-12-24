@@ -10,6 +10,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Three ready-made orders can be set by one key (Sparsam, Ausgewogen, Beste Qualität); the server picks the newest fitting models, and Sparsam never picks one that costs money. Database (migration 033): a new column for the chosen one.
 - A slow provider no longer holds up an app's list of tasks: what is left is waited for at most 2 seconds, and providers are asked at the same time.
 - With an order, only its models are released for text: a task choice outside it is not offered, not saved and not used, and is cleared when the order changes. Freigegeben ist, was in der Reihenfolge steht.
+- Taking an app's order away now needs a confirmation, because everything allowed is released again then; a press on an older page changes nothing and says so.
 - What is left per provider can be read: the ChatGPT plan windows, the OpenRouter key, and for OpenAI and Anthropic the tokens and an estimated price of this month, against an amount the owner types in.
 - An app can read its tasks and choose the model for each from what it may use (`GET /api/ai/v1/purposes`, `PUT /api/ai/v1/purposes/{key}/model`). Apps wählen selbst.
 - Database (migration 031): the order of an app and the amount of a provider. Only new columns.
