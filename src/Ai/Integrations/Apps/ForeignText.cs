@@ -76,12 +76,14 @@ public static class ForeignTools
             "list_adoptable", "list_networks", "list_schedules", "list_stacks", "mark_event_seen", "open_terminal", "pause_container", "plan_stack_update",
             "preview_stack_text", "publish_catalog", "pull_image", "pull_stack", "read_backup_set", "read_cleanup", "read_containers", "read_databases",
             "read_exceptions", "read_history", "read_images", "read_link_state", "read_load", "read_machine", "read_machine_backup", "read_person_settings",
-            "read_stack_detail", "read_stack_versions", "read_volumes", "reinstall_app", "remove_app_source", "remove_container", "remove_database", "remove_exception",
+            "read_stack_detail", "read_stack_versions",
+            "read_update_list", "read_update_status",          // read in its source (0.2.1-dev.53): app names, fixed words and versions of digits, dots and one short word; every other tag is the word "other"
+            "read_volumes", "reinstall_app", "remove_app_source", "remove_container", "remove_database", "remove_exception",
             "remove_image", "remove_nas_backup_target", "remove_network", "restart_container", "restart_stack", "restore_from_backup", "restore_stack_version",
             "restore_volume_copy", "rollback_stack", "rollback_stack_with_data", "run_backup_test", "run_cleanup", "run_machine_backup", "run_schedule", "save_schedule",
             "save_stack_version", "set_database_limit", "set_schedule_paused", "set_stack_address", "set_stack_reach", "start_container", "start_stack",
             "step_back_core_stack", "stop_container", "stop_stack", "take_over_stack", "terminal_send", "undo_stack_change", "uninstall_app", "uninstall_app_delete_data",
-            "unpause_container", "update_stack", "update_stack_guarded"],
+            "unpause_container", "update_apps", "update_stack", "update_stack_guarded", "update_unproven"],
         ["nas"] = [
             "nas_check_connection", "nas_delete_rule", "nas_delete_window", "nas_end_lease", "nas_read_backup_target", "nas_read_plan", "nas_read_settings", "nas_release",
             "nas_save_care", "nas_save_place", "nas_save_rule", "nas_save_window", "nas_set_automatics", "nas_set_wol_target", "nas_skip_evening", "nas_status",

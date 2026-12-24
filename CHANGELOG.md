@@ -9,6 +9,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - What is left per provider can be read: the ChatGPT plan windows, the OpenRouter key, and for OpenAI and Anthropic the tokens and an estimated price of this month, against an amount the owner types in.
 - An app can read its tasks and choose the model for each from what it may use (`GET /api/ai/v1/purposes`, `PUT /api/ai/v1/purposes/{key}/model`). Apps wählen selbst.
 - Database (migration 031): the order of an app and the amount of a provider. Only new columns.
+- Docker's new update list and update status count as the family's own state (fixed words only), so reading them does not mark a chat.
 
 ## 0.6.0-dev.18 (2026-12-24, dev release)
 

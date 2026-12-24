@@ -233,6 +233,8 @@ docker read_person_settings read
 docker read_stack_detail read
 docker read_stack_versions read
 docker read_take_in_plan read
+docker read_update_list read
+docker read_update_status read
 docker read_updates read
 docker read_volumes read
 docker reinstall_app write
@@ -274,8 +276,10 @@ docker undo_stack_change write
 docker uninstall_app write
 docker uninstall_app_delete_data write
 docker unpause_container write
+docker update_apps write
 docker update_stack write
 docker update_stack_guarded write
+docker update_unproven write
 files cancel_job write
 files copy write
 files copy_on_machine write
@@ -463,6 +467,7 @@ finance save_legal write
 finance save_setup_way write
 finance seed_categories write
 finance set_account_active write
+finance set_account_in_sum write
 finance set_asset_debts write
 finance set_booking_category write
 finance set_booking_collections write
@@ -783,9 +788,11 @@ todo save_reminder_choice write
 todo set_area_of_items write
 todo set_item_labels write
 todo sync_google_now write
+todo take_out_of_google write
 todo tick_line write
 todo undo_add_item write
 todo undo_update_item write
 todo unlink_google_list write
 todo unshare_item write
 todo update_item write
+todo write_google_item write
