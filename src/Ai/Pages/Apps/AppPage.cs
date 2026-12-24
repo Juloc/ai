@@ -5,38 +5,76 @@ using Base.Ui;
 namespace Ai.Apps;
 
 /// <summary>
-/// One app: its entry (change it), block or unblock, a new key (shown once, a step with a step-up), delete (its own question page). The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
+/// One app: what matters to the owner (a preset), who does which task now, what is released, its pictures and voices and its entry; block or unblock, a new key (shown once, a step with a step-up), delete (its own question page).
+/// The key itself is never shown, only its last four characters. The button pressed is the field <c>do</c>.
 /// </summary>
-// Budget: with a task of each kind and every provider on, a visit reads the app and then asks each provider for its models (the lists are cached, the switches and keys are read per kind): 17 trips measured.
-// A failed post adds its own read and write on top, and reads the app and the offer again (4 calls, PERF-02).
-[Budget(Calls = 4, Trips = 22)]
+// Budget: a visit reads the app, then what each provider that is on offers and has left (the lists, the key and the prices are cached; the switches, keys and amounts are read per provider and kind).
+// A post reads the app and the offer, tries the order and then the confirmed one (4 calls, PERF-02); when it fails the app and the offer are read again.
+[Budget(Calls = 6, Trips = 40)]
 [Page("/apps/{id:guid}", "ai.read", MaxBody = 8192)]
-public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppMedia setMedia, WidenAppMedia widenMedia, ReadAppModels readModels, SetAppModels setModels, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate) : Page
+public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetAppMedia setMedia, WidenAppMedia widenMedia, ReadAppModels readModels, SetAppOrder setOrder, WidenAppOrder widenOrder, SetAppActive setActive, UnblockApp unblock, RotateAppKey rotate, TimeProvider time) : Page
 {
     /// <summary>The purpose of the steps of <see cref="WidenApp"/>, <see cref="UnblockApp"/>, <see cref="RotateAppKey"/> and <see cref="DeleteApp"/>; the form buttons name it (decision 466).</summary>
     internal const string AppStepUp = "ai.app";
 
     private AppRow _row = null!;
     private bool _canWrite;
+    private bool _open;
     private string? _newKey;
-    private AppModelsOffer _offer = new([], [], []);
+    private AppView _view = null!;
 
-    /// <summary>The models are asked only when the app has tasks, and only the lists of the kinds they use. Without them the choices hold the current model and the app's own.</summary>
+    private static AppModelsAsk Ask(AppRow row) => new(row.App.Allowed, row.App.Sensitive,
+        row.Purposes?.Any(p => p.Kind == PurposeRules.Speech) == true, row.Purposes?.Any(p => p.Kind == PurposeRules.Image) == true, row.App.ModelOrder);
+
     private async ValueTask LoadOfferAsync(PageContext c)
     {
-        if (!_canWrite || _row.Purposes is not { Count: > 0 } tasks) return;
-        var offer = await c.Run(readModels, new AppModelsAsk(_row.App.Allowed, _row.App.Sensitive,
-            tasks.Any(p => p.Kind == PurposeRules.Text), tasks.Any(p => p.Kind == PurposeRules.Speech), tasks.Any(p => p.Kind == PurposeRules.Image), _row.App.ModelOrder));
-        if (offer.Ok) _offer = offer.Value;
+        var offer = await c.Run(readModels, Ask(_row));
+        if (!offer.Ok) { c.Fail(offer.Error!); return; }
+        _view = new AppView(_row, offer.Value, time.GetUtcNow());
     }
 
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("ai.write");
+        _open = c.Query("open") == "1";
         var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _row = result.Value;
         await LoadOfferAsync(c);
+    }
+
+    /// <summary>A press that changes the order: a preset, a provider's switch, its place, or how the order is read. The page stays; a fold press keeps the fold open.</summary>
+    private async ValueTask<PageResult> ChangeOrder(PageContext c, FormData form, Guid id)
+    {
+        var fold = "/apps/" + id + "?open=1#released";
+        var step = form.Get("do");
+        if (step == "preset")
+        {
+            var picked = await OrderPost.Save(c, setOrder, widenOrder, new AppOrder(id, [], Candidates.ByOrder, form.Get("preset")));
+            return picked.Ok ? PageResult.Redirect("/apps/" + id, "apps.saved") : PageResult.Again(picked.Error!);
+        }
+        var current = await c.Run(read, id);
+        if (!current.Ok) return PageResult.From(current.Error!);
+        var app = current.Value.App;
+        var order = app.ModelOrder ?? [];
+        var provider = form.Get("provider");
+        var mode = app.OrderMode;
+        string[] next = order;
+        if (step == "mode") { mode = form.Get("mode"); if (order.Length == 0) return PageResult.Redirect(fold); }
+        else if (step == "move") next = OrderEdit.Move(order, provider, form.Get("dir") == "up");
+        else if (form.Get("on") != "1") next = OrderEdit.Without(order, provider);
+        else if (!OrderEdit.Providers(order).Contains(provider))
+        {
+            var offer = await c.Run(readModels, Ask(current.Value));
+            if (!offer.Ok) return PageResult.From(offer.Error!);
+            if (OrderPresets.ForProvider(provider, offer.Value.All, app.Sensitive, offer.Value.Default) is not { } model) return PageResult.Again(Error.Invalid("preset_empty", "No provider that is on offers a model for this."));
+            if (order.Length >= Candidates.MaxOrder) return PageResult.Again(Error.Invalid("order_full", "Five models are the most."));
+            next = [.. order, model];
+        }
+        // nothing changes: an app without an order stays without one
+        if (step != "mode" && next.SequenceEqual(order)) return PageResult.Redirect(fold);
+        var saved = await OrderPost.Save(c, setOrder, widenOrder, new AppOrder(id, next, mode, Nothing: next.Length == 0));
+        return saved.Ok ? PageResult.Redirect(fold, "apps.saved") : PageResult.Again(saved.Error!);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -64,15 +102,8 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                 var saved = AppMediaWrite.Widens(current.Value.App, input) ? await c.Run(widenMedia, input) : await c.Run(setMedia, input);
                 return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
             }
-            case "models":
-            {
-                var current = await c.Run(read, id);
-                if (!current.Ok) return PageResult.From(current.Error!);
-                // only the tasks the form held: one the app reported meanwhile stays as it is
-                var choices = current.Value.Purposes!.Where(p => form.GetAll(ModelsForm.Field(p)).Count > 0).Select(p => new PurposeChoice(p.Key, form.Get(ModelsForm.Field(p)))).ToArray();
-                var saved = await c.Run(setModels, new AppModels(id, choices));
-                return saved.Ok ? PageResult.Redirect(here, "apps.saved") : PageResult.From(saved.Error!);
-            }
+            case "preset": case "provider": case "move": case "mode":
+                return await ChangeOrder(c, form, id);
             case "block": case "unblock":
             {
                 var on = form.Get("do") == "unblock";
@@ -111,13 +142,21 @@ public sealed class AppPage(ReadApp read, UpdateApp update, WidenApp widen, SetA
                     new Button(a.Active ? "apps.block" : "apps.unblock", a.Active ? ButtonKind.Outline : ButtonKind.Primary) { IconName = a.Active ? "pause" : "play" }) { Layout = "", Confirms = a.Active ? null : AppStepUp },
                 new Form("/apps/" + a.Id, new HiddenField("do", "key"), new Button("apps.new_key", ButtonKind.Outline) { IconName = Ic.Key }) { Layout = "", Confirms = AppStepUp },
                 new LinkButton("/apps/" + a.Id + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true }).Class("form-actions").Class("actions-row") : new Text("")));
-        page.Add(MediaForm.Card(Form, _row, _canWrite));
-        if (_row.Purposes is { Count: > 0 }) page.Add(ModelsForm.Card(Form, _row, _offer, _canWrite));
-        page.Add(new Card("apps.entry",
-            new ProblemNotice(Form.Value("do") == "save" ? Form.Problem : null),
+        // everything under the key is one part: a press above may widen what the entry says, so the entry is written again with it
+        var parts = new List<IComponent>();
+        var step = Form.Value("do");
+        if (step is "preset" or "provider" or "move" or "mode") parts.Add(new ProblemNotice(Form.Problem));
+        if (a.ModelOrder is { Length: 0 }) parts.Add(Notice.Warn(new El(Tag.B, new T("apps.closed_title")), new Base.Ui.Text(" "), new Say("apps.closed_text", ("name", a.Name))));
+        parts.AddRange(PresetsPart.Of(_view, _canWrite));
+        parts.AddRange(TasksPart.Of(_view, _canWrite));
+        parts.Add(new ReleasedPart(_view, Form, _canWrite, _open));
+        parts.Add(MediaForm.Card(Form, _row, _canWrite));
+        parts.Add(new Card("apps.entry",
+            new ProblemNotice(step == "save" ? Form.Problem : null),
             _canWrite
                 ? new Form("/apps/" + a.Id, [new HiddenField("do", "save"), .. AppForm.Fields(Form, a), new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions")]) { Id = "entry", Confirms = AppStepUp }
                 : new El(Tag.P, new T("apps.read_only")).Class("muted")));
+        page.Add(new SwapPart("app", [.. parts]));
     }
 }
 

@@ -8,13 +8,14 @@ namespace Ai;
 
 /// <summary>
 /// An app's order: at most five models (empty: takes the order away), and how it is read (<see cref="Candidates.ByOrder"/> or <see cref="Candidates.ByRoom"/>). With a <paramref name="Preset"/> (<see cref="OrderPresets"/>) the server
-/// works out the models itself and reads them as written: <paramref name="Models"/> and <paramref name="Mode"/> do not count then.
+/// works out the models itself and reads them as written: <paramref name="Models"/> and <paramref name="Mode"/> do not count then. <paramref name="Nothing"/> (only with an empty list): an order with nothing in it, so the app gets
+/// no answer until something is released again; without it an empty list takes the order away.
 /// </summary>
-public sealed record AppOrder(Guid Id, string[] Models, string Mode, string? Preset = null);
+public sealed record AppOrder(Guid Id, string[] Models, string Mode, string? Preset = null, bool Nothing = false);
 
 /// <summary>
 /// Sets what an app uses first. Every entry is "provider/model" of a known provider (a sensitive app: a trusted one). An entry the app's allowed list does not cover yet, and a model that costs money (no plan, not free) and is new,
-/// neither in the order nor the fallback, widen the app like a new paid fallback does: refused with <c>order_needs_proof</c>, the confirmed service is <see cref="WidenAppOrder"/>. An empty list takes the order away. Permission <c>ai.write</c>.
+/// neither in the order nor the fallback, widen the app like a new paid fallback does: refused with <c>order_needs_proof</c>, the confirmed service is <see cref="WidenAppOrder"/>. An empty list takes the order away (with <c>nothing</c>: nothing is released). Permission <c>ai.write</c>.
 /// </summary>
 [Tool]
 public sealed class SetAppOrder(AuditStore audit, ProviderRegistry registry, ModelCatalog catalog) : Service<AppOrder, None>
@@ -48,6 +49,7 @@ internal static class AppOrderWrite
         }
         if (input.Models is null || input.Models.Length > Candidates.MaxOrder || input.Models.Any(string.IsNullOrWhiteSpace) || input.Models.Select(m => m.Trim()).Distinct(StringComparer.Ordinal).Count() != input.Models.Length)
             v.Fail("order", Validator.NotValid);
+        else if (input.Nothing && input.Models.Length > 0) v.Fail("order", Validator.NotValid);
         if (!Candidates.ValidMode(input.Mode)) v.Fail("mode", Validator.NotValid);
         return v.Error;
     }
@@ -70,7 +72,7 @@ internal static class AppOrderWrite
         await tx.ExecAsync("update ai_app_purposes set model = null where app_id = $1 and kind = 'text' and model is not null and model <> all($2)", ct, app, order);
 
     /// <summary>The text models of every provider that is on for apps, not only the allowed ones: what a preset picks from. Asked before the app's row is locked.</summary>
-    public static Task<ModelList> OfferedAsync(ModelCatalog catalog, CancellationToken ct) => catalog.ListAsync([.. AiRules.ProviderIds, AiRules.FakeId], ct);
+    public static Task<ModelList> OfferedAsync(ModelCatalog catalog, CancellationToken ct, bool sensitive = false) => catalog.ListAsync([.. AiRules.ProviderIds, AiRules.FakeId], ct, sensitive);
 
     public static async ValueTask<Result<None>> Run(Call<AppOrder> c, AuditStore audit, ProviderRegistry registry, ModelCatalog catalog, bool refuseWidening)
     {
@@ -97,15 +99,15 @@ internal static class AppOrderWrite
             v.Fail("order", Validator.NotValid);
             return v.Error!;
         }
-        // an empty list takes the order away; an order that narrowing emptied is another state ([] in the row, not null)
-        var order = models.Length == 0 ? null : models;
+        // an empty list takes the order away, unless nothing is to be released; that, and an order that narrowing emptied, is another state ([] in the row, not null)
+        var order = models.Length == 0 && !(c.In.Nothing && preset is null) ? null : models;
         if ((order is null ? app.ModelOrder is null : app.ModelOrder is not null && order.SequenceEqual(app.ModelOrder)) && mode == app.OrderMode && (preset is null || preset == app.OrderPreset)) return new None();
         if (refuseWidening && order is not null && (missing.Length > 0 || order.Any(m => !free!.Contains(m) && !Candidates.IsPlan(m[..m.IndexOf('/')]) && m != app.FallbackModel && app.ModelOrder?.Contains(m) != true)))
             return NeedsProof;
         await c.Tx.ExecAsync("update ai_apps set model_order = $2, order_mode = $3, allowed = $4, order_preset = $5 where id = $1", c.Ct, app.Id, order, mode, allowed!, preset);
         if (order is not null) await ClearChoicesAsync(c.Tx, app.Id, order, c.Ct);
         await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.order" : "ai.app.order.widen", c.Client.Address,
-            app.Name + " " + mode + " " + (order is null ? "-" : string.Join(' ', order)) + (preset is null ? "" : " preset=" + preset) + (missing.Length > 0 ? " allowed+ " + string.Join(' ', missing) : ""), c.Ct);
+            app.Name + " " + mode + " " + (order is null ? "-" : order.Length == 0 ? "(nothing released)" : string.Join(' ', order)) + (preset is null ? "" : " preset=" + preset) + (missing.Length > 0 ? " allowed+ " + string.Join(' ', missing) : ""), c.Ct);
         return new None();
     }
 }

@@ -140,7 +140,7 @@ Who may change what: the app page saves with `SetAppMedia` / `WidenAppMedia` and
 
 ## Purposes
 
-An addition of this app (not part of the JulOS contract): one model per task. An app tells its tasks once, at its start; the administrator may then choose a model for each on the app's page (card "Model per task", shown once the app reported tasks; the tool `set_app_models` does the same).
+An addition of this app (not part of the JulOS contract): one model per task. An app tells its tasks once, at its start; the administrator may then choose a model for each on the app's page (the task's card under "Wer macht was"; the tool `set_app_models` does the same).
 
 `PUT /api/ai/v1/purposes` with the app's key, body the whole list:
 
@@ -176,7 +176,7 @@ Only listed tasks of the calling app. `model` is the choice now, `null`: automat
 5. Nothing left: the refusal of the first one that was tried.
 6. `fallback: true`, the mark in the usage and the notice mean "not the first of the list". A call is booked once, under the model that answered (or, when none did, under the last one that was called).
 
-A task choice for text that is no longer in the order is cleared when the order changes, in the same transaction; a choice still in it stays. Narrowing an app's allowed list (or making it `sensitive`) takes the entries it may no longer use out of its order, and the choices with them. An order emptied that way stays an order (an empty list, not none): nothing is released for text, every chat call gets `403 order_empty`, and the saving service answers `orderEmptied`. Only `SetAppOrder` with an empty list takes the order away. Pictures and speech do not use the order.
+A task choice for text that is no longer in the order is cleared when the order changes, in the same transaction; a choice still in it stays. Narrowing an app's allowed list (or making it `sensitive`) takes the entries it may no longer use out of its order, and the choices with them. An order emptied that way stays an order (an empty list, not none): nothing is released for text, every chat call gets `403 order_empty`, and the saving service answers `orderEmptied`. Only `SetAppOrder` with an empty list takes the order away; with `nothing` it releases nothing instead (the same `[]` state). Pictures and speech do not use the order.
 
 ### Presets
 
@@ -189,6 +189,14 @@ A task choice for text that is no longer in the order is cleared when the order 
 | `best` | Beste Qualität | strong Anthropic, plan, strong OpenAI |
 
 Plan: the first Codex model listed. Free: the gateway's default model when it is free, else `openrouter/openrouter/free`, else the free model the model choice would suggest. Small and strong: by family name in one table in that class (Anthropic Haiku and Opus, OpenAI `gpt-N.N-mini` and plain `gpt-N.N`), the newest by the version numbers in the name; a provider without such a name is left out, and no preset picks a paid model of OpenRouter. A preset with nothing to pick is refused (`preset_empty`) and changes nothing. `ai_apps.order_preset` (migration 033) remembers the key; it is empty again as soon as the order or the mode is changed by hand or a narrowing cuts the order. Proof and allowed list are those of any order.
+
+### The app's page
+
+`/apps/{id}`, top to bottom: the key, a warning when nothing is released, the presets, "Wer macht was", the fold "Freigegeben", pictures and voices, the entry. Every press saves at once (a plain form post; with script the page under the key is put in place). A press tries `SetAppOrder` first and goes to `WidenAppOrder` only on `order_needs_proof`; the press is the confirmation.
+
+- **Wer macht was:** one card per task the app reports (none: one card "Alle Texte"). For text with an order, "now" is the first candidate of a call that would not be passed over (`Candidates.Who` on what is left); the first one, when it is passed over, is named with why. A sheet (own address `/apps/{id}/task/{key}`) sets automatic or one released model. Speech and pictures show their own choice and offer.
+- **What is left** is said per provider (`Rest`): a plan in percent up to the reserve, for the week or the hours of its fuller window; money in dollars (OpenRouter's key, or the typed amount less the estimate when every model has a price); free; else nothing.
+- **Freigegeben:** one switch per connected provider (on takes the model the presets would pick, the small one), its block up and down, a sheet `/apps/{id}/models/{provider}` to add or remove models, and how the order is read. Switching off the last one releases nothing.
 
 ## Used-up credit
 

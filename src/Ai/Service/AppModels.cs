@@ -4,32 +4,47 @@ using Base.Service;
 
 namespace Ai;
 
-// One model per task on the app's page: what the administrator may choose, and the choice (docs/GATEWAY.md, "Purpose in a call").
+// What the app's page needs about models and providers, and the choice of a model for a task (docs/GATEWAY.md, "Purpose in a call").
 
-/// <summary>The app's allowed list and category, the kinds its tasks have, and its order (null: none; with one, only its models are on offer for text).</summary>
-public sealed record AppModelsAsk(string[] Allowed, bool Sensitive, bool Text, bool Speech, bool Image, string[]? Order = null);
+/// <summary>The app's allowed list, category and order (null: none), and whether it has tasks that speak or draw.</summary>
+public sealed record AppModelsAsk(string[] Allowed, bool Sensitive, bool Speech, bool Image, string[]? Order = null);
 
-/// <summary>The models (provider/model) on offer per kind; a kind that was not asked for is empty.</summary>
-public sealed record AppModelsOffer(string[] Text, string[] Speech, string[] Image);
+/// <summary>A voice or a painter on offer, "provider/model".</summary>
+public sealed record OfferedModel(string Id, string Name, bool Free);
 
-/// <summary>The models an app may use, per kind, from the providers that are on. A provider that does not answer adds nothing. Paid voices only while they are switched on. Permission <c>ai.read</c>.</summary>
+/// <summary>A provider that is connected (on for apps, with a key or signed in) and what is left at it (null: nothing is read, the test provider).</summary>
+public sealed record ConnectedProvider(string Id, RoomOfProvider? Room);
+
+/// <summary>
+/// <paramref name="Text"/>: the text models a task may be given now (released by the order when there is one, else by the allowed list); <paramref name="Speech"/> and <paramref name="Image"/>: the same for voices and painters, empty when not asked.
+/// <paramref name="All"/>: every text model of the connected providers, released or not (a sensitive app: trusted ones only), which a preset and a switch pick from.
+/// </summary>
+public sealed record AppModelsOffer(IReadOnlyList<ModelView> Text, OfferedModel[] Speech, OfferedModel[] Image, IReadOnlyList<ModelView> All, IReadOnlyList<ConnectedProvider> Providers, string? Default);
+
+/// <summary>What one app's page offers and says, from the providers that are on. A provider that does not answer adds nothing. Paid voices only while they are switched on. Permission <c>ai.read</c>.</summary>
 [NoTool("a helper of the app's page; read_models and read_app say the same")]
-public sealed class ReadAppModels(ModelCatalog catalog, AiSettingsStore settings) : Service<AppModelsAsk, AppModelsOffer>
+public sealed class ReadAppModels(ModelCatalog catalog, AiSettingsStore settings, ProviderRegistry registry, ProviderRoom room) : Service<AppModelsAsk, AppModelsOffer>
 {
     public override ServiceInfo Info => new(Op.Execute, "ai.read");
 
     protected override async ValueTask<Result<AppModelsOffer>> Run(Call<AppModelsAsk> c)
     {
         var i = c.In;
-        string[] text = [], speech = [], image = [];
-        if (i.Text) text = [.. (await catalog.ListAsync(i.Allowed, c.Ct, i.Sensitive)).Models.Select(m => m.Id).Where(m => Candidates.Released(i.Order, m))];
+        var offered = await AppOrderWrite.OfferedAsync(catalog, c.Ct, i.Sensitive);
+        var rooms = (await room.ReadAsync(c.Ct)).ToDictionary(r => r.Provider, StringComparer.Ordinal);
+        var providers = (await registry.ActiveAsync(c.Ct, forApps: true))
+            .Where(p => (!i.Sensitive || AiRules.IsTrusted(p.Id)) && (p.Id == AiRules.FakeId || rooms.ContainsKey(p.Id)))
+            .Select(p => new ConnectedProvider(p.Id, rooms.GetValueOrDefault(p.Id))).ToList();
+        var all = offered.Models.Where(m => m.TextOnly && providers.Any(p => p.Id == m.Provider)).ToList();
+        var text = all.Where(m => AiRules.Allows(i.Allowed, m.Id) && Candidates.Released(i.Order, m.Id)).ToList();
+        OfferedModel[] speech = [], image = [];
         if (i.Speech)
         {
             var paid = (await settings.ReadAsync(c.Ct)).PaidSpeech;
-            speech = [.. (await catalog.ListSpeechAsync(i.Allowed, i.Sensitive, c.Ct)).Models.Where(x => paid || x.Model.Free).Select(x => x.Provider + "/" + x.Model.Id)];
+            speech = [.. (await catalog.ListSpeechAsync(i.Allowed, i.Sensitive, c.Ct)).Models.Where(x => paid || x.Model.Free).Select(x => new OfferedModel(x.Provider + "/" + x.Model.Id, x.Model.Name, x.Model.Free))];
         }
-        if (i.Image) image = [.. (await catalog.ListPicturesAsync(i.Allowed, i.Sensitive, c.Ct)).Models.Select(x => x.Provider + "/" + x.Model.Id)];
-        return new AppModelsOffer(text, speech, image);
+        if (i.Image) image = [.. (await catalog.ListPicturesAsync(i.Allowed, i.Sensitive, c.Ct)).Models.Select(x => new OfferedModel(x.Provider + "/" + x.Model.Id, x.Model.Name, x.Model.Free))];
+        return new AppModelsOffer(text, speech, image, all, providers, offered.DefaultModel);
     }
 }
 

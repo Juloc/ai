@@ -89,8 +89,8 @@ The model per task exists on branch `feature/app-media-page` (the administrator 
 
 | | What | Needs |
 |---|---|---|
-| A1 | tick what an app may use | the owner's yes to the page |
-| A2 | order, "most room", what is left per provider | the same |
+| A1 | release what an app may use (built as the page's presets and fold "Freigegeben", without the Claude subscription) | the owner's yes to the page |
+| A2 | order, "most room", what is left per provider (built: server and the app's page) | the same |
 | A3 | the app chooses (two calls, base part, Novel Studio) | base chief, the same |
 | B0 | trial by hand in a throw-away container: sign-in, no tools, the limits (`rate_limit_event`, `/usage`), images, memory, time per call | the owner's yes and his own sign-in |
 | B1 | container, gate, self-test | B0 good, the owner's yes to the container |

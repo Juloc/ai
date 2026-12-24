@@ -52,7 +52,7 @@ public sealed class ReleasedTests
         await env.Exec("update ai_app_purposes set model = null where app_id = $1 and key = 'write'", id);
         Assert.Equal("invalid", (await env.Run(env.Svc<SetAppModels>(), new AppModels(id, [new PurposeChoice("write", "fake/echo-big")]))).Error?.Code);
         Assert.Equal("draw=fake/echo-big;write=-", await Choices(env, id));
-        Assert.Equal(["fake/echo"], (await env.Run(env.Svc<ReadAppModels>(), new AppModelsAsk(["fake"], false, true, false, false, ["fake/echo"]))).Value.Text);
+        Assert.Equal(["fake/echo"], (await env.Run(env.Svc<ReadAppModels>(), new AppModelsAsk(["fake"], false, false, false, ["fake/echo"]))).Value.Text.Select(m => m.Id));
 
         // pictures do not use the order: their choice stays offered and settable
         Assert.Equal("fake/echo-big", (await Told(env, key, "draw")).Model);

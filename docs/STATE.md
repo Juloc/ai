@@ -2,13 +2,13 @@
 
 Short on purpose (C-22). History goes to `CHANGELOG.md` and `docs/DECISIONS.md`.
 
-## Order, what is left, the app chooses (2026-12-24, branch feature/app-choice)
+## Order, what is left, the app chooses (2026-12-24, branches feature/app-choice and feature/app-presets)
 
-Plan: [CLAUDE-BRIDGE-PLAN.md](CLAUDE-BRIDGE-PLAN.md) sections 2 to 4. Built: the server side (order per app, `ReadRoom`, `SetAppOrder`, `SetProviderAmount`, `GET /purposes` and `PUT /purposes/{key}/model`, migration 031). Open: every page (the owner sees pictures first), the ticking list of section 2, the base part for apps (`HubAi`, card). Not tried with a real key or the real ChatGPT plan.
+Plan: [CLAUDE-BRIDGE-PLAN.md](CLAUDE-BRIDGE-PLAN.md) sections 2 to 4. Built: the server side (order per app, `ReadRoom`, `SetAppOrder`, `SetProviderAmount`, `GET /purposes` and `PUT /purposes/{key}/model`, migration 031) and, on feature/app-presets, the app's page (presets with migration 033, tasks, release; docs/GATEWAY.md "The app's page"). Open: the pages of the providers and usage, the base part for apps (`HubAi`, card). Not tried with a real key or the real ChatGPT plan.
 
 ## Pictures and speech (2026-12-22)
 
-Plan: [MEDIA-PLAN.md](MEDIA-PLAN.md) (pictures by Codex, speech by OpenRouter, one model per task, large jobs). The proof of the pictures is good (section 2 there). Built: speech through the gateway (S1, off for every app, not tried with a real key) and pictures through the gateway (S3: the call of the Codex bridge and the way `/images`, off for every app, not tried as a whole with the real program). The app page sets the picture and speech limits of an app (card "Bilder und Stimmen") and one model per task (card "Modell je Aufgabe", S5: `PUT /api/ai/v1/purposes`, `purpose` in the calls); no app sends purposes yet (S6, base). Open in S4: usage, models and providers page (paid voices switch), which the owner sees as pictures first.
+Plan: [MEDIA-PLAN.md](MEDIA-PLAN.md) (pictures by Codex, speech by OpenRouter, one model per task, large jobs). The proof of the pictures is good (section 2 there). Built: speech through the gateway (S1, off for every app, not tried with a real key) and pictures through the gateway (S3: the call of the Codex bridge and the way `/images`, off for every app, not tried as a whole with the real program). The app page sets the picture and speech limits of an app (card "Bilder und Stimmen") and one model per task (a card per task under "Wer macht was", S5: `PUT /api/ai/v1/purposes`, `purpose` in the calls); no app sends purposes yet (S6, base). Open in S4: usage, models and providers page (paid voices switch), which the owner sees as pictures first.
 
 ## Merging into dev (2026-12-21)
 

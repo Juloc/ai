@@ -127,8 +127,7 @@ public sealed class PurposeTests
         var html = await (await env.Kit.Client.SendAsync(env.Kit.Get("/apps/" + id, token), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain("<script>x</script>", html);
         Assert.Contains("&lt;script&gt;x&lt;/script&gt;", html);
-        Assert.Contains("name=\"p_draw\"", html);
-        Assert.Contains("fake/echo-big", html);
+        Assert.Contains($"href=\"/apps/{id}/task/draw\"", html);
         await Put(env, key, Task_("write", name: "<script>x</script>"), Task_("draw", "image", "Portrait"), Task_("say", "speech"));
         await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch("codex", true));
         await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch("openrouter", true)); foreach (var more in new[] { "openai", "anthropic" }) await env.Ok(env.Svc<EnableProvider>(), new ProviderSwitch(more, true));

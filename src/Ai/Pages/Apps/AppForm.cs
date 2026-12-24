@@ -26,22 +26,37 @@ internal static class AppForm
             ? new Notice("warn", new Say("apps.allowed_line", ("line", bad.Line.ToString(CultureInfo.InvariantCulture)), ("entry", bad.Entry)))
             : new Text("");
 
-    private static readonly string[] MoreFields = ["daily", "monthly", "rate", "files", "scopes", "sensitive", "fallback"];
+    private static readonly string[] MoreFields = ["allowed", "daily", "monthly", "rate", "files", "scopes", "sensitive", "fallback"];
 
-    /// <summary>The name and the allowed models (both needed), then everything else (budgets, rate, pictures, scopes, money/health, fallback) in one closed fold "More settings" (user test 12 Dec, finding 33); it starts open when one of its fields has an error after a post, so the error is seen.</summary>
-    public static IComponent[] Fields(FormState form, AiApp? a) =>
-    [
-        new FormControl("name", "apps.name", form, maxLength: AiRules.MaxNameLength, start: a?.Name ?? "").Required().Hints("off").Raw(),
-        // the allowed models are needed (an app without one gets nothing), so they stand open beside the name, not in the fold
-        AllowedProblem(form),
-        new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Required().Hint("apps.allowed_hint").Hints("off").Raw(),
-        new FoldCard("apps.more",
-            new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
-            new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a is null ? ConnectAiKeys.DefaultMonthlyTokens.ToString(CultureInfo.InvariantCulture) : a.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
-            new FormControl("rate", "apps.rate", form, ControlKind.Number, start: (a?.RatePerMinute ?? 30).ToString()).Range("1", AiRules.MaxRatePerMinute.ToString()),
-            new FormSwitch("files", "apps.files", form, a?.AllowFiles ?? false, "apps.files_hint"),
-            new CheckList("scopes", "apps.scopes", form, [.. ScopeRows.Select(r => r with { On = a?.Scopes.Contains(r.Value) ?? r.Value == "ai" })]),
-            new FormSwitch("sensitive", "apps.sensitive", form, a?.Sensitive ?? false, "apps.sensitive_hint"),
-            new FormControl("fallback", "apps.fallback", form, maxLength: 200, start: a?.FallbackModel ?? "").Hint("apps.fallback_hint").Hints("off").Raw()) { Open = MoreFields.Any(f => form.Error(f) is not null) },
-    ];
+    /// <summary>
+    /// A new app (<paramref name="a"/> null): the name and the allowed models (both needed), then everything else (budgets, rate, pictures, scopes, money/health, fallback) in one closed fold "More settings" (user test 12 Dec, finding 33).
+    /// An app that exists: the allowed models are in the fold too, since what is released is chosen above; with an order there is no fallback model, its value only travels along. The fold starts open when one of its fields has an error after a post, so the error is seen.
+    /// </summary>
+    public static IComponent[] Fields(FormState form, AiApp? a)
+    {
+        IComponent[] allowed =
+        [
+            AllowedProblem(form),
+            new FormControl("allowed", "apps.allowed", form, ControlKind.Multiline, maxLength: 2000, start: a is null ? "" : string.Join('\n', a.Allowed)).Required().Hint("apps.allowed_hint").Hints("off").Raw(),
+        ];
+        IComponent fallback = a?.ModelOrder is null
+            ? new FormControl("fallback", "apps.fallback", form, maxLength: 200, start: a?.FallbackModel ?? "").Hint("apps.fallback_hint").Hints("off").Raw()
+            : new HiddenField("fallback", a.FallbackModel ?? "");
+        return
+        [
+            new FormControl("name", "apps.name", form, maxLength: AiRules.MaxNameLength, start: a?.Name ?? "").Required().Hints("off").Raw(),
+            .. a is null ? allowed : [],
+            new FoldCard("apps.more",
+            [
+                .. a is null ? [] : allowed,
+                new FormControl("daily", "apps.daily", form, ControlKind.Number, start: a?.DailyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
+                new FormControl("monthly", "apps.monthly", form, ControlKind.Number, start: a is null ? ConnectAiKeys.DefaultMonthlyTokens.ToString(CultureInfo.InvariantCulture) : a.MonthlyTokens?.ToString() ?? "").Hint("apps.limit_hint"),
+                new FormControl("rate", "apps.rate", form, ControlKind.Number, start: (a?.RatePerMinute ?? 30).ToString()).Range("1", AiRules.MaxRatePerMinute.ToString()),
+                new FormSwitch("files", "apps.files", form, a?.AllowFiles ?? false, "apps.files_hint"),
+                new CheckList("scopes", "apps.scopes", form, [.. ScopeRows.Select(r => r with { On = a?.Scopes.Contains(r.Value) ?? r.Value == "ai" })]),
+                new FormSwitch("sensitive", "apps.sensitive", form, a?.Sensitive ?? false, "apps.sensitive_hint"),
+                fallback,
+            ]) { Open = MoreFields.Any(f => (a is not null || f != "allowed") && form.Error(f) is not null) },
+        ];
+    }
 }
