@@ -1,5 +1,11 @@
 namespace Ai;
 
+/// <summary>Why a candidate would be passed over now: <paramref name="Full"/> its provider is at its limit (<paramref name="Until"/>: when it is new, if known); else it cannot be asked at all now (off, not signed in, not listed).</summary>
+public sealed record Passed(bool Full, DateTimeOffset? Until = null);
+
+/// <summary>Who does a task now: the first candidate that is not passed over (null: nobody), and the first one, when it is passed over, with why.</summary>
+public sealed record Doing(string? Model, string? Skipped = null, Passed? Why = null);
+
 /// <summary>
 /// The models a call of an app tries, one after the other (docs/GATEWAY.md, "How a call finds its model"). Pure: what is allowed, on or at its limit is checked per candidate by the call itself.
 /// Without an order the app behaves as before: the model the call names (the choice for the task before it, else the default), then the fallback model.
@@ -13,6 +19,16 @@ public static class Candidates
 
     /// <summary>A provider used within a plan (its limit, not a bill): the only ones "most room" sorts by what is left.</summary>
     public static bool IsPlan(string provider) => provider == "codex";
+
+    /// <summary>
+    /// What the app's page says about the candidates of <see cref="List"/> as things stand now: the first one that <paramref name="passed"/> lets through (it returns null for it), and why the first of the list is not that one.
+    /// </summary>
+    public static Doing Who(IReadOnlyList<string> candidates, Func<string, Passed?> passed)
+    {
+        var first = candidates.Count > 0 ? passed(candidates[0]) : null;
+        var model = candidates.FirstOrDefault(m => passed(m) is null);
+        return first is null ? new Doing(model) : new Doing(model, candidates[0], first);
+    }
 
     /// <summary>With an order set, the order is what is released for text: a model outside it is not on offer, not settable and not used. Without an order (null) this says nothing.</summary>
     public static bool Released(IReadOnlyList<string>? order, string model) => order is null || order.Contains(model, StringComparer.Ordinal);

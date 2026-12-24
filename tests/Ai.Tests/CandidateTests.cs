@@ -35,6 +35,22 @@ public sealed class CandidateTests
         Assert.True(Candidates.ValidMode("order") && Candidates.ValidMode("room") && !Candidates.ValidMode("cheap") && !Candidates.ValidMode(null));
     }
 
+    [Fact]
+    public void Who_does_it_now_is_the_first_that_is_not_at_its_limit_and_the_first_skipped_one_is_named()
+    {
+        var until = new DateTimeOffset(2026, 12, 26, 23, 0, 0, TimeSpan.Zero);
+        var list = Candidates.List(null, null, null, ["codex/big", "openai/paid", "openrouter/a:free"], Candidates.ByOrder);
+        Passed? Full(string model, params string[] providers) => providers.Any(p => model.StartsWith(p + "/", StringComparison.Ordinal)) ? new Passed(true, until) : null;
+
+        Assert.Equal(new Doing("codex/big"), Candidates.Who(list, _ => null));
+        // a full plan: the next one does it, and the page can say why and until when
+        Assert.Equal(new Doing("openai/paid", "codex/big", new Passed(true, until)), Candidates.Who(list, m => Full(m, "codex")));
+        // only the FIRST of the list is told about
+        Assert.Equal(new Doing("codex/big"), Candidates.Who(list, m => Full(m, "openai")));
+        Assert.Equal(new Doing(null, "codex/big", new Passed(true, until)), Candidates.Who(list, m => Full(m, "codex", "openai", "openrouter")));
+        Assert.Equal(new Doing(null), Candidates.Who([], _ => null));
+    }
+
     [Theory]
     [InlineData(30, 70, 40.0)]
     [InlineData(70, 70, 0.0)]
