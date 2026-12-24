@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Database (migration 031): the order of an app and the amount of a provider. Only new columns.
 - The page of an app has a card to choose a model for each task the app reports. Die Seite einer App hat die Karte „Modell je Aufgabe“.
 - Chat, speech and pictures take an optional `purpose`; the model chosen for it goes before the one the app names. A picture call without a model now uses the first model the app may use.
 - Database (migration 030): the tasks an app reports (`PUT /api/ai/v1/purposes`) and the model chosen for one. A new table; nothing is changed or removed. Apps melden ihre Aufgaben.
