@@ -788,7 +788,7 @@ public sealed partial class OutsideTextTests
     [InlineData("mail", "send_proposal set_mailbox_options undo_mailbox_options")]
     [InlineData("calendar", "add_entry move_entry move_occurrence undo_add_entry plan_now add_routine update_routine update_plan_settings delete_plan_entry set_block_state undo_add_routine undo_change undo_delete undo_delete_plan_entry undo_move_plan_entry undo_run recreate_own_calendar send_as_task")]
     [InlineData("photos", "add_to_album")]
-    [InlineData("caddy", "stage_route_create stage_route_update stage_route_enabled apply_staged apply_dns_change add_allowed remove_allowed add_trusted remove_trusted remove_fixed_address reopen_block set_domain_enabled")]
+    [InlineData("caddy", "stage_route_create stage_route_update stage_route_enabled apply_staged apply_dns_change add_allowed remove_allowed add_trusted remove_trusted remove_fixed_address reopen_block set_domain_enabled update_provider add_fixed_address trust_blocked_address mark_sign_in_own")]
     [InlineData("finance", "save_legal fetch_merchant_picture")]
     [InlineData("todo", "save_ai_choice link_google_list add_item capture_item update_item undo_update_item undo_add_item complete complete_items remove_completion restore_completion move_items set_area_of_items act_on_week_card restore_items restore_sync_removal delete_item delete_items")]
     public void These_writes_ask_every_time(string app, string tools)
