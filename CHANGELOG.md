@@ -4,6 +4,13 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+## 0.6.0-dev.17 (2026-12-24, dev release)
+
+- Base 2.0.1-dev.87. No database change since 0.6.0-dev.16. Coming from 0.6.0-dev.12 the additions 027, 028 and 029 run: dump first. Update both images together.
+- **New role "Member":** own chat, memory, daily note and personal settings, nothing else: no providers, keys, apps or agents, and nobody else's chats. It is the last role of the list, so JulOS gives it to a new person; nobody's stored role changes. Neue Rolle „Mitglied“: eigener Chat, sonst nichts.
+- An agent's key works only while its person may still change things in the AI app: when the person becomes a member, the key is refused and nothing that waits is run. Zugänge eines Mitglieds gelten nicht mehr.
+- Changing a DNS provider at Caddy asks every time. Einen DNS-Anbieter zu ändern fragt immer.
+
 ## 0.6.0-dev.16 (2026-12-23, dev release)
 
 - Database: one small addition (029: a sixth outcome of a request, and when an update was allowed in a chat of an agent). Coming from 0.6.0-dev.12 the additions 027, 028 and 029 run: dump first. Update both images together.
