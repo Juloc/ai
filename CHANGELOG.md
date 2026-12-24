@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Server side of "what an app may use first": an app can have an order of at most five models, taken as written or the plan with the most left first; at a limit the next one answers. Without an order nothing changes. Kein Blatt geändert, nur der Server.
+- Narrowing what an app may use also takes those models out of its order.
 - What is left per provider can be read: the ChatGPT plan windows, the OpenRouter key, and for OpenAI and Anthropic the tokens and an estimated price of this month, against an amount the owner types in.
 - Database (migration 031): the order of an app and the amount of a provider. Only new columns.
 - The page of an app has a card to choose a model for each task the app reports. Die Seite einer App hat die Karte „Modell je Aufgabe“.

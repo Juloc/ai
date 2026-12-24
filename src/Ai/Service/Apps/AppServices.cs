@@ -58,6 +58,10 @@ public static class AppRules
 
     public static readonly Error NeedsProof = Error.Forbidden("widening_needs_proof", "This change loosens something and needs the confirmed service.");
 
+    /// <summary>The entries of an order that the app may use: in its allowed list, and for a sensitive app at a trusted provider.</summary>
+    public static string[] Order(string[] allowed, bool sensitive, IEnumerable<string> order) =>
+        [.. order.Where(m => AiRules.TrySplitModel(m, out var provider, out _) && AiRules.Allows(allowed, m) && (!sensitive || AiRules.IsTrusted(provider)))];
+
     public static string[] CleanAllowed(AppInput i) => AiRules.ValidateAllowed(i.Allowed, true).Allowed ?? [];
 }
 
@@ -146,10 +150,14 @@ internal static class AppWrites
     {
         try
         {
-            var n = await tx.ExecAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, "
-                + "scopes = array(select s from (select unnest($8::text[]) union select s from unnest(scopes) s where $11 and s <> all($12::text[])) u(s) order by array_position($13::text[], s)), sensitive = $9, fallback_model = $10 where id = $1 and not builtin",
+            var orders = await tx.QueryAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, "
+                + "scopes = array(select s from (select unnest($8::text[]) union select s from unnest(scopes) s where $11 and s <> all($12::text[])) u(s) order by array_position($13::text[], s)), sensitive = $9, fallback_model = $10 where id = $1 and not builtin returning model_order", r => r.GetFieldValue<string[]>(0),
                 ct, id, i.Name.Trim(), AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim(), keepUnoffered, AiRules.OfferedScopes, AiRules.Scopes);
-            return n == 1 ? new None() : Error.NotFound();
+            if (orders.Count != 1) return Error.NotFound();
+            // a narrower list takes what is no longer allowed out of the order with it
+            var order = AppRules.Order(AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.Sensitive, orders[0]);
+            if (order.Length != orders[0].Length) await tx.ExecAsync("update ai_apps set model_order = $2 where id = $1", ct, id, order);
+            return new None();
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
     }

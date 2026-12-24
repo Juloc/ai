@@ -66,7 +66,7 @@ public sealed record ChatCall(AiApp App, string? Person, ChatRequestDto Body, IC
 public sealed record ChatOutcome(ChatResponseDto? Whole);
 
 /// <summary>
-/// POST /chat, as a whole or as a stream. Ported from JulOS (AiGateway.ChatAsync, ParseAsync) with the additions of 2026-12-01: the reserve for the owner (Codex), the fallback model, PDFs. Nothing of the content of a request or an answer
+/// POST /chat, as a whole or as a stream. Ported from JulOS (AiGateway.ChatAsync, ParseAsync) with the additions of 2026-12-01: the reserve for the owner (Codex), the fallback model, PDFs, and of 2026-12-24: the order of the app (<see cref="Candidates"/>). Nothing of the content of a request or an answer
 /// is stored or logged; a refused request never reaches a provider; the booking is the larger of what the provider reports and the own estimate (an abort books at least maxTokens).
 /// </summary>
 [NoTool("a door for other apps, never a tool")]
@@ -78,24 +78,47 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
     public const int MaxImages = 10;
     public static BudgetDto ToDto(AiBudget b) => new(new BudgetPartDto(b.DayUsed, b.DayLimit), new BudgetPartDto(b.MonthUsed, b.MonthLimit));
 
-    private sealed record Target(IAiProvider Provider, AiChatRequest Request);
+    private sealed record Target(IAiProvider Provider, string ProviderId, AiChatRequest Request);
+    private static AiFail NotAllowed => new(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen.");
 
     protected override async ValueTask<Result<ChatOutcome>> Run(Call<ChatCall> c)
     {
         var (app, person, dto, sink) = c.In;
         var ct = c.Ct;
 
-        // ---- the input; the administrator's choice for the purpose goes before the model the call names ----
+        // ---- the input; the choice for the purpose goes before the model the call names (an app with an order ignores the named one) ----
         var (choice, badPurpose) = await purposes.ChoiceAsync(app.Id, dto.Purpose, PurposeRules.Text, ct);
         if (badPurpose is not null) return Gw.Fail(badPurpose);
-        var (request, providerId, parseFail) = Parse(app, dto with { Model = choice ?? dto.Model }, (await settings.ReadAsync(ct)).DefaultModel);
-        if (parseFail is not null || request is null) return Gw.Fail(parseFail!);
+        var order = app.ModelOrder ?? [];
+        var ordered = order.Length > 0;
+        var (parsed, named, parseFail) = Parse(app, ordered ? dto : dto with { Model = choice ?? dto.Model }, ordered ? null : (await settings.ReadAsync(ct)).DefaultModel, ordered);
+        if (parseFail is not null || parsed is null) return Gw.Fail(parseFail!);
 
-        // ---- the provider (and the fallback, when the first one is at its limit before the call) ----
-        var (primary, fail) = await ResolveAsync(providerId, request, ct);
-        var usedFallback = false;
-        if (fail is not null && fail.Code == "plan_limit" && await FallbackAsync(app, request, ct) is { } first) { (primary, fail) = (first.Target, null); providerId = first.Provider; request = first.Request; usedFallback = true; }
-        if (fail is not null || primary is null) return Gw.Fail(fail!);
+        // ---- the candidates, each tried once: here until one can take the call, and again while the first piece has not arrived ----
+        var list = ordered
+            ? Candidates.List(choice, null, null, order, app.OrderMode, await PlanLeftAsync(app, ct), await FreeModelsAsync(app, ct))
+            : Candidates.List(null, named, app.FallbackModel, [], Candidates.ByOrder);
+        var next = 0;
+        AiFail? first = null;
+        // the next candidate that can take the call, or the refusal to answer with: the first one, or (with an order) a failure that no other model helps with
+        async Task<(Target? Target, AiFail? Fail)> NextAsync()
+        {
+            while (next < list.Count)
+            {
+                var (target, fail) = await CandidateAsync(app, list[next++], parsed, ct);
+                if (target is not null) return (target, null);
+                first ??= fail;
+                // without an order only a limit of the FIRST model lets the fallback step in, and whatever stops the fallback, the answer is the first refusal
+                if (!ordered && next == 1 && fail!.Code != "plan_limit") break;
+                if (ordered && !PassesOver(fail!.Code)) return (null, fail);
+            }
+            return (null, first);
+        }
+
+        var (current, noModel) = await NextAsync();
+        if (current is null) return Gw.Fail(noModel!);
+        var (request, providerId) = (current.Request, current.ProviderId);
+        var usedFallback = next > 1;          // not the first of the list
 
         // ---- the budgets (the app, then the person across all apps) ----
         DateTimeOffset Resets(string which)
@@ -131,6 +154,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         var text = new StringBuilder();
         AiUsage? reported = null;
         var recorded = false; var started = false; long tin = 0, tout = 0;
+        AiFail? refusal = null;          // what to answer when no candidate is left
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(AiRules.MaxDuration);
         string Model() => providerId + "/" + request.Model;
@@ -152,17 +176,22 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         try
         {
             if (Warn(before, personBefore) is { } w0) sink.Header(w0);
-            var chunks = primary.Provider.ChatAsync(primary.Request, cts.Token).GetAsyncEnumerator(cts.Token);
+            IAsyncEnumerator<AiChunk> chunks;
             bool has;
-            try { has = await chunks.MoveNextAsync(); }     // a provider failure before the first piece is still a real HTTP error
-            catch (AiProviderException e) when (e.Code == "plan_limit" && !usedFallback)
+            while (true)
             {
-                // the provider is at its limit: ONE try with the fallback model, never a second, never for another error
-                if (await FallbackAsync(app, request, ct) is not { } fb) throw;
-                await chunks.DisposeAsync();
-                (providerId, request, usedFallback) = (fb.Provider, fb.Request, true);
-                chunks = fb.Target.Provider.ChatAsync(request, cts.Token).GetAsyncEnumerator(cts.Token);
-                has = await chunks.MoveNextAsync();
+                chunks = current.Provider.ChatAsync(request, cts.Token).GetAsyncEnumerator(cts.Token);
+                try { has = await chunks.MoveNextAsync(); break; }          // a provider failure before the first piece is still a real HTTP error
+                // the provider is at its limit (with an order also: not signed in, or it cannot take the input): the next candidate, never after the first piece and never for another error
+                catch (AiProviderException e) when (e.Code == "plan_limit" || ordered && e.Code is "not_signed_in" or "unsupported_input")
+                {
+                    await chunks.DisposeAsync();
+                    first ??= FromProvider(e);
+                    var (other, stop) = await NextAsync();
+                    if (other is null) { refusal = stop; throw; }          // booked under the model that was called last
+                    (current, request, providerId, usedFallback) = (other, other.Request, other.ProviderId, true);
+                }
+                catch { await chunks.DisposeAsync(); throw; }
             }
             await using (chunks)
             {
@@ -194,7 +223,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         }
         catch (Exception e)
         {
-            var failure = e switch
+            var failure = refusal ?? e switch
             {
                 AiProviderException pe => FromProvider(pe),
                 OperationCanceledException => new AiFail(504, "timeout", "Die Anfrage hat zu lange gedauert."),
@@ -228,7 +257,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
 
     /// <summary>
     /// The provider for a model: it must be on (for apps), list the model (the list of GET /models, kept for a minute: a made-up name reaches neither the provider nor a table), take what the message carries (a PDF) and, for Codex, the plan must be below
-    /// the reserve of the owner. A failure is the refusal to write; "plan_limit" is the one the fallback may answer.
+    /// the reserve of the owner. A failure is the refusal to write.
     /// </summary>
     private async Task<(Target? Target, AiFail? Fail)> ResolveAsync(string providerId, AiChatRequest request, CancellationToken ct)
     {
@@ -240,34 +269,56 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         if (request.Messages.Any(m => m.Images is { Count: > 0 }) && !provider.SupportsImages)
             return (null, new AiFail(400, "unsupported_input", "Dieser Anbieter nimmt keine Bilder."));
         if (await GatewayProviders.ReserveAsync(reserve, providerId, ct) is { } stop) return (null, stop);
-        return (new Target(provider, request), null);
+        return (new Target(provider, providerId, request), null);
     }
 
-    /// <summary>
-    /// The fallback of the app (a model of its allowed list, set by the owner), or null: none set, a sensitive app and a provider that is not trusted, the model is not served now, or the input does not fit it.
-    /// One try only: the caller never asks again for the answer of a fallback.
-    /// </summary>
-    private async Task<(Target Target, string Provider, AiChatRequest Request)?> FallbackAsync(AiApp app, AiChatRequest request, CancellationToken ct)
+    /// <summary>The reasons of a refusal before the call that another model of the order may answer; every other one is the answer.</summary>
+    private static bool PassesOver(string code) =>
+        code is "model_not_allowed" or "provider_off" or "provider_unverified" or "provider_not_ready" or "plan_limit" or "unsupported_input" or "unknown_model" or "paid_not_allowed";
+
+    /// <summary>One candidate: it must be a model the app may use (a sensitive app: a trusted provider), then the provider's own checks.</summary>
+    private async Task<(Target? Target, AiFail? Fail)> CandidateAsync(AiApp app, string wanted, AiChatRequest request, CancellationToken ct)
     {
-        if (app.FallbackModel is not { } model || !AiRules.TrySplitModel(model, out var provider, out var name)) return null;
-        if (!AiRules.Allows(app.Allowed, model) || app.Sensitive && !AiRules.IsTrusted(provider)) return null;
-        var fallbackRequest = request with { Model = name };
-        var (target, fail) = await ResolveAsync(provider, fallbackRequest, ct);
-        return fail is not null || target is null ? null : (target, provider, fallbackRequest);
+        if (!AiRules.TrySplitModel(wanted, out var provider, out var name) || !AiRules.Allows(app.Allowed, wanted) || app.Sensitive && !AiRules.IsTrusted(provider))
+            return (null, NotAllowed);
+        return await ResolveAsync(provider, request with { Model = name }, ct);
+    }
+
+    /// <summary>For "most room": what each plan provider of the order has left, in percent. No reading: not in it.</summary>
+    private async Task<IReadOnlyDictionary<string, double>?> PlanLeftAsync(AiApp app, CancellationToken ct)
+    {
+        if (app.OrderMode != Candidates.ByRoom || !app.ModelOrder!.Any(m => m.StartsWith("codex/", StringComparison.Ordinal))) return null;
+        return ProviderRoom.PlanLeft(await reserve.PlanAsync(ct)) is { } left ? new Dictionary<string, double> { ["codex"] = left } : null;
+    }
+
+    /// <summary>For "most room": which models of the order cost nothing. A provider that does not answer counts as paid.</summary>
+    private async Task<Func<string, bool>?> FreeModelsAsync(AiApp app, CancellationToken ct)
+    {
+        if (app.OrderMode != Candidates.ByRoom) return null;
+        var free = new HashSet<string>(StringComparer.Ordinal);
+        var providers = app.ModelOrder!.Where(m => AiRules.TrySplitModel(m, out var p, out _) && !Candidates.IsPlan(p)).Select(m => m[..m.IndexOf('/')]).Distinct();
+        foreach (var id in providers)
+        {
+            var (provider, _) = await GatewayProviders.ForAppsAsync(registry, id, ct);
+            if (provider is null) continue;
+            try { foreach (var m in await registry.AllModelsAsync(provider, ct)) if (m.Free) free.Add(id + "/" + m.Id); }
+            catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException) { }
+        }
+        return free.Contains;
     }
 
     /// <summary>Checks the body and returns the request for the provider (the model without its provider prefix), and the provider.</summary>
-    private static (AiChatRequest? Request, string Provider, AiFail? Fail) Parse(AiApp app, ChatRequestDto dto, string? defaultModel)
+    private static (AiChatRequest? Request, string? Model, AiFail? Fail) Parse(AiApp app, ChatRequestDto dto, string? defaultModel, bool ordered)
     {
         static AiFail Bad(string message, string code = "bad_request") => new(400, code, message);
-        if (dto.Messages is not { Length: > 0 } raw) return (null, "", Bad("messages fehlt."));
-        if (raw.Length > AiRules.MaxMessages) return (null, "", Bad($"Höchstens {AiRules.MaxMessages} Nachrichten."));
+        if (dto.Messages is not { Length: > 0 } raw) return (null, null, Bad("messages fehlt."));
+        if (raw.Length > AiRules.MaxMessages) return (null, null, Bad($"Höchstens {AiRules.MaxMessages} Nachrichten."));
 
         var messages = new List<AiMessage>(); var images = 0; var docs = 0; var bytes = 0;
         foreach (var m in raw)
         {
-            if (m is null) return (null, "", Bad("Eine Nachricht darf nicht null sein."));
-            if (m.Role is not ("system" or "user" or "assistant")) return (null, "", Bad("Die Rolle einer Nachricht ist system, user oder assistant."));
+            if (m is null) return (null, null, Bad("Eine Nachricht darf nicht null sein."));
+            if (m.Role is not ("system" or "user" or "assistant")) return (null, null, Bad("Die Rolle einer Nachricht ist system, user oder assistant."));
             var textBuilder = new StringBuilder(); var pics = new List<AiImage>(); var pdfs = new List<AiDocument>();
             if (m.Content.ValueKind == JsonValueKind.String) textBuilder.Append(m.Content.GetString());
             else if (m.Content.ValueKind == JsonValueKind.Array)
@@ -278,40 +329,42 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
                     if (type == "text" && part.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String) textBuilder.Append(tx.GetString());
                     else if (type is "image" or "document")
                     {
-                        if (!app.AllowFiles) return (null, "", new AiFail(403, "files_not_allowed", type == "image" ? "Diese App darf keine Bilder senden." : "Diese App darf keine Dateien senden."));
+                        if (!app.AllowFiles) return (null, null, new AiFail(403, "files_not_allowed", type == "image" ? "Diese App darf keine Bilder senden." : "Diese App darf keine Dateien senden."));
                         var mediaType = part.TryGetProperty("mediaType", out var mt) && mt.ValueKind == JsonValueKind.String ? mt.GetString() : null;
                         var data = part.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
                         if (type == "image")
                         {
-                            if (mediaType is null || !ImageTypes.Contains(mediaType) || string.IsNullOrEmpty(data) || !System.Buffers.Text.Base64.IsValid(data)) return (null, "", Bad("Ein Bild braucht mediaType (png, jpeg, gif, webp) und data (Base64)."));
-                            if (++images > MaxImages) return (null, "", Bad($"Höchstens {MaxImages} Bilder."));
+                            if (mediaType is null || !ImageTypes.Contains(mediaType) || string.IsNullOrEmpty(data) || !System.Buffers.Text.Base64.IsValid(data)) return (null, null, Bad("Ein Bild braucht mediaType (png, jpeg, gif, webp) und data (Base64)."));
+                            if (++images > MaxImages) return (null, null, Bad($"Höchstens {MaxImages} Bilder."));
                             pics.Add(new AiImage(mediaType, data));
                         }
                         else
                         {
-                            if (mediaType != "application/pdf" || string.IsNullOrEmpty(data) || !System.Buffers.Text.Base64.IsValid(data)) return (null, "", Bad("Ein Dokument braucht mediaType application/pdf und data (Base64)."));
-                            if (++docs > AiRules.MaxDocuments) return (null, "", Bad($"Höchstens {AiRules.MaxDocuments} Dokumente."));
+                            if (mediaType != "application/pdf" || string.IsNullOrEmpty(data) || !System.Buffers.Text.Base64.IsValid(data)) return (null, null, Bad("Ein Dokument braucht mediaType application/pdf und data (Base64)."));
+                            if (++docs > AiRules.MaxDocuments) return (null, null, Bad($"Höchstens {AiRules.MaxDocuments} Dokumente."));
                             pdfs.Add(new AiDocument(mediaType, data, AiRules.PdfTokens(data)));
                         }
                     }
-                    else return (null, "", Bad("Ein Teil einer Nachricht ist text, image oder document."));
+                    else return (null, null, Bad("Ein Teil einer Nachricht ist text, image oder document."));
                 }
             }
-            else return (null, "", Bad("content ist ein Text oder eine Liste von Teilen."));
+            else return (null, null, Bad("content ist ein Text oder eine Liste von Teilen."));
             var text = textBuilder.ToString();
             bytes += Encoding.UTF8.GetByteCount(text);
-            if (bytes > AiRules.MaxTextBytes) return (null, "", new AiFail(413, "request_too_large", "Der Text ist zu lang."));
+            if (bytes > AiRules.MaxTextBytes) return (null, null, new AiFail(413, "request_too_large", "Der Text ist zu lang."));
             messages.Add(new AiMessage(m.Role, text, pics.Count > 0 ? pics : null, pdfs.Count > 0 ? pdfs : null));
         }
-        if (messages[^1].Role == "system" || messages.All(m => m.Role == "system")) return (null, "", Bad("Die letzte Nachricht muss user oder assistant sein."));
-        if (!AiRules.ValidEffort(dto.Effort)) return (null, "", Bad("effort ist minimal, low, medium, high oder xhigh."));
+        if (messages[^1].Role == "system" || messages.All(m => m.Role == "system")) return (null, null, Bad("Die letzte Nachricht muss user oder assistant sein."));
+        if (!AiRules.ValidEffort(dto.Effort)) return (null, null, Bad("effort ist minimal, low, medium, high oder xhigh."));
         var maxTokens = dto.MaxTokens ?? AiRules.DefaultMaxTokens;
-        if (maxTokens is < 1 or > AiRules.MaxMaxTokens) return (null, "", Bad($"maxTokens liegt zwischen 1 und {AiRules.MaxMaxTokens}."));
+        if (maxTokens is < 1 or > AiRules.MaxMaxTokens) return (null, null, Bad($"maxTokens liegt zwischen 1 und {AiRules.MaxMaxTokens}."));
 
+        // with an order the app's order says which model; the one the call names does not count
+        if (ordered) return (new AiChatRequest("", messages, dto.Effort, maxTokens), null, null);
         var wanted = string.IsNullOrWhiteSpace(dto.Model) || dto.Model == "default" ? defaultModel : dto.Model;
-        if (wanted is null) return (null, "", Bad("Es ist kein Standardmodell eingestellt; ein Modell als anbieter/modell angeben.", "no_default_model"));
-        if (!AiRules.TrySplitModel(wanted, out var provider, out var model)) return (null, "", Bad("Das Modell ist anbieter/modell, zum Beispiel openai/gpt-4.1."));
-        if (!AiRules.Allows(app.Allowed, wanted) || app.Sensitive && !AiRules.IsTrusted(provider)) return (null, "", new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell nicht benutzen."));
-        return (new AiChatRequest(model, messages, dto.Effort, maxTokens), provider, null);
+        if (wanted is null) return (null, null, Bad("Es ist kein Standardmodell eingestellt; ein Modell als anbieter/modell angeben.", "no_default_model"));
+        if (!AiRules.TrySplitModel(wanted, out var provider, out var model)) return (null, null, Bad("Das Modell ist anbieter/modell, zum Beispiel openai/gpt-4.1."));
+        if (!AiRules.Allows(app.Allowed, wanted) || app.Sensitive && !AiRules.IsTrusted(provider)) return (null, null, NotAllowed);
+        return (new AiChatRequest(model, messages, dto.Effort, maxTokens), wanted, null);
     }
 }
