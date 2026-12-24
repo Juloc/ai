@@ -306,6 +306,8 @@ public sealed partial class MemberRoleTests
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 Assert.DoesNotMatch(ForbiddenLink(), await Html(response));
             }
+            // the chat says that the AI is off, without a way to a switch the member does not have
+            if (!on) Assert.DoesNotContain(WebUtility.HtmlEncode(Encoding.UTF8.GetString(kit.App.Services.GetRequiredService<TextCatalog>().For("en").Get("chat.ai_off_link"))), await Html(await Get(kit, "/chat/" + chat, session)));
         }
         Assert.Contains("href=\"/providers\"", await Html(await Get(kit, "/chat/" + ownerChat, ownerSession)));          // the owner keeps the way to the providers
     }

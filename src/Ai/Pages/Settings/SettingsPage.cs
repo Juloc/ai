@@ -1,5 +1,6 @@
 using Ai.Mcp;
 using Ai.Providers;
+using Base.Accounts;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
@@ -20,11 +21,13 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
     private AiOverview? _view;
     private ModelList _models = new([], [], null);
     private bool _canWrite;
+    private bool _hasUnder;          // a member has no page under the settings: no empty box for them
     private bool? _mcpOn;
 
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("ai.write");
+        _hasUnder = c.Allows("ai.read") || c.Allows(BasePermissions.People);
         if (!c.Allows("ai.read")) return;
         var result = await c.Run(read, default);
         if (result.Ok) _view = result.Value;
@@ -68,7 +71,7 @@ public sealed class SettingsPage(ReadAiOverview read, ReadModels readModels, Sav
         page.Add(new SettingsAreas());          // the areas as sections, first on the page: personal first, then Administration (UI-12); the look has its own area (/settings/appearance), so no card of it here
         if (_view is { } view) page.Add(AiCard(view.Settings));
         if (_mcpOn is { } door) page.Add(DoorCard(door));
-        page.Add(new SettingsAreas { Parent = "/settings" });          // the pages under the settings: the providers and the people (decision 488)
+        if (_hasUnder) page.Add(new SettingsAreas { Parent = "/settings" });          // the pages under the settings: the providers and the people (decision 488)
     }
 
     private IComponent AiCard(AiSettingsRow s)

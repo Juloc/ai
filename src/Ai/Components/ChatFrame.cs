@@ -37,13 +37,13 @@ public sealed class ChatFrame(ChatView view, ModelList models, bool seesProvider
         h.Set(DataTurn, $"/api/chat/{chat.Id}/turn"); h.Set(DataPart, $"/chat/{chat.Id}/turn/");
         foreach (var (attr, key) in Texts) h.AttrT(attr, key);
 
-        // the AI is off, or no provider is on: said before the person writes, with the way to turn it on (the send button is disabled too). The providers page needs ai.read: a person without it gets no link there
+        // the AI is off, or no provider is on: said before the person writes, with the way to turn it on (the send button is disabled too). Both ways need ai.read: a person without it gets the sentence and no link
         var off = !models.AiOn || models.Models.Count == 0;
         if (off) { h.Set(DataOff, "1"); }
         if (off)
         {
             IComponent said = new T(!models.AiOn ? "chat.ai_off" : "chat.no_provider");
-            new Notice("warn", !models.AiOn || seesProviders
+            new Notice("warn", seesProviders
                 ? [said, new Text(" "), new El(Tag.A, new T(!models.AiOn ? "chat.ai_off_link" : "chat.no_provider_link")).Set(Attr.Href, !models.AiOn ? "/settings" : "/providers")]
                 : [said]).Write(ref h);
         }
