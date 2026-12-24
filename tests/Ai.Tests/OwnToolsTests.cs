@@ -28,7 +28,7 @@ public sealed class OwnToolsTests
     ];
 
     /// <summary>A person with a token for the tool door (the token is shown once: here it is made straight in the table).</summary>
-    private static async Task<(Guid Id, string Token)> Person(Env env, string name, bool readOnly = false, string role = "owner")
+    internal static async Task<(Guid Id, string Token)> Person(Env env, string name, bool readOnly = false, string role = "owner")
     {
         var (id, _) = await env.Kit.AddPersonAsync(name, role);
         var token = AccessTokenStore.NewToken();

@@ -7,7 +7,7 @@ namespace Ai;
 /// runs the whole turn and comes back (PAGE-01). The script (ChatPage.js) reads the words it needs from the data attributes here, so every text comes from the texts (I18N-02).
 /// // stopgap until base has a chat part (C-14): the base has no chat thread or composer.
 /// </summary>
-public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
+public sealed class ChatFrame(ChatView view, ModelList models, bool seesProviders) : IComponent
 {
     private static readonly Attr DataTurn = Attr.Data("turn"), DataPart = Attr.Data("part"), DataEfforts = Attr.Data("efforts"), DataOff = Attr.Data("off"),
         DataFav = Attr.Data("fav"), DataSub = Attr.Data("sub"), DataBadge = Attr.Data("badge"), DataIcons = Attr.Data("icons"), DataPack = Attr.Data("pack"), DataSearch = Attr.Data("search"),
@@ -37,10 +37,16 @@ public sealed class ChatFrame(ChatView view, ModelList models) : IComponent
         h.Set(DataTurn, $"/api/chat/{chat.Id}/turn"); h.Set(DataPart, $"/chat/{chat.Id}/turn/");
         foreach (var (attr, key) in Texts) h.AttrT(attr, key);
 
-        // the AI is off, or no provider is on: said before the person writes, with the way to turn it on (the send button is disabled too)
+        // the AI is off, or no provider is on: said before the person writes, with the way to turn it on (the send button is disabled too). The providers page needs ai.read: a person without it gets no link there
         var off = !models.AiOn || models.Models.Count == 0;
         if (off) { h.Set(DataOff, "1"); }
-        if (off) new Notice("warn", new T(!models.AiOn ? "chat.ai_off" : "chat.no_provider"), new Text(" "), new El(Tag.A, new T(!models.AiOn ? "chat.ai_off_link" : "chat.no_provider_link")).Set(Attr.Href, !models.AiOn ? "/settings" : "/providers")).Write(ref h);
+        if (off)
+        {
+            IComponent said = new T(!models.AiOn ? "chat.ai_off" : "chat.no_provider");
+            new Notice("warn", !models.AiOn || seesProviders
+                ? [said, new Text(" "), new El(Tag.A, new T(!models.AiOn ? "chat.ai_off_link" : "chat.no_provider_link")).Set(Attr.Href, !models.AiOn ? "/settings" : "/providers")]
+                : [said]).Write(ref h);
+        }
         if (view.Truncated) new Notice("info", new Say("chat.truncated", ("n", ReadChat.Shown.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Write(ref h);
         h.Open(Tag.Div); h.Class("thread"u8); h.Set(Attr.Id, "thread");
         if (view.Messages.Count == 0)

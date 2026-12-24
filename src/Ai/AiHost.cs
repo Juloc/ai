@@ -52,11 +52,13 @@ public static class AiHost
             // People is the base's own place; the app declares it here so it stands in the same group (the base adds it among the working places otherwise)
             new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people") { Parent = "/settings" },
         ],
-        // the owner of the family and the administrator; the hub sends one of these two keys as the role (AUTH-13)
+        // the administrator, the owner of the family and a member; the hub sends one of these keys as the role (AUTH-13)
         Roles =
         [
             new(Roles.Admin, new Localized("Administrator", "Administration")),
             new("owner", new Localized("Owner", "Eigentümer"), ["ai.read", "ai.write", "ai.chat"]),
+            // a person who only has their own chat, memory, daily note and settings. It stays LAST: JulOS gives a new person the last role of this list that is not admin, and the base's AppRoles.Least takes the one with the fewest permissions
+            new("member", new Localized("Member", "Mitglied"), ["ai.chat"]),
         ],
     };
 
