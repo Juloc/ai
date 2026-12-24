@@ -90,14 +90,15 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         var (choice, badPurpose) = await purposes.ChoiceAsync(app.Id, dto.Purpose, PurposeRules.Text, ct);
         if (badPurpose is not null) return Gw.Fail(badPurpose);
         var order = app.ModelOrder ?? [];
-        var ordered = order.Length > 0;
+        var ordered = app.ModelOrder is not null;          // an emptied order is still an order: never back to the named model
         var (parsed, named, parseFail) = Parse(app, ordered ? dto : dto with { Model = choice ?? dto.Model }, ordered ? null : (await settings.ReadAsync(ct)).DefaultModel, ordered);
         if (parseFail is not null || parsed is null) return Gw.Fail(parseFail!);
 
         // ---- the candidates, each tried once: here until one can take the call, and again while the first piece has not arrived ----
         var list = ordered
-            ? Candidates.List(choice, null, null, order, app.OrderMode, await PlanLeftAsync(app, ct), await FreeModelsAsync(app, ct))
+            ? Candidates.List(choice, null, null, order, app.OrderMode, await PlanLeftAsync(app, ct), await FreeModelsAsync(app, ct), isOrdered: true)
             : Candidates.List(null, named, app.FallbackModel, [], Candidates.ByOrder);
+        if (list.Count == 0) return Gw.Fail(new AiFail(403, "order_empty", "Von der Reihenfolge dieser App ist kein Modell mehr erlaubt. Die Reihenfolge muss neu gewählt werden."));
         var next = 0;
         AiFail? first = null;
         // the next candidate that can take the call, or the refusal to answer with: the first one, or (with an order) a failure that no other model helps with

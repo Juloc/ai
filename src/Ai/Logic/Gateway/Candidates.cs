@@ -22,10 +22,11 @@ public static class Candidates
     /// <param name="left">Percent left of a plan provider (its fuller window); no entry: nothing is known.</param>
     /// <param name="free">Whether a model costs nothing (asked only for models of a provider that is no plan).</param>
     public static IReadOnlyList<string> List(string? chosen, string? named, string? fallback, IReadOnlyList<string> order, string mode,
-        IReadOnlyDictionary<string, double>? left = null, Func<string, bool>? free = null)
+        IReadOnlyDictionary<string, double>? left = null, Func<string, bool>? free = null, bool? isOrdered = null)
     {
+        var ordered = isOrdered ?? order.Count > 0;
         IEnumerable<string?> list;
-        if (order.Count == 0) list = [chosen ?? named, fallback];
+        if (!ordered) list = [chosen ?? named, fallback];
         else
         {
             IEnumerable<string> sorted = order;

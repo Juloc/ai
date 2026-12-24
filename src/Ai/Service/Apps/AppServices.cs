@@ -15,6 +15,8 @@ public sealed record AppPurpose(string Key, string Kind, string NameDe, string N
 /// <summary>What the form of an app says. The key is never part of it.</summary>
 public sealed record AppInput(string Name, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel);
 public sealed record AppChange(Guid Id, AppInput Input);
+/// <summary>OrderEmptied: the narrowing took the last entry of the app's order; it gets no model from an order until one is set (the page says so).</summary>
+public sealed record AppSaved(bool OrderEmptied);
 public sealed record AppActive(Guid Id, bool Active);
 public sealed record CreatedApp(Guid Id, string Key);
 public sealed record NewKey(string Key);
@@ -146,23 +148,24 @@ internal static class AppWrites
     }
 
     /// <summary>Writes the fields of an entry (not the key, not a built-in one). NotFound when there is no such entry, Conflict <c>name_taken</c> when the name exists. keepUnoffered: scopes the entry has that the form does not offer stay.</summary>
-    public static async ValueTask<Result<None>> WriteAsync(SqlTx tx, Guid id, AppInput i, bool fake, bool keepUnoffered, CancellationToken ct)
+    public static async ValueTask<Result<AppSaved>> WriteAsync(SqlTx tx, Guid id, AppInput i, bool fake, bool keepUnoffered, CancellationToken ct)
     {
         try
         {
             var orders = await tx.QueryAsync("update ai_apps set name = $2, allowed = $3, daily_tokens = $4, monthly_tokens = $5, rate_per_minute = $6, allow_files = $7, "
-                + "scopes = array(select s from (select unnest($8::text[]) union select s from unnest(scopes) s where $11 and s <> all($12::text[])) u(s) order by array_position($13::text[], s)), sensitive = $9, fallback_model = $10 where id = $1 and not builtin returning model_order", r => r.GetFieldValue<string[]>(0),
+                + "scopes = array(select s from (select unnest($8::text[]) union select s from unnest(scopes) s where $11 and s <> all($12::text[])) u(s) order by array_position($13::text[], s)), sensitive = $9, fallback_model = $10 where id = $1 and not builtin returning model_order", r => r.IsDBNull(0) ? null : r.GetFieldValue<string[]>(0),
                 ct, id, i.Name.Trim(), AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.DailyTokens, i.MonthlyTokens, i.RatePerMinute, i.AllowFiles, AiRules.ValidateScopes(i.Scopes).Scopes!, i.Sensitive, string.IsNullOrWhiteSpace(i.FallbackModel) ? null : i.FallbackModel.Trim(), keepUnoffered, AiRules.OfferedScopes, AiRules.Scopes);
             if (orders.Count != 1) return Error.NotFound();
             // a narrower list takes what is no longer allowed out of the order with it
-            var order = AppRules.Order(AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.Sensitive, orders[0]);
-            if (order.Length != orders[0].Length) await tx.ExecAsync("update ai_apps set model_order = $2 where id = $1", ct, id, order);
-            return new None();
+            if (orders[0] is not { Length: > 0 } was) return new AppSaved(false);
+            var order = AppRules.Order(AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.Sensitive, was);
+            if (order.Length != was.Length) await tx.ExecAsync("update ai_apps set model_order = $2 where id = $1", ct, id, order);
+            return new AppSaved(order.Length == 0);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("name_taken", "An app with this name exists."); }
     }
 
-    public static async ValueTask<Result<None>> UpdateAsync(Call<AppChange> c, AuditStore audit, bool fake, bool refuseWidening)
+    public static async ValueTask<Result<AppSaved>> UpdateAsync(Call<AppChange> c, AuditStore audit, bool fake, bool refuseWidening)
     {
         var i = c.In.Input;
         if (refuseWidening)
@@ -175,26 +178,26 @@ internal static class AppWrites
         var written = await WriteAsync(c.Tx, c.In.Id, i, fake, keepUnoffered: true, c.Ct);
         if (!written.Ok) return written.Error!;
         await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.edit" : "ai.app.widen", c.Client.Address, i.Name.Trim(), c.Ct);
-        return new None();
+        return written.Value;
     }
 }
 
 /// <summary>Changes name, allowed models, limits, scopes, files, the category and the fallback of an app, but only what does not LOOSEN anything (see <see cref="AppRules.Widens"/>); a loosening is refused with <c>widening_needs_proof</c>. Permission <c>ai.write</c>.</summary>
 [Tool]
-public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
+public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, AppSaved>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
     protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
-    protected override ValueTask<Result<None>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: true);
+    protected override ValueTask<Result<AppSaved>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: true);
 }
 
 /// <summary>The same change when it loosens something: a dangerous step (AUTH-15), it runs only with a proof of the last five minutes. Permission <c>ai.write</c>.</summary>
 [NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
-public sealed class WidenApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, None>
+public sealed class WidenApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, AppSaved>
 {
     public override ServiceInfo Info => new(Op.Write, "ai.write") { StepUp = "ai.app" };
     protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
-    protected override ValueTask<Result<None>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: false);
+    protected override ValueTask<Result<AppSaved>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: false);
 }
 
 /// <summary>Blocks an app at once (narrowing: no proof); unblocking it loosens and is <see cref="UnblockApp"/>. Permission <c>ai.write</c>.</summary>

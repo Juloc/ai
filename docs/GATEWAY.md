@@ -176,7 +176,7 @@ Only listed tasks of the calling app. `model` is the choice now, `null`: automat
 5. Nothing left: the refusal of the first one that was tried.
 6. `fallback: true`, the mark in the usage and the notice mean "not the first of the list". A call is booked once, under the model that answered (or, when none did, under the last one that was called).
 
-Narrowing an app's allowed list (or making it `sensitive`) takes the entries it may no longer use out of its order. Pictures and speech do not use the order.
+Narrowing an app's allowed list (or making it `sensitive`) takes the entries it may no longer use out of its order. An order emptied that way stays an order (an empty list, not none): every chat call without a chosen task model gets `403 order_empty`, and the saving service answers `orderEmptied`. Only `SetAppOrder` with an empty list takes the order away. Pictures and speech do not use the order.
 
 ## What is left
 

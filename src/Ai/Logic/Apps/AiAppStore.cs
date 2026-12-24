@@ -20,7 +20,7 @@ public sealed class AiAppStore(DataSources data, TimeProvider time)
         r.IsDBNull(o + 10) ? null : r.GetFieldValue<DateTimeOffset>(o + 10), r.GetFieldValue<string[]>(o + 11), r.GetBoolean(o + 12), r.IsDBNull(o + 13) ? null : r.GetString(o + 13),
         r.IsDBNull(o + 14) ? null : r.GetInt64(o + 14), r.IsDBNull(o + 15) ? null : r.GetInt64(o + 15),
         r.IsDBNull(o + 16) ? null : r.GetInt64(o + 16), r.IsDBNull(o + 17) ? null : r.GetInt64(o + 17),
-        r.GetFieldValue<string[]>(o + 18), r.GetString(o + 19));
+        r.IsDBNull(o + 18) ? null : r.GetFieldValue<string[]>(o + 18), r.GetString(o + 19));
 
     /// <summary>The app of a key, or null. Every stored hash is compared (the same time for a hit and a miss); a blocked app is an app too.</summary>
     public async Task<AiApp?> FindByKeyAsync(string key, CancellationToken ct = default)
