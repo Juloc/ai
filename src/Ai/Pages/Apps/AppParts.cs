@@ -27,14 +27,11 @@ internal static class PresetsPart
             rows.Add(new ListRow(new Lead(icon, tone), new T("apps.preset_" + key), new T(empty ? "apps.preset_empty" : "apps.preset_" + key + "_sub"), [.. end]));
         }
         var own = app.ModelOrder is not null && app.OrderPreset is null;
-        var ownEnd = new List<IComponent>();
-        if (own) ownEnd.Add(Badge.Ok("apps.chosen"));
-        if (canWrite) ownEnd.Add(new LinkButton(here + "?open=1#released", "apps.open", ButtonKind.Quiet));
-        rows.Add(new ListRow(new Lead(Ic.Edit), new T("apps.preset_own"), new T(own ? "apps.preset_own_on" : "apps.preset_own_sub"), [.. ownEnd]));
+        IComponent? fold = canWrite ? new LinkButton(here + "?open=1#released", "apps.open", ButtonKind.Quiet) : null;
+        // chosen, its badge stands where the presets have theirs and the way to the fold goes under the text: side by side they leave a phone no room
+        rows.Add(new ListRow(new Lead(Ic.Edit), new T("apps.preset_own"), new T(own ? "apps.preset_own_on" : "apps.preset_own_sub"), own ? [Badge.Ok("apps.chosen")] : fold is null ? [] : [fold]) { Extra = own && fold is not null ? [fold] : null });
 
-        var parts = new List<IComponent> { new El(Tag.H2, new T("apps.preset_title")).Class("section-title"), new Card(null, new RowList(rows)) };
-        if (app.ModelOrder is null) parts.Add(new Muted("apps.no_order"));
-        return [.. parts];
+        return [new El(Tag.H2, new T("apps.preset_title")).Class("section-title"), app.ModelOrder is null ? new Card(null, new RowList(rows), new Muted("apps.no_order")) : new Card(null, new RowList(rows))];
     }
 }
 
@@ -98,16 +95,15 @@ internal static class TasksPart
         }
     }
 
+    /// <summary>How the model was chosen: the sign and the word in one line.</summary>
     private sealed class How(bool isFixed) : IComponent
     {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Span);
-            Icon.WriteSmall(ref h, isFixed ? Ic.Lock : Ic.Spark);
-            h.Text(" ");
-            h.T(isFixed ? "apps.fixed" : "apps.auto");
-            h.Close(Tag.Span);
-        }
+        public void Write(ref Html h) => new El(Tag.Span, new Sign(isFixed ? Ic.Lock : Ic.Spark), new T(isFixed ? "apps.fixed" : "apps.auto")).Class("line").Write(ref h);
+    }
+
+    private sealed class Sign(string icon) : IComponent
+    {
+        public void Write(ref Html h) => Icon.WriteSmall(ref h, icon);
     }
 }
 
@@ -170,8 +166,8 @@ internal sealed class ReleasedPart(AppView view, FormState state, bool canWrite,
         {
             var keys = new List<IComponent>();
             var at = inOrder.ToList().IndexOf(id);
-            if (at > 0) keys.Add(OrderPost.Press(here, Move("apps.up", Ic.ArrowUp, name), ("do", "move"), ("provider", id), ("dir", "up")));
-            if (at < inOrder.Count - 1) keys.Add(OrderPost.Press(here, Move("apps.down", Ic.ArrowDown, name), ("do", "move"), ("provider", id), ("dir", "down")));
+            if (at > 0) keys.Add(OrderPost.Press(here, Move("apps.up", Ic.ArrowUp), ("do", "move"), ("provider", id), ("dir", "up")));
+            if (at < inOrder.Count - 1) keys.Add(OrderPost.Press(here, Move("apps.down", Ic.ArrowDown), ("do", "move"), ("provider", id), ("dir", "down")));
             keys.Add(new LinkButton(here + "/models/" + id, "apps.models_change", ButtonKind.Quiet) { Dialog = true });
             extra.Add(new El(Tag.Div, [.. keys]).Class("cluster"));
         }
@@ -183,7 +179,8 @@ internal sealed class ReleasedPart(AppView view, FormState state, bool canWrite,
         return new ListRow(null, new Title(name, costs), says.Count == 0 ? null : new Base.Ui.Text(string.Join(" · ", says)), end) { Extra = extra.Count == 0 ? null : extra };
     }
 
-    private static Button Move(string key, string icon, string name) => new(key, ButtonKind.Outline) { IconName = icon, IconOnly = true, Words = [("name", name)] };
+    // the row names the provider; base does not fill words into the name of a button that shows only its icon
+    private static Button Move(string key, string icon) => new(key, ButtonKind.Outline) { IconName = icon, IconOnly = true };
 
     private sealed class Title(string name, bool costs) : IComponent
     {

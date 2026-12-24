@@ -9,10 +9,11 @@ namespace Ai.Apps;
 /// </summary>
 [Budget(Calls = 4, Trips = 22)]
 [Page("/apps/{id:guid}/task/{key}", "ai.write", MaxBody = 4096)]
-public sealed class AppTaskPage(ReadApp read, ReadAppModels readModels, SetAppModels setModels, TimeProvider time) : Page
+public sealed class AppTaskPage(ReadApp read, ReadAppModels readModels, SetAppModels setModels, TimeProvider time, TextCatalog texts) : Page
 {
     private AppView _view = null!;
     private AppPurpose _task = null!;
+    private string _title = "";
 
     public override async ValueTask Load(PageContext c)
     {
@@ -22,6 +23,8 @@ public sealed class AppTaskPage(ReadApp read, ReadAppModels readModels, SetAppMo
         var key = c.Route("key");
         if (row.Purposes?.FirstOrDefault(p => p.Key == key) is not { } task) { c.Fail(Error.NotFound()); return; }
         _task = task;
+        // a phone shows the sheet as a page with its title in the bar, so the bar names the task, in the language the page is written in
+        _title = texts.For(c.Caller?.Language, c.Request.Headers.AcceptLanguage).Language == "de" ? task.NameDe : task.NameEn;
         var offer = await c.Run(readModels, new AppModelsAsk(row.App.Allowed, row.App.Sensitive, task.Kind == PurposeRules.Speech, task.Kind == PurposeRules.Image, row.App.ModelOrder));
         if (!offer.Ok) { c.Fail(offer.Error!); return; }
         _view = new AppView(row, offer.Value, time.GetUtcNow());
@@ -38,7 +41,7 @@ public sealed class AppTaskPage(ReadApp read, ReadAppModels readModels, SetAppMo
     {
         var app = _view.App;
         var back = "/apps/" + app.Id;
-        page.TitleOf(app.Name).AddDialog(new DialogCard("apps.task_title", back, [new ProblemNotice(Form.Problem), new Choices(_view, _task, $"{back}/task/{_task.Key}")], [],
+        page.TitleOf(_title).AddDialog(new DialogCard("apps.task_title", back, [new ProblemNotice(Form.Problem), new Choices(_view, _task, $"{back}/task/{_task.Key}")], [],
             [new LinkButton(back, "apps.done", ButtonKind.Primary) { IconName = Ic.Check }]) { TitleValues = [("de", _task.NameDe), ("en", _task.NameEn)] });
     }
 
@@ -121,7 +124,7 @@ public sealed class AppModelsPage(ReadApp read, ReadAppModels readModels, SetApp
     {
         var app = _view.App;
         var back = $"/apps/{app.Id}?open=1#released";
-        page.TitleOf(app.Name).AddDialog(new DialogCard("provider." + _provider, back, [new ProblemNotice(Form.Problem), new Models(_view, _provider, $"/apps/{app.Id}/models/{_provider}", Form)], [],
+        page.Title("provider." + _provider).AddDialog(new DialogCard("provider." + _provider, back, [new ProblemNotice(Form.Problem), new Models(_view, _provider, $"/apps/{app.Id}/models/{_provider}", Form)], [],
             [new LinkButton(back, "apps.done", ButtonKind.Primary) { IconName = Ic.Check }]));
     }
 
