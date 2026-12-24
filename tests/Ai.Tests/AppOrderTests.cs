@@ -2,6 +2,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using Ai.Integrations;
 using Base.Core;
+using Base.Data;
 using Base.Service;
 using Microsoft.Extensions.DependencyInjection;
 using static Ai.Tests.AiGatewayTests;

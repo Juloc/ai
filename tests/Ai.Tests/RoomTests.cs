@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Ai.Integrations;
 using Base.Accounts;
+using Base.Core;
 using Base.Service;
 using Microsoft.Extensions.DependencyInjection;
 using static Ai.Tests.AiGatewayTests;
@@ -52,7 +53,7 @@ public sealed class RoomTests
 
     private static async Task<Dictionary<string, RoomOfProvider>> Read(Env env)
     {
-        var r = await env.Run(env.Svc<ReadRoom>(), None.Value);
+        var r = await env.Run(env.Svc<ReadRoom>(), new None());
         Assert.True(r.Ok, r.Error?.Code);
         return r.Value.ToDictionary(x => x.Provider);
     }
