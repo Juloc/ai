@@ -12,6 +12,7 @@ Base: `https://<this app>/api/ai/v1`. Every call carries `Authorization: Bearer 
 |---|---|
 | `GET /models` | the models this app may use: `{"models":[{"id":"openai/gpt-4.1","provider":"openai","name":"…","efforts":["low","medium","high"],"default":false}],"default":"codex/gpt-5.5","unavailable":[]}` |
 | `POST /chat` | one request, answered as a whole or as a stream |
+| `GET /purposes`, `PUT /purposes/{key}/model` | the app's own tasks and the model for each ([The app chooses](#the-app-chooses)) |
 | `POST /speech` | a text as sound ([Speech](#speech)) |
 | `GET /models?kind=speech` | the speech models this app may use ([Speech](#speech)) |
 | `POST /images` | one picture from a text ([Pictures](#pictures)) |
@@ -150,6 +151,21 @@ An addition of this app (not part of the JulOS contract): one model per task. An
 0 to 20 entries; `key` is `^[a-z][a-z0-9._-]{0,39}$` and stands once; `kind` is `text`, `speech` or `image`; `name.de` and `name.en` have 1 to 60 characters without control characters. Anything wrong is `400 bad_request` and nothing changes. Body at most 16 KiB (`413`). The same access as the POST calls (key, scope `ai`, rate per minute, AI on). Answer `204`.
 
 The list replaces what the app reported before. A task that is no longer reported is deleted when it has no chosen model, else it is kept unlisted (not shown, not applied), so the choice survives an old version of the app. A changed `kind` clears the choice. Sending the same list again writes nothing.
+
+## The app chooses
+
+An app reads and sets the model of its own tasks; the app page shows the same choice (one store).
+
+`GET /api/ai/v1/purposes`:
+
+```json
+{"tasks":[{"key":"novel.labels","kind":"text","name":{"de":"Wer spricht","en":"Who speaks"},"model":null,
+  "models":[{"id":"codex/gpt-5.5","name":"GPT-5.5","provider":"codex","free":false,"left":62}]}]}
+```
+
+Only listed tasks of the calling app. `model` is the choice now, `null`: automatic (the app's order, else the model of the call). `models` are the ones the app may use now for that kind (the rules of `GET /models`, a `sensitive` app gets no provider that is not trusted, paid voices only while switched on). `free`: the model costs nothing per call. `left`: percent left at its provider ([What is left](#what-is-left)), `null` when nothing can be named. The access of the other `GET` calls (rate per minute, AI on).
+
+`PUT /api/ai/v1/purposes/{key}/model` with `{"model":"provider/model"}` or `{"model":null}`, answer `204`. The access of the `POST` calls. `404 unknown_purpose` (not a listed task of this app), `403 model_not_allowed` (not among its `models`), `503 provider_unavailable` (its provider does not answer), `400 bad_request` (`model` left out or not a text). A change is in the history under `app:<name>`; the same choice again writes nothing.
 
 ## How a call finds its model
 

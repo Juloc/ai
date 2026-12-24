@@ -132,3 +132,5 @@ One line each, with the reason. Newest at the bottom.
 - **A model the provider no longer lists, or one refused as paid, is passed over in an order (24 Dec):** neither can serve the call; every other failure stays the answer.
 - **A share of an amount is shown only when every model used has a price (24 Dec):** a part of the spending would show too much as left.
 - **The amount of a provider is kept at the provider and stops no call (24 Dec):** it is only for showing; budgets stay in tokens per app.
+- **The app's own choice is kept in the same store as the administrator's and named `app:<name>` in the history (24 Dec):** one choice, both pages.
+

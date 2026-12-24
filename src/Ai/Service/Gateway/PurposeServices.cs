@@ -1,4 +1,6 @@
+using Base.Accounts;
 using Base.Core;
+using Base.Data;
 using Base.Service;
 
 namespace Ai;
@@ -55,5 +57,91 @@ public sealed class GatewayPurposes : Service<PurposeList, None>
             if (p.Name is null || !PurposeRules.ValidName(p.Name.De) || !PurposeRules.ValidName(p.Name.En)) return Bad($"name hat de und en mit je 1 bis {PurposeRules.MaxNameLength} Zeichen ohne Steuerzeichen.");
         }
         return null;
+    }
+}
+
+/// <summary>The models one app may use for each kind of task, the same rules as the lists of GET /models.</summary>
+public sealed class PurposeOffer(ModelCatalog catalog, AiSettingsStore settings)
+{
+    public sealed record Offer(List<(string Id, string Name, string Provider, bool Free)> Models, IReadOnlyList<string> Unavailable);
+
+    public async Task<Offer> OfAsync(AiApp app, string kind, CancellationToken ct)
+    {
+        if (kind == PurposeRules.Speech)
+        {
+            var paid = (await settings.ReadAsync(ct)).PaidSpeech;
+            var (voices, down) = await catalog.ListSpeechAsync(app.Allowed, app.Sensitive, ct);
+            return new Offer([.. voices.Where(x => paid || x.Model.Free).Select(x => (x.Provider + "/" + x.Model.Id, x.Model.Name, x.Provider, x.Model.Free))], down);
+        }
+        if (kind == PurposeRules.Image)
+        {
+            var (painters, down) = await catalog.ListPicturesAsync(app.Allowed, app.Sensitive, ct);
+            return new Offer([.. painters.Select(x => (x.Provider + "/" + x.Model.Id, x.Model.Name, x.Provider, x.Model.Free))], down);
+        }
+        var list = await catalog.ListAsync(app.Allowed, ct, app.Sensitive);
+        return new Offer([.. list.Models.Select(m => (m.Id, m.Name, m.Provider, m.Free))], list.Unavailable);
+    }
+}
+
+/// <summary>GET /purposes: the calling app's own tasks, the choice now (null: automatic) and the models it may use for each, with what is left at their providers. Never another app's.</summary>
+[NoTool("a door for other apps, never a tool")]
+public sealed class GatewayTasks(PurposeOffer offer, ProviderRoom room, AiSettingsStore settings, DataSources data) : Service<GatewayCall, TasksResponseDto>
+{
+    public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
+
+    protected override async ValueTask<Result<TasksResponseDto>> Run(Call<GatewayCall> c)
+    {
+        if (!(await settings.ReadAsync(c.Ct)).Enabled) return Gw.Fail(new AiFail(503, "ai_disabled", "Der KI-Zugang ist ausgeschaltet."));
+        var app = c.In.App;
+        var tasks = await data.Read.QueryAsync("select key, kind, name_de, name_en, model from ai_app_purposes where app_id = $1 and listed order by case kind when 'text' then 0 when 'speech' then 1 else 2 end, key",
+            r => (Key: r.GetString(0), Kind: r.GetString(1), De: r.GetString(2), En: r.GetString(3), Model: r.IsDBNull(4) ? null : r.GetString(4)), c.Ct, app.Id);
+        var offers = new Dictionary<string, PurposeOffer.Offer>(StringComparer.Ordinal);
+        var left = new Dictionary<string, int?>(StringComparer.Ordinal);
+        var result = new List<TaskDto>();
+        foreach (var t in tasks)
+        {
+            if (!offers.TryGetValue(t.Kind, out var o)) offers[t.Kind] = o = await offer.OfAsync(app, t.Kind, c.Ct);
+            var models = new List<TaskModelDto>();
+            foreach (var m in o.Models)
+            {
+                if (!left.TryGetValue(m.Provider, out var share)) left[m.Provider] = share = await room.LeftAsync(m.Provider, c.Ct) is { } l ? (int)Math.Floor(l) : null;
+                models.Add(new TaskModelDto(m.Id, m.Name, m.Provider, m.Free, share));
+            }
+            result.Add(new TaskDto(t.Key, t.Kind, new PurposeNameDto(t.De, t.En), t.Model, [.. models]));
+        }
+        return new TasksResponseDto([.. result]);
+    }
+}
+
+/// <summary>The app, the task and the model it chose ("provider/model"), or null: automatic.</summary>
+public sealed record PurposeModelCall(AiApp App, string Key, string? Model);
+
+/// <summary>PUT /purposes/{key}/model: the app sets the choice for one of its own listed tasks, only to a model it may use for that kind. It widens nothing: every call checks the model again. The history names the app.</summary>
+[NoTool("a door for other apps, never a tool")]
+public sealed class GatewayChooseModel(PurposeOffer offer, DataSources data, AuditStore audit) : Service<PurposeModelCall, None>
+{
+    public override ServiceInfo Info => ServiceInfo.Door(Op.Execute);
+
+    protected override async ValueTask<Result<None>> Run(Call<PurposeModelCall> c)
+    {
+        var (app, key, model) = c.In;
+        var tasks = PurposeRules.ValidKey(key)
+            ? await data.Read.QueryAsync("select kind, model from ai_app_purposes where app_id = $1 and key = $2 and listed", r => (Kind: r.GetString(0), Model: r.IsDBNull(1) ? null : r.GetString(1)), c.Ct, app.Id, key)
+            : [];
+        if (tasks.Count != 1) return Gw.Fail(new AiFail(404, "unknown_purpose", "Diese App hat keine Aufgabe mit diesem key."));
+        var (kind, now) = tasks[0];
+        if (model is not null)
+        {
+            var o = await offer.OfAsync(app, kind, c.Ct);
+            if (!o.Models.Any(m => m.Id == model))
+                return AiRules.TrySplitModel(model, out var provider, out _) && AiRules.Allows(app.Allowed, model) && o.Unavailable.Contains(provider)
+                    ? Gw.Fail(new AiFail(503, "provider_unavailable", "Der Anbieter ist gerade nicht erreichbar."))
+                    : Gw.Fail(new AiFail(403, "model_not_allowed", "Diese App darf dieses Modell für diese Aufgabe nicht benutzen."));
+        }
+        if (model == now) return new None();
+        // the kind again: a new list of tasks may have changed it meanwhile
+        await data.Write.ExecAsync("update ai_app_purposes set model = $4 where app_id = $1 and key = $2 and kind = $3 and listed", c.Ct, app.Id, key, kind, model);
+        await audit.AddAsync("app:" + app.Name, "ai.app.models", null, app.Name + " " + key + "=" + (model ?? "-"), c.Ct);
+        return new None();
     }
 }

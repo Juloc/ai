@@ -46,6 +46,15 @@ public sealed record ImageModelsResponseDto(ApiImageModelDto[] Models, string[] 
 public sealed record PurposeNameDto(string? De, string? En);
 public sealed record PurposeDto(string? Key, string? Kind, PurposeNameDto? Name);
 
+// ---- the app's own choice: GET /purposes and PUT /purposes/{key}/model ----
+/// <summary>free: the model costs nothing per call. left: percent left at its provider, null when nothing can be named.</summary>
+public sealed record TaskModelDto(string Id, string Name, string Provider, bool Free, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? Left);
+/// <summary>model: the choice now, null: automatic.</summary>
+public sealed record TaskDto(string Key, string Kind, PurposeNameDto Name, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Model, TaskModelDto[] Models);
+public sealed record TasksResponseDto(TaskDto[] Tasks);
+/// <summary>"model": "provider/model" or null; left out is wrong.</summary>
+public sealed record PurposeModelDto(JsonElement Model);
+
 // ---- /api/system/apps (the owner's centre makes app entries; scope apps.manage) ----
 public sealed record SystemAppRequest(string? Name, string[]? Allowed, long? DailyTokens, long? MonthlyTokens, int? RatePerMinute, bool? AllowFiles, string[]? Scopes, bool? Sensitive, string? FallbackModel);
 public sealed record SystemAppView(Guid Id, string Name, string KeyHint, bool Active, string[] Allowed, long? DailyTokens, long? MonthlyTokens, int RatePerMinute, bool AllowFiles, string[] Scopes, bool Sensitive, string? FallbackModel, string? Key = null);

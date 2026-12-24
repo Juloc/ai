@@ -16,7 +16,7 @@ public static class GatewayRoutes
     public const string Prefix = "/api/ai/v1";
 
     /// <summary>The ways of the gateway, for a test that lists every address the app maps outside the pages.</summary>
-    public static readonly (string Method, string Path)[] Declared = [("GET", Prefix + "/models"), ("GET", Prefix + "/usage"), ("POST", Prefix + "/chat"), ("POST", Prefix + "/speech"), ("POST", Prefix + "/images"), ("PUT", Prefix + "/purposes")];
+    public static readonly (string Method, string Path)[] Declared = [("GET", Prefix + "/models"), ("GET", Prefix + "/usage"), ("POST", Prefix + "/chat"), ("POST", Prefix + "/speech"), ("POST", Prefix + "/images"), ("PUT", Prefix + "/purposes"), ("GET", Prefix + "/purposes"), ("PUT", Prefix + "/purposes/{key}/model")];
 
     public static void MapGateway(this WebApplication app)
     {
@@ -85,6 +85,25 @@ public static class GatewayRoutes
             if (result.Value.Picture is not { } picture) return;          // the caller is gone
             ctx.Response.Headers.XContentTypeOptions = "nosniff";
             await WriteMade(ctx, result.Value.Id, result.Value.Model, result.Value.Warning, picture.MediaType, picture.Data);
+        }));
+
+        app.MapGet(Prefix + "/purposes", (HttpContext ctx) => Handle(ctx, async (access, scope, app) =>
+        {
+            var result = await scope.Run(ctx.RequestServices.GetRequiredService<GatewayTasks>(), new GatewayCall(app), ctx.RequestAborted);
+            if (!result.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(result.Error!)); return; }
+            await WriteJson(ctx, result.Value, AiJson.Default.TasksResponseDto);
+        }));
+
+        app.MapPut(Prefix + "/purposes/{key}/model", (HttpContext ctx, string key) => Handle(ctx, async (access, scope, app) =>
+        {
+            var ct = ctx.RequestAborted;
+            var (dto, _, fail) = await ReadPost(ctx, access, app, AiJson.Default.PurposeModelDto, "model fehlt.", MaxPurposesBody);
+            if (dto is not null && dto.Model.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) (dto, fail) = (null, new AiFail(400, "bad_request", "model ist anbieter/modell oder null."));
+            if (dto is null) { await GatewayAccess.WriteFail(ctx, fail!); return; }
+
+            var result = await scope.Run(ctx.RequestServices.GetRequiredService<GatewayChooseModel>(), new PurposeModelCall(app, key, dto.Model.GetString()), ct);
+            if (!result.Ok) { await GatewayAccess.WriteFail(ctx, Gw.Back(result.Error!)); return; }
+            ctx.Response.StatusCode = StatusCodes.Status204NoContent;
         }));
 
         app.MapPut(Prefix + "/purposes", (HttpContext ctx) => Handle(ctx, async (access, scope, app) =>
