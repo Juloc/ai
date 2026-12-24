@@ -63,6 +63,30 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
         return models;
     }
 
+    private static readonly TimeSpan RetryList = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _listFailed = new();
+    private readonly ConcurrentDictionary<string, Task> _listing = new();
+
+    /// <summary>
+    /// The model list as it is kept now (also an old one), without waiting; null when none was read yet. A missing or old one is read behind the caller's back, one read at a time; a failed one is not tried again for five minutes.
+    /// </summary>
+    public IReadOnlyList<AiModel>? CachedModels(IAiProvider provider)
+    {
+        var known = _models.TryGetValue(provider.Id, out var c);
+        if ((!known || time.GetUtcNow() - c.At >= ModelTtl) && !(_listFailed.TryGetValue(provider.Id, out var until) && time.GetUtcNow() < until))
+        {
+            var mine = new TaskCompletionSource();
+            if (_listing.TryAdd(provider.Id, mine.Task))
+                _ = Task.Run(async () =>
+                {
+                    try { await AllModelsAsync(provider, CancellationToken.None); _listFailed.TryRemove(provider.Id, out _); }
+                    catch (Exception) { _listFailed[provider.Id] = time.GetUtcNow() + RetryList; }          // nobody waits for this: whatever it was, the list is not known
+                    finally { _listing.TryRemove(provider.Id, out _); mine.SetResult(); }
+                });
+        }
+        return known ? c.Models : null;
+    }
+
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<AiSpeechModel> Models)> _speech = new();
 
     /// <summary>The speech models of a provider that may be used (only the free ones with "Nur Gratis-Modelle"); empty for a provider that cannot speak.</summary>
@@ -88,7 +112,7 @@ public sealed class ProviderRegistry(IReadOnlyList<IAiProvider> providers, Codex
 
     public void ForgetModels(string? id = null)
     {
-        if (id is null) { _models.Clear(); _speech.Clear(); }
-        else { _models.TryRemove(id, out _); _speech.TryRemove(id, out _); }
+        if (id is null) { _models.Clear(); _speech.Clear(); _listFailed.Clear(); }
+        else { _models.TryRemove(id, out _); _speech.TryRemove(id, out _); _listFailed.TryRemove(id, out _); }
     }
 }

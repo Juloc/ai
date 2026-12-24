@@ -293,7 +293,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         return ProviderRoom.PlanLeft(await reserve.PlanAsync(ct)) is { } left ? new Dictionary<string, double> { ["codex"] = left } : null;
     }
 
-    /// <summary>For "most room": which models of the order cost nothing. A provider that does not answer counts as paid.</summary>
+    /// <summary>For "most room": which models of the order cost nothing, from the lists that are kept already; the call never waits for one. Not known counts as paid.</summary>
     private async Task<Func<string, bool>?> FreeModelsAsync(AiApp app, CancellationToken ct)
     {
         if (app.OrderMode != Candidates.ByRoom) return null;
@@ -302,9 +302,7 @@ public sealed class GatewayChat(ProviderRegistry registry, AiSettingsStore setti
         foreach (var id in providers)
         {
             var (provider, _) = await GatewayProviders.ForAppsAsync(registry, id, ct);
-            if (provider is null) continue;
-            try { foreach (var m in await registry.AllModelsAsync(provider, ct)) if (m.Free) free.Add(id + "/" + m.Id); }
-            catch (Exception e) when (e is AiProviderException or HttpRequestException or IOException) { }
+            if (provider is not null) foreach (var m in registry.CachedModels(provider) ?? []) if (m.Free) free.Add(id + "/" + m.Id);
         }
         return free.Contains;
     }
