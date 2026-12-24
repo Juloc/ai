@@ -133,6 +133,7 @@ usage.col.month = Month
 err.name_taken = An app with this name exists.
 err.provider_off = This provider is not switched on.
 err.widening_needs_proof = This change loosens something. Confirm it is you first.
+err.order_needs_proof = A model that costs money is new in the order. Confirm that on the app’s page.
 scope.apps.manage = apps.manage (the owner's centre: makes apps)
 err.bad_request = The request is not valid.
 err.bad_scopes = This scope cannot be given here.

@@ -133,6 +133,7 @@ usage.col.month = Monat
 err.name_taken = Eine App mit diesem Namen gibt es schon.
 err.provider_off = Dieser Anbieter ist nicht eingeschaltet.
 err.widening_needs_proof = Diese Änderung lockert etwas. Bestätige zuerst, dass du es bist.
+err.order_needs_proof = Ein Modell, das Geld kostet, kommt neu in die Reihenfolge. Bestätige das auf der Seite der App.
 scope.apps.manage = apps.manage (die Zentrale des Besitzers: legt Apps an)
 err.bad_request = Die Anfrage ist nicht gültig.
 err.bad_scopes = Dieses Recht kann hier nicht vergeben werden.
