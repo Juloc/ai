@@ -10,8 +10,8 @@ namespace Ai;
 public sealed record AppOrder(Guid Id, string[] Models, string Mode);
 
 /// <summary>
-/// Sets what an app uses first. Every entry must be in the app's allowed list (a sensitive app: a trusted provider). A model that costs money (no plan, not free) and is new, neither in the order nor the fallback, widens the app
-/// like a new paid fallback does: refused with <c>order_needs_proof</c>, the confirmed service is <see cref="WidenAppOrder"/>. An empty list takes the order away. Permission <c>ai.write</c>.
+/// Sets what an app uses first. Every entry is "provider/model" of a known provider (a sensitive app: a trusted one). An entry the app's allowed list does not cover yet, and a model that costs money (no plan, not free) and is new,
+/// neither in the order nor the fallback, widen the app like a new paid fallback does: refused with <c>order_needs_proof</c>, the confirmed service is <see cref="WidenAppOrder"/>. An empty list takes the order away. Permission <c>ai.write</c>.
 /// </summary>
 [Tool]
 public sealed class SetAppOrder(AuditStore audit, ProviderRegistry registry) : Service<AppOrder, None>
@@ -22,7 +22,7 @@ public sealed class SetAppOrder(AuditStore audit, ProviderRegistry registry) : S
     protected override ValueTask<Result<None>> Run(Call<AppOrder> c) => AppOrderWrite.Run(c, audit, registry, refuseWidening: true);
 }
 
-/// <summary>The same when it brings a new model that costs money: a dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
+/// <summary>The same when it gives more: a new model that costs money, or one the app may not use yet, which is then added to its allowed list (never anything is taken from it). A dangerous step (AUTH-15). Permission <c>ai.write</c>.</summary>
 [NoTool("it gives rights; only the person gives rights (owner, 22 Dec)")]
 public sealed class WidenAppOrder(AuditStore audit, ProviderRegistry registry) : Service<AppOrder, None>
 {
@@ -33,7 +33,7 @@ public sealed class WidenAppOrder(AuditStore audit, ProviderRegistry registry) :
 
 internal static class AppOrderWrite
 {
-    public static readonly Error NeedsProof = Error.Forbidden("order_needs_proof", "A model that costs money is new in the order. Confirm that on the app's page.");
+    public static readonly Error NeedsProof = Error.Forbidden("order_needs_proof", "The order brings a model that costs money or one the app may not use yet. Confirm that on the app's page.");
 
     public static Error? Check(AppOrder input)
     {
@@ -68,7 +68,10 @@ internal static class AppOrderWrite
         var apps = await c.Tx.QueryAsync($"select {AiAppStore.Columns} from ai_apps where id = $1 and not builtin for update", r => AiAppStore.Read(r), c.Ct, c.In.Id);
         if (apps.Count != 1) return Error.NotFound();
         var app = apps[0];
-        if (!AppRules.Order(app.Allowed, app.Sensitive, models).SequenceEqual(models))
+        // every entry is a model of a known provider, a sensitive app only of a trusted one; what the allowed list does not cover yet is added to it (with the proof), up to the list's own limit
+        var missing = models.Where(m => !AiRules.Allows(app.Allowed, m)).ToArray();
+        var (allowed, wrong) = missing.Length == 0 ? (app.Allowed, null) : AiRules.ValidateAllowed([.. app.Allowed, .. missing], registry.Get(AiRules.FakeId) is not null);
+        if (wrong is not null || models.Any(m => !AiRules.TrySplitModel(m, out var provider, out _) || !(AiRules.ProviderIds.Contains(provider) || provider == AiRules.FakeId && registry.Get(AiRules.FakeId) is not null) || app.Sensitive && !AiRules.IsTrusted(provider)))
         {
             var v = new Validator();
             v.Fail("order", Validator.NotValid);
@@ -77,11 +80,12 @@ internal static class AppOrderWrite
         // an empty list takes the order away; an order that narrowing emptied is another state ([] in the row, not null)
         var order = models.Length == 0 ? null : models;
         if ((order is null ? app.ModelOrder is null : app.ModelOrder is not null && order.SequenceEqual(app.ModelOrder)) && c.In.Mode == app.OrderMode) return new None();
-        if (refuseWidening && order is not null && order.Any(m => !free!.Contains(m) && !Candidates.IsPlan(m[..m.IndexOf('/')]) && m != app.FallbackModel && app.ModelOrder?.Contains(m) != true))
+        if (refuseWidening && order is not null && (missing.Length > 0 || order.Any(m => !free!.Contains(m) && !Candidates.IsPlan(m[..m.IndexOf('/')]) && m != app.FallbackModel && app.ModelOrder?.Contains(m) != true)))
             return NeedsProof;
-        await c.Tx.ExecAsync("update ai_apps set model_order = $2, order_mode = $3 where id = $1", c.Ct, app.Id, order, c.In.Mode);
+        await c.Tx.ExecAsync("update ai_apps set model_order = $2, order_mode = $3, allowed = $4 where id = $1", c.Ct, app.Id, order, c.In.Mode, allowed!);
         if (order is not null) await ClearChoicesAsync(c.Tx, app.Id, order, c.Ct);
-        await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.order" : "ai.app.order.widen", c.Client.Address, app.Name + " " + c.In.Mode + " " + (order is null ? "-" : string.Join(' ', order)), c.Ct);
+        await audit.AddAsync(c.Caller.Name, refuseWidening ? "ai.app.order" : "ai.app.order.widen", c.Client.Address,
+            app.Name + " " + c.In.Mode + " " + (order is null ? "-" : string.Join(' ', order)) + (missing.Length > 0 ? " allowed+ " + string.Join(' ', missing) : ""), c.Ct);
         return new None();
     }
 }

@@ -216,8 +216,10 @@ public sealed class AppOrderTests
         await using var __ = env;
         var (id, _) = await env.NewApp(allowed: ["openai/a", "anthropic", "openrouter"]);
         async Task<string?> Set(string mode, params string[] models) => (await env.Run(env.Svc<SetAppOrder>(), new AppOrder(id, models, mode))).Error?.Code;
-        foreach (var wrong in new string[][] { ["openai/b"], ["fake/echo"], ["openai"], [""], ["openai/a", "openai/a"], ["anthropic/1", "anthropic/2", "anthropic/3", "anthropic/4", "anthropic/5", "anthropic/6"] })
+        foreach (var wrong in new string[][] { ["nobody/x"], ["openai"], [""], ["openai/a", "openai/a"], ["anthropic/1", "anthropic/2", "anthropic/3", "anthropic/4", "anthropic/5", "anthropic/6"] })
             Assert.Equal("invalid", await Set("order", wrong));
+        // not allowed yet: only the confirmed service takes it (see the next test)
+        Assert.Equal("order_needs_proof", await Set("order", "openai/b"));
         Assert.Equal("invalid", await Set("cheapest", "openai/a"));
         Assert.Equal(0L, await env.Scalar("select cardinality(model_order)::bigint from ai_apps where id = $1", id));
         Assert.Equal(ErrorKind.NotFound, (await env.Run(env.Svc<SetAppOrder>(), new AppOrder(Guid.NewGuid(), [], "order"))).Error!.Kind);
@@ -241,7 +243,7 @@ public sealed class AppOrderTests
     }
 
     [Fact]
-    public async Task A_new_model_that_costs_money_needs_the_proof_like_a_paid_fallback()
+    public async Task A_paid_or_not_yet_allowed_entry_needs_the_proof_and_the_confirmed_one_adds_it_to_the_allowed_list()
     {
         var (env, _) = await Begin();
         await using var __ = env;
@@ -263,6 +265,32 @@ public sealed class AppOrderTests
         Assert.Equal("order_needs_proof", await Set("openai/b", "openai/f"));
         Assert.NotNull(env.Svc<WidenAppOrder>().Info.StepUp);
         Assert.False(ToolMarks.IsTool(typeof(WidenAppOrder)));
+    }
+
+    [Fact]
+    public async Task The_confirmed_order_widens_the_allowed_list_and_never_narrows_it_nor_lets_a_sensitive_app_out()
+    {
+        var (env, _) = await Begin();
+        await using var __ = env;
+        var (id, _) = await env.NewApp(allowed: ["openai/a", "anthropic"]);
+        async Task<string> Allowed(Guid app) => (await env.Kit.Data.ScalarAsync<string>("select array_to_string(allowed, ' ') from ai_apps where id = $1", TestContext.Current.CancellationToken, app))!;
+
+        // a free model that is not allowed yet is as much a widening as a paid one
+        Assert.Equal("order_needs_proof", (await env.Run(env.Svc<SetAppOrder>(), new AppOrder(id, ["openai/f"], "order"))).Error?.Code);
+        Assert.Equal("openai/a anthropic", await Allowed(id));
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/b", "anthropic/a", "codex/x"], "order"));
+        Assert.Equal("openai/a anthropic openai/b codex/x", await Allowed(id));
+        Assert.Equal(1L, await env.Scalar("select count(*) from account_audit where event = 'ai.app.order.widen' and detail = 'Notes order openai/b anthropic/a codex/x allowed+ openai/b codex/x'"));
+        // a shorter order takes nothing from the list
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, ["anthropic/a"], "order"));
+        Assert.Equal("openai/a anthropic openai/b codex/x", await Allowed(id));
+        // the list holds at most 40 entries
+        await env.Exec("update ai_apps set allowed = $2 where id = $1", id, Enumerable.Range(0, 39).Select(i => "openai/m" + i).ToArray());
+        Assert.Equal("invalid", (await env.Run(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a", "openai/b"], "order"))).Error?.Code);
+
+        var (bank, _) = await env.NewApp("Bank", allowed: ["openai"], sensitive: true);
+        Assert.Equal("invalid", (await env.Run(env.Svc<WidenAppOrder>(), new AppOrder(bank, ["openrouter/x/y:free"], "order"))).Error?.Code);
+        Assert.Equal("openai", await Allowed(bank));
     }
 
     [Fact]

@@ -135,3 +135,4 @@ One line each, with the reason. Newest at the bottom.
 - **The app's own choice is kept in the same store as the administrator's and named `app:<name>` in the history (24 Dec):** one choice, both pages.
 
 - **With an order, the order is what is released for text (24 Dec):** a task choice outside it would be a way around what the owner released, so it is neither offered, saved nor used; pictures and voices do not use the order.
+- **The confirmed order may add to the allowed list, never take from it (24 Dec):** releasing a model on the app's page is one press and one proof instead of editing the list by hand first; taking a model out of the order must not silently cut what speech, pictures or a later order may use.
