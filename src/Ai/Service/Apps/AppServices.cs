@@ -161,7 +161,7 @@ internal static class AppWrites
             var order = AppRules.Order(AiRules.ValidateAllowed(i.Allowed, fake).Allowed!, i.Sensitive, was);
             if (order.Length != was.Length)
             {
-                await tx.ExecAsync("update ai_apps set model_order = $2 where id = $1", ct, id, order);
+                await tx.ExecAsync("update ai_apps set model_order = $2, order_preset = null where id = $1", ct, id, order);
                 await AppOrderWrite.ClearChoicesAsync(tx, id, order, ct);
             }
             return new AppSaved(order.Length == 0);

@@ -178,6 +178,18 @@ Only listed tasks of the calling app. `model` is the choice now, `null`: automat
 
 A task choice for text that is no longer in the order is cleared when the order changes, in the same transaction; a choice still in it stays. Narrowing an app's allowed list (or making it `sensitive`) takes the entries it may no longer use out of its order, and the choices with them. An order emptied that way stays an order (an empty list, not none): nothing is released for text, every chat call gets `403 order_empty`, and the saving service answers `orderEmptied`. Only `SetAppOrder` with an empty list takes the order away. Pictures and speech do not use the order.
 
+### Presets
+
+`SetAppOrder` and `WidenAppOrder` also take only a key (`preset`), and the server works out the order from the text models of **every** provider that is on for apps, not only the allowed ones (`OrderPresets`, one pure class): at most five, no doubles, only models that answer with text; a `sensitive` app gets no provider that is not trusted.
+
+| Key | Page | Order |
+|---|---|---|
+| `save` | Sparsam | plan, free. **Never a model that costs money by use** |
+| `even` | Ausgewogen | plan, small Anthropic, small OpenAI, free |
+| `best` | Beste Qualität | strong Anthropic, plan, strong OpenAI |
+
+Plan: the first Codex model listed. Free: the gateway's default model when it is free, else `openrouter/openrouter/free`, else the free model the model choice would suggest. Small and strong: by family name in one table in that class (Anthropic Haiku and Opus, OpenAI `gpt-N.N-mini` and plain `gpt-N.N`), the newest by the version numbers in the name; a provider without such a name is left out, and no preset picks a paid model of OpenRouter. A preset with nothing to pick is refused (`preset_empty`) and changes nothing. `ai_apps.order_preset` (migration 033) remembers the key; it is empty again as soon as the order or the mode is changed by hand or a narrowing cuts the order. Proof and allowed list are those of any order.
+
 ## Used-up credit
 
 `429 no_credit`: the provider says its credit or a spending limit is used up. It is read from the status 402 or from a documented `type` or `code` (Anthropic `billing_error`, `enforced_spend_limit_reached`; OpenAI `insufficient_quota`, `credit_balance_exhausted` and its `*_limit_exceeded` codes), never from the text of a message. A wrong key or another 400 stays the answer it was. Anthropic answers 400 for a spending limit the owner set himself and names it only in the text, so that one is not recognized.

@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - Server side of "what an app may use first": an app can have an order of at most five models, taken as written or the plan with the most left first; at a limit the next one answers. Without an order nothing changes. Kein Blatt geändert, nur der Server.
 - Narrowing what an app may use also takes those models out of its order.
+- Three ready-made orders can be set by one key (Sparsam, Ausgewogen, Beste Qualität); the server picks the newest fitting models, and Sparsam never picks one that costs money. Database (migration 033): a new column for the chosen one.
 - With an order, only its models are released for text: a task choice outside it is not offered, not saved and not used, and is cleared when the order changes. Freigegeben ist, was in der Reihenfolge steht.
 - What is left per provider can be read: the ChatGPT plan windows, the OpenRouter key, and for OpenAI and Anthropic the tokens and an estimated price of this month, against an amount the owner types in.
 - An app can read its tasks and choose the model for each from what it may use (`GET /api/ai/v1/purposes`, `PUT /api/ai/v1/purposes/{key}/model`). Apps wählen selbst.

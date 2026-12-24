@@ -294,6 +294,35 @@ public sealed class AppOrderTests
     }
 
     [Fact]
+    public async Task A_preset_is_worked_out_by_the_server_and_forgotten_when_the_order_changes_by_hand_or_is_narrowed()
+    {
+        var (env, _) = await Begin();
+        await using var __ = env;
+        var (id, _) = await env.NewApp(allowed: ["openai"]);
+        async Task<string> Row() => (await env.Kit.Data.ScalarAsync<string>("select coalesce(order_preset, '-') || ' ' || order_mode || ' ' || coalesce(array_to_string(model_order, ' '), '-') from ai_apps where id = $1", TestContext.Current.CancellationToken, id))!;
+        async Task<string?> Set(AppOrder order) => (await env.Run(env.Svc<SetAppOrder>(), order)).Error?.Code;
+
+        Assert.Equal("invalid", await Set(new AppOrder(id, [], "order", "cheapest")));
+        // no family and no plan among these providers: nothing for the best one, and that is not "no order"
+        Assert.Equal("preset_empty", await Set(new AppOrder(id, [], "order", "best")));
+        // the free pick is at a provider the app may not use yet: the proof
+        Assert.Equal("order_needs_proof", await Set(new AppOrder(id, [], "order", "save")));
+        Assert.Equal("- order -", await Row());
+        // the models and the mode sent with a key do not count
+        await env.Ok(env.Svc<WidenAppOrder>(), new AppOrder(id, ["openai/a"], "room", "save"));
+        Assert.Equal("save order anthropic/f", await Row());
+
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, ["anthropic/f"], "order"));          // the same by hand is no change
+        Assert.Equal("save order anthropic/f", await Row());
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, ["anthropic/f"], "room"));
+        Assert.Equal("- room anthropic/f", await Row());
+        await env.Ok(env.Svc<SetAppOrder>(), new AppOrder(id, [], "order", "save"));
+        Assert.Equal("save order anthropic/f", await Row());
+        await env.Ok(env.Svc<UpdateApp>(), new AppChange(id, new AppInput("Notes", ["openai"], null, null, 60, false, ["ai"], false, null)));
+        Assert.Equal("- order ", await Row());
+    }
+
+    [Fact]
     public async Task An_order_that_narrowing_empties_never_becomes_no_order()
     {
         var (env, stubs) = await Begin();
