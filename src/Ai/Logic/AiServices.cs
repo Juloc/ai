@@ -71,6 +71,8 @@ public static class AiServices
         services.AddSingleton<ProviderProbe>();
         services.AddSingleton<ConnectAiKeys>();
         services.AddSingleton<CodexReserve>();
+        services.AddSingleton(new Ai.Integrations.OpenRouterPrices());
+        services.AddSingleton<ProviderRoom>();
         services.AddSingleton<AiApply>();
         services.AddSingleton<CodexVerification>();
         services.AddHostedService(sp => sp.GetRequiredService<CodexVerification>());

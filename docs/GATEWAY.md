@@ -151,6 +151,18 @@ An addition of this app (not part of the JulOS contract): one model per task. An
 
 The list replaces what the app reported before. A task that is no longer reported is deleted when it has no chosen model, else it is kept unlisted (not shown, not applied), so the choice survives an old version of the app. A changed `kind` clears the choice. Sending the same list again writes nothing.
 
+## What is left
+
+`ReadRoom` (`ai.read`, for the pages) tells for every connected provider (on, and with a key where it needs one):
+
+| Provider | What is told | Share left |
+|---|---|---|
+| Codex | the windows of the plan: percent used, length, reset (as the reserve reads them) | 100 minus the fuller window |
+| OpenRouter | what `GET /api/v1/key` says: `limit`, `limit_remaining`, `usage`, `usage_monthly`, `limit_reset` | of the key's limit; without one, the typed amount against `usage_monthly` |
+| OpenAI, Anthropic | tokens of this gateway's calls this month (UTC) per model, and an **estimated** price | the typed amount minus the estimate, only when every model used has a price |
+
+The prices come from OpenRouter's public list (`GET /api/v1/models`, no key, nothing is sent about anybody), matched as `anthropic/…` and `openai/…` with dots and dashes alike and dates ignored when the dated name is not listed; no price found: tokens only. The amount is typed by the owner (`SetProviderAmount`, tool `set_provider_amount`, whole US dollars a month, 0 to 10000); it stops no call. Kept: the plan 30 seconds, the OpenRouter key one minute, the price list one day. A provider that does not answer in 10 seconds or refuses is "not known", never an error.
+
 ## Purpose in a call
 
 `/chat`, `/speech` and `/images` take an optional `"purpose"`, the `key` of a task (below). A value that is not of that shape is `400 bad_request`; an unknown one, or one of another kind, is ignored as if not sent. The model is then: the administrator's choice for the purpose, else the `model` of the call, else the default (chat: the gateway's default model; pictures: the first model the app may use; speech: none). The choice widens nothing: allowed list, `sensitive`, listed model, reserve, limits and the paid switch are checked after it. A chosen speech model may not take the voice or format the app sends (`400 unsupported_input`). The effort is not chosen per task. Without `purpose` nothing changes and nothing extra is read.

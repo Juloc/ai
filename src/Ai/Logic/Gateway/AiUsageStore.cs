@@ -81,6 +81,14 @@ public sealed class AiUsageStore(DataSources data, TimeProvider time)
         return new AiBudget(r.GetInt64(0), dayLimit, r.GetInt64(1), monthLimit);
     }
 
+    /// <summary>The tokens of this UTC month per model of one provider, over all apps of this gateway.</summary>
+    public async Task<IReadOnlyList<(string Model, long TokensIn, long TokensOut)>> MonthByModelAsync(string provider, CancellationToken ct = default)
+    {
+        var today = Today;
+        return await data.Read.QueryAsync("select model, coalesce(sum(tokens_in), 0)::bigint, coalesce(sum(tokens_out), 0)::bigint from ai_usage where provider = $1 and day >= $2 and day <= $3 group by model order by model",
+            r => (r.GetString(0), r.GetInt64(1), r.GetInt64(2)), ct, provider, new DateOnly(today.Year, today.Month, 1), today);
+    }
+
     /// <summary>Die Zeilen der letzten Tage (neueste zuerst), fuer eine App oder alle.</summary>
     public async Task<IReadOnlyList<AiUsageRow>> ListAsync(Guid? app, int days, CancellationToken ct = default)
     {

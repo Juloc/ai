@@ -3,6 +3,9 @@ using System.Text.Json.Nodes;
 
 namespace Ai.Integrations;
 
+/// <summary>The spending limit and use of an OpenRouter key, in US dollars; null: not told (no limit, or not named).</summary>
+public sealed record OpenRouterKey(decimal? Limit, decimal? Remaining, decimal? Usage, decimal? UsageMonth, string? LimitReset);
+
 /// <summary>
 /// OpenRouter: the OpenAI chat API at a fixed address, so chat, streaming, usage and errors are the code of <see cref="OpenAiProvider"/>. Only the model list differs: every model of /models, with the free ones
 /// marked (nothing in its prices costs money, see <see cref="IsFree"/>) and those that answer with more than text. A 429 (free models: 20 a minute, 50 a day, more after buying credit) is mapped by <see cref="AiHttp"/> to the code plan_limit; nothing here retries.
@@ -33,6 +36,21 @@ public sealed class OpenRouterProvider(Func<CancellationToken, Task<string?>> ke
     {
         using var response = await SendAsync(HttpMethod.Get, "key", null, ct);
         return (await ListModelsAsync(ct)).Count;
+    }
+
+    /// <summary>
+    /// What the key has, as GET key tells it (https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key): its spending limit and what is left of it (both null without a limit), what it used in all and this month, in US dollars.
+    /// </summary>
+    public async Task<OpenRouterKey> ReadKeyAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "key", null, ct);
+        return await AiHttp.ParseAsync(response, root =>
+        {
+            var data = root.GetProperty("data");
+            decimal? Money(string name) => data.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d) ? d : null;
+            return new OpenRouterKey(Money("limit"), Money("limit_remaining"), Money("usage"), Money("usage_monthly"),
+                data.TryGetProperty("limit_reset", out var r) && r.ValueKind == JsonValueKind.String ? AiText.Safe(r.GetString()) : null);
+        }, ct);
     }
 
     /// <summary>US dollars per million tokens, from "pricing.prompt" (input) or "pricing.completion" (output), told in dollars per token as text; null when not told.</summary>

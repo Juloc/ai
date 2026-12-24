@@ -26,6 +26,10 @@ public sealed class ProviderStore(DataSources data, SecretBox box)
     public async Task<bool> FreeOnlyAsync(string id, CancellationToken ct = default) =>
         await data.Read.ScalarAsync<bool?>("select free_only from ai_providers where id = $1", ct, id) == true;
 
+    /// <summary>The amounts a month the owner typed in, per provider (whole US dollars).</summary>
+    public async Task<IReadOnlyDictionary<string, int>> AmountsAsync(CancellationToken ct = default) =>
+        (await data.Read.QueryAsync("select id, monthly_dollars from ai_providers where monthly_dollars is not null", r => (r.GetString(0), r.GetInt32(1)), ct)).ToDictionary(r => r.Item1, r => r.Item2);
+
     /// <summary>The plain key for the call at the provider, or null (none stored, cannot be decrypted).</summary>
     public async Task<string?> GetKeyAsync(string id, CancellationToken ct = default) =>
         await data.Read.ScalarAsync<byte[]>("select sealed_key from ai_providers where id = $1", ct, id) is { } sealedKey ? box.Decrypt(sealedKey, Bind(id)) : null;
