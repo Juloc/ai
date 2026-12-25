@@ -55,6 +55,7 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
 {
     private readonly string _detail = RequestChecks.LocalOrNull(detailHref) ?? throw new ArgumentException("An update's detail page is a path of this server.", nameof(detailHref));
     private string? _image, _action, _skip;
+    private (string TextKey, string IconName, string Tone)[] _marks = [];
 
     /// <summary>The id of the update (<c>data-id</c>), for a page's script or a test.</summary>
     public string? Id { get; init; }
@@ -76,6 +77,14 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
     /// <summary>Tags: this update closes a security hole; this update restarts what it updates.</summary>
     public bool Security { get; init; }
     public bool Restart { get; init; }
+
+    /// <summary>The app's own marks ("new major version", "Database"): tags of this row after security and restart, drawn as those two (on a narrow list they give way as they do). Each is a text key of the app, an icon name and a tone of
+    /// <see cref="Badge"/>: <c>info</c>, <c>warn</c> or <c>gone</c>. <c>gone</c> is for broken things only. At most two; more, or another tone, throws when the row is made.</summary>
+    public (string TextKey, string IconName, string Tone)[] Marks { get => _marks; init => _marks = Checked(value); }
+
+    /// <summary>The second line (the reason, the note, the versions) may wrap: at most two lines on a wide list, three on a narrow one, then an ellipsis; the picture, the name and the keys stay where they are. On a narrow list it wins over
+    /// <see cref="NowShort"/>. While the row is <see cref="UpdateRowState.Running"/> it does not apply, so nothing moves during the progress.</summary>
+    public bool WrapNote { get; init; }
 
     /// <summary>Failed and the old version runs again: the badge says "put back" with its symbol (so <see cref="Now"/> says only why), and with an <see cref="ActionAddress"/> the row keeps the first key, now "Try again".</summary>
     public bool PutBack { get; init; }
@@ -110,6 +119,11 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
     /// <summary>A done row says all in its words (<see cref="Note"/>): no state badge at its end.</summary>
     public bool NoBadge { get; init; }
 
+    /// <summary>A part of the caller's own in the place of the first key, written in every state (ready, running, done, failed, put back), for one that shows its progress itself (decision 999). The row then writes no key of its own, no
+    /// percent, no state badge and no "put back" tag; the step marks and <see cref="Now"/> stay. The place has one width (on a narrow list the round size of a key), so nothing moves between states. Not together with
+    /// <see cref="Open"/> or <see cref="ActionAddress"/>; a row with <see cref="Undo"/> ignores it. With a <see cref="Key"/> the part stands where that key would and the row stays what the key makes it: no update (the head does not count it), a failed one shows its second line (decision 1025).</summary>
+    public IComponent? Do { get; init; }
+
     /// <summary>The purpose of the dangerous step the key "Update" posts to (<see cref="PostButton.Confirms"/>: the press is the confirmation); null for none.</summary>
     public string? Confirms { get; init; }
 
@@ -134,25 +148,41 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
     /// <summary>What is new in this version: the small key behind the name, which opens them on the spot; null (or no lines) writes no key.</summary>
     public UpdateNotes? Notes { get; init; }
 
+    private static (string TextKey, string IconName, string Tone)[] Checked((string TextKey, string IconName, string Tone)[] marks)
+    {
+        ArgumentNullException.ThrowIfNull(marks, nameof(Marks));
+        if (marks.Length > 2) throw new ArgumentException("A row has at most two marks of the app.", nameof(Marks));
+        foreach (var mark in marks)
+            if (mark.Tone is not ("info" or "warn" or "gone")) throw new ArgumentException($"A mark's tone is info, warn or gone, not '{mark.Tone}'.", nameof(Marks));
+        return [.. marks];
+    }
+
     private static string? Posted(string? value, string name) => value is null || RequestChecks.IsLocalPath(value) ? value : throw new ArgumentException("The action is a path of this server.", name);
 
     private static readonly Attr DataId = Attr.Data("id"), DataState = Attr.Data("state");
 
     public void Write(ref Html h)
     {
+        var mine = Undo ? null : Do;
+        if (mine is not null && (Open is not null || _action is not null)) throw new ArgumentException("A row with a part of its own (Do) has no link or action of the row beside it.", nameof(Do));
         h.Use("c/UpdateRow.css");
         h.Use("c/RowKeys.css");
         h.Use("c/UpdateBadge.css");
         var running = State == UpdateRowState.Running;
         var live = running || State == UpdateRowState.Failed && Key is null;
+        var wrap = WrapNote && !running;
+        var brief = wrap ? null : NowShort;      // the whole words may wrap, so the short ones are not written
         h.Open(Tag.Li); h.Class("ur-row"u8); if (running) h.Class("is-run"u8); else if (State == UpdateRowState.Failed) h.Class("is-fail"u8); else if (State == UpdateRowState.Done) h.Class("is-ok"u8);
         if (Undo) h.Class("is-skip"u8);
         var putBack = State == UpdateRowState.Failed && PutBack;
         var retry = putBack && !Undo && _action is not null;
         if (retry) h.Class("is-retry"u8);
         if (Key is not null) h.Class("is-own"u8);
-        if (NowShort is not null) h.Class("has-short"u8);
+        if (brief is not null) h.Class("has-short"u8);
+        if (wrap) h.Class("is-wrap"u8);
+        if (_marks.Length > 0) h.Class("has-marks"u8);
         if (TwoPlaces) h.Class("ur-two"u8);
+        if (mine is not null) h.Class("has-do"u8);
         if (Id is not null) h.Set(DataId, Id);
         h.Set(DataState, State.ToString().ToLowerInvariant());
         h.Open(Tag.Div); h.Class("row"u8);
@@ -169,7 +199,7 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
         notes?.WriteKey(ref h, noteId!, _detail);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("rm"u8); h.Class("ur-sub"u8); if (live) h.Flag(Attr.Hidden);
-        if (NowShort is not null) { h.Open(Tag.Span); h.Class("ur-long"u8); WriteSub(ref h); h.Close(Tag.Span); Brief(ref h); }
+        if (brief is not null) { h.Open(Tag.Span); h.Class("ur-long"u8); WriteSub(ref h); h.Close(Tag.Span); Brief(ref h); }
         else WriteSub(ref h);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("ur-live"u8); if (!live) h.Flag(Attr.Hidden);
@@ -187,7 +217,7 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
         }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("ur-now"u8);
-        if (NowShort is not null) { h.Open(Tag.Span); h.Class("ur-long"u8); h.Text(Now ?? ""); h.Close(Tag.Span); Brief(ref h); }
+        if (brief is not null) { h.Open(Tag.Span); h.Class("ur-long"u8); h.Text(Now ?? ""); h.Close(Tag.Span); Brief(ref h); }
         else h.Text(Now ?? "");
         h.Close(Tag.Span);
         h.Close(Tag.Span);
@@ -196,11 +226,13 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
         h.Open(Tag.Span); h.Class("ur-tags"u8);
         if (retry) Badge.Tagged(ref h, "warn", "refund", "updatehistory.put_back", true);      // the first key stands where the state would
         UpdateTags.Write(ref h, Security, Restart, true);
+        foreach (var (textKey, icon, tone) in _marks) Badge.Tagged(ref h, tone, icon, textKey, true);
         h.Close(Tag.Span);
         // the end: two keys that always have their room (a row that runs or is done only hides them, so nothing moves), with the percent and the state standing in the room of the first
         h.Open(Tag.Span); h.Class("row-end"u8);
         h.Open(Tag.Span); h.Class("ur-slot"u8);
-        if (!Undo && Key is { } own && (own.Question ?? _action) is not null)
+        if (mine is not null) { h.Open(Tag.Span); h.Class("ur-do"u8); mine.Write(ref h); h.Close(Tag.Span); }
+        else if (!Undo && Key is { } own && (own.Question ?? _action) is not null)
         {
             h.Open(Tag.Span); h.Class("ur-one"u8);
             if (own.Question is { } question) new LinkButton(Posted(question, nameof(Key))!, own.TextKey, ButtonKind.Outline) { IconName = own.IconName, Mini = true, Dialog = true }.Write(ref h);
@@ -214,18 +246,21 @@ public sealed class UpdateRow(string name, string detailHref) : IComponent
             h.Close(Tag.Span);
         }
         else if (Open is not null) { h.Open(Tag.Span); h.Class("ur-one"u8); Open.Write(ref h); h.Close(Tag.Span); }
-        h.Open(Tag.Span); h.Class("ur-pct"u8); if (!running) h.Flag(Attr.Hidden); h.Text(PartWords.PercentText[Math.Clamp(Percent, 0, 100)]); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("ur-state"u8);
-        if (NoBadge || Key is not null) { }
-        else if (State == UpdateRowState.Done) Badge.Tagged(ref h, "ok", Ic.CheckCircle, "updaterow.state_done", true);
-        else if (putBack) { if (!retry) Badge.Tagged(ref h, "gone", "refund", "updatehistory.put_back", true); }
-        else if (State == UpdateRowState.Failed) Badge.Tagged(ref h, "gone", Ic.Alert, "updaterow.state_failed", true);
-        h.Close(Tag.Span);
+        if (mine is null)      // the caller's part says percent and state itself
+        {
+            h.Open(Tag.Span); h.Class("ur-pct"u8); if (!running) h.Flag(Attr.Hidden); h.Text(PartWords.PercentText[Math.Clamp(Percent, 0, 100)]); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("ur-state"u8);
+            if (NoBadge || Key is not null) { }
+            else if (State == UpdateRowState.Done) Badge.Tagged(ref h, "ok", Ic.CheckCircle, "updaterow.state_done", true);
+            else if (putBack) { if (!retry) Badge.Tagged(ref h, "gone", "refund", "updatehistory.put_back", true); }
+            else if (State == UpdateRowState.Failed) Badge.Tagged(ref h, "gone", Ic.Alert, "updaterow.state_failed", true);
+            h.Close(Tag.Span);
+        }
         h.Close(Tag.Span);
         if (_skip is not null)
         {
             h.Open(Tag.Span); h.Class(Undo ? "ur-undo" : "ur-skip");
-            new PostButton(_skip, Undo ? "updaterow.undo" : "updaterow.skip") { Kind = ButtonKind.Outline, Mini = true, IconName = Undo ? "refund" : Ic.X, Fields = SkipFields, PhoneRound = !Undo, TitleKey = Undo ? null : "updaterow.skip_title", ShortKey = Undo ? "updaterow.undo_short" : null }.Write(ref h);
+            new PostButton(_skip, Undo ? "updaterow.undo" : "updaterow.skip") { Kind = ButtonKind.Outline, Mini = true, IconName = Undo ? Ic.Undo : Ic.X, Fields = SkipFields, PhoneRound = !Undo, TitleKey = Undo ? null : "updaterow.skip_title", ShortKey = Undo ? "updaterow.undo_short" : null }.Write(ref h);
             h.Close(Tag.Span);
         }
         if (More is not null) { h.Open(Tag.Span); h.Class("ur-more"u8); More.Write(ref h); h.Close(Tag.Span); }
@@ -278,6 +313,9 @@ public sealed class UpdateList(IReadOnlyList<UpdateRow> rows) : IComponent
     /// in place of "up to date". Needs a <see cref="Title"/>.</summary>
     public Badge? Tag { get; init; }
 
+    /// <summary>The rows post in the background and exchange these named parts of the page (<see cref="Base.Ui.SwapPart"/>, decision 1025): the list stands inside the <c>b-swap</c> element, so "Skip", "Show it again" and a row's own key act in place. A <see cref="JobKey"/> in a row still handles its own form. Null (the default): the rows post as ever.</summary>
+    public IReadOnlyList<string>? SwapParts { get; init; }
+
     public void Write(ref Html h)
     {
         h.Use("c/UpdateRow.css");
@@ -302,9 +340,11 @@ public sealed class UpdateList(IReadOnlyList<UpdateRow> rows) : IComponent
             h.Close(Base.Ui.Tag.Div);
         }
         if (Current) { h.Close(Base.Ui.Tag.Section); return; }
+        var swaps = Swap.Open(ref h, SwapParts);
         h.Open(Base.Ui.Tag.Ul); h.Class("list"u8); h.Class("ur-list"u8);
         foreach (var row in rows) row.Write(ref h);
         h.Close(Base.Ui.Tag.Ul);
+        if (swaps) h.Close(Base.Ui.Tag.BSwap);
         h.Close(Base.Ui.Tag.Section);
     }
 }
