@@ -36,6 +36,16 @@ public static class ModelPicker
         return (offered.FirstOrDefault(static m => m.Provider == "codex") ?? offered.FirstOrDefault(static m => m.Free) ?? offered[0]).Id;
     }
 
+    /// <summary>
+    /// The model offered while the installation has no default: one of the Codex bridge (it costs nothing per message), then a free one, then any other; among equals a favourite of the person, then one used last, then the order of the list.
+    /// Never one that answers with more than text. Null when no provider offers one. A suggestion only: it counts when the person saves it.
+    /// </summary>
+    public static string? SuggestDefault(IReadOnlyList<ModelView> models, IReadOnlyList<string> recent, IReadOnlyList<string> favorites) =>
+        models.Where(static m => m.TextOnly)
+            .OrderBy(static m => m.Provider == "codex" ? 0 : m.Free ? 1 : 2)
+            .ThenBy(m => favorites.Contains(m.Id) ? 0 : recent.Contains(m.Id) ? 1 : 2)
+            .FirstOrDefault()?.Id;
+
     public static IReadOnlyList<PickSection> Sections(IReadOnlyList<ModelView> models, IReadOnlyList<string> favorites, IReadOnlyList<string> recent)
     {
         var sections = new List<PickSection>();

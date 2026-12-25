@@ -68,7 +68,9 @@ public sealed class OverviewPage(ReadAiOverview read, ReadAiTotals readTotals, R
         }
         page.Title("overview.title").Sub("overview.sub");
         if (_note is { } today) page.Add(new DailyNoteCard(today, _cards));          // on top: it is what the person came for in the morning
-        page.Add(new Notice(_view.Settings.Enabled ? "ok" : "warn", new T(_view.Settings.Enabled ? "overview.ai_on" : "overview.ai_off"), new Text(" "), new El(Tag.A, new T("overview.manage")).Set(Attr.Href, "/settings")));
+        page.Add(new Notice(_view.Settings.Enabled ? "ok" : "warn", new T(_view.Settings.Enabled ? "overview.ai_on" : "overview.ai_off"), new Text(" "), new El(Tag.A, new T("overview.manage")).Set(Attr.Href, Settings.AiModelsPage.Address)));
+        // without a default model an app that names none gets no answer: said here, with the way to choose one
+        if (_view.Settings is { Enabled: true, DefaultModel: null }) page.Add(new Notice("warn", new T("overview.no_model"), new Text(" "), new LinkButton(Settings.AiModelsPage.Address, "overview.choose_model", ButtonKind.Outline) { Mini = true }));
         page.Add(Providers());
         page.Add(Users());
         page.Add(Julos());

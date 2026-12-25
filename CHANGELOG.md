@@ -16,6 +16,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Database (migration 031): the order of an app and the amount of a provider. Only new columns.
 - Docker's new update list and update status count as the family's own state (fixed words only), so reading them does not mark a chat.
 
+## 0.6.0-dev.19 (2026-12-25, dev release)
+
+- **The switch of the AI and the default model can be found on a computer again:** they stand in the administration under "AI and models", first in the list, with the providers and the people. Verwaltung, "KI und Modelle": Schalter, Standardmodell, Reserve und der Zugang für Agenten; am PC waren sie nicht zu erreichen.
+- Without a default model the overview says so, with a button to the choice, and the choice offers a fitting one; nothing is chosen until you save. Fehlt das Standardmodell, sagt es die Übersicht und schlägt eins vor.
+- Base 2.0.1-dev.128: back leads where you came from, dates can be typed, menus are never cut off. Four database additions of the base (accounts 039 and 040, web 014 and 015), none of this app: dump first. Update both images together.
+
 ## 0.6.0-dev.18 (2026-12-24, dev release)
 
 - One database addition since 0.6.0-dev.17 (030). Coming from 0.6.0-dev.12 the additions 027 to 030 run: dump first. Update both images together.

@@ -44,7 +44,7 @@ public sealed class ChatFrame(ChatView view, ModelList models, bool seesProvider
         {
             IComponent said = new T(!models.AiOn ? "chat.ai_off" : "chat.no_provider");
             new Notice("warn", seesProviders
-                ? [said, new Text(" "), new El(Tag.A, new T(!models.AiOn ? "chat.ai_off_link" : "chat.no_provider_link")).Set(Attr.Href, !models.AiOn ? "/settings" : "/providers")]
+                ? [said, new Text(" "), new El(Tag.A, new T(!models.AiOn ? "chat.ai_off_link" : "chat.no_provider_link")).Set(Attr.Href, !models.AiOn ? Settings.AiModelsPage.Address : "/providers")]
                 : [said]).Write(ref h);
         }
         if (view.Truncated) new Notice("info", new Say("chat.truncated", ("n", ReadChat.Shown.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Write(ref h);

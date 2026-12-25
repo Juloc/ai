@@ -56,7 +56,7 @@ public sealed partial class MemberRoleTests
     private static partial Regex RouteValue();
 
     /// <summary>A link or a form target that leads to a page a member may not open.</summary>
-    [GeneratedRegex(@"(?:href|action|formaction)=""/(?:providers|models|usage|apps|mcp|people|settings/installation|settings/connections)[""/?#]")]
+    [GeneratedRegex(@"(?:href|action|formaction)=""/(?:providers|models|usage|apps|mcp|people|settings/ai-models|settings/installation|settings/connections)[""/?#]")]
     private static partial Regex ForbiddenLink();
 
     private sealed record Route(Type Type, string Path, string Permission, bool PostOnly)
@@ -134,7 +134,7 @@ public sealed partial class MemberRoleTests
         // the forms of every page that changes something a member may not: a new such page fails here until its form is written down
         var forms = new Dictionary<string, (string Address, (string, string)[][] Forms)>
         {
-            ["/settings"] = ("/settings", [[("do", "ai"), ("enabled", "0")], [("do", "settings"), ("model", ""), ("reserve", "0")], [("do", "mcp"), ("enabled", "0")]]),
+            ["/settings/ai-models"] = ("/settings/ai-models", [[("do", "ai"), ("enabled", "0")], [("do", "settings"), ("model", ""), ("reserve", "0")], [("do", "mcp"), ("enabled", "0")]]),
             ["/providers/{id}"] = ("/providers/openai", [[("do", "switch"), ("enabled", "0")], [("do", "test")], [("do", "key-clear")]]),
             ["/models"] = ("/models", [[("model", "fake/echo"), ("on", "1")]]),
             ["/usage"] = ("/usage", [[("day", "1"), ("month", "1")]]),
