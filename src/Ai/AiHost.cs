@@ -36,7 +36,7 @@ public static class AiHost
         HubScopes = [HubHandoverWorker.HubScope, McpRules.JulosScope],
         AccentHue = 270,                       // the hue for /api/about and the hub tile (CONTRACT-02); the colour is AccentColor
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01): graphite like Caddy
-        // the menu: five places in the phone's bar (375 px): chat, overview, apps, agents and the settings at the foot. The providers and the people stand UNDER the settings (Parent = "/settings", decision 488, UI-12): the settings page lists them, their pages lead back to /settings, and they are not places;
+        // the menu: five places in the phone's bar (375 px): chat, overview, apps, agents and the settings at the foot. The AI and its models, the providers and the people are areas of the administration, not places;
         // the usage is a part of the overview (its page /usage stays, reached from there)
         Places =
         [
@@ -48,9 +48,11 @@ public static class AiHost
             // the person's memory is a personal area of the settings (the owner's answer of 13 Dec: the chat menu and the settings, the pill keeps its four places)
             new("/memory", "memory.title", Ic.Memory, "ai.chat", SettingsGroup: "settings.group.person", SubKey: "settings.sub.memory"),
             new("/daily", "daily.title", Ic.Sun, "ai.chat", SettingsGroup: "settings.group.person", SubKey: "settings.sub.daily"),
-            new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers") { Parent = "/settings" },
+            // the administration (UI-12, decision 859): its own side menu on a wide screen, a list on a phone. Nothing of it may stand on /settings itself, which a wide screen leaves at once
+            new(Settings.AiModelsPage.Address, "settings.ai_area", Ic.Cpu, "ai.read", SettingsGroup: "settings.group.ai", SubKey: "settings.sub.ai_area") { Admin = true },
+            new("/providers", "nav.providers", "spark", "ai.read", Also: ["/models"], SettingsGroup: "settings.group.ai", SubKey: "settings.sub.providers") { Admin = true },
             // People is the base's own place; the app declares it here so it stands in the same group (the base adds it among the working places otherwise)
-            new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people") { Parent = "/settings" },
+            new("/people", "people.title", Ic.User, BasePermissions.People, SettingsGroup: "settings.group.ai", SubKey: "settings.sub.people") { Admin = true },
         ],
         // the administrator, the owner of the family and a member; the hub sends one of these keys as the role (AUTH-13)
         Roles =

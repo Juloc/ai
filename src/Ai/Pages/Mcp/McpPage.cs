@@ -117,7 +117,7 @@ public sealed class McpPage(ReadMcp read, BeginConnectAsk begin, BaseAppOptions 
         if (_canWrite) page.Action(new LinkButton("/mcp/new", "mcp.agent", ButtonKind.Primary) { IconName = Ic.Plus });
         // the provider keys are not here (a person looked for them on this page): one tap to where they are
         page.Add(new Notice("info", new T("mcp.providers_hint"), new Text(" "), new El(Tag.A, new T("mcp.providers_link")).Set(Attr.Href, "/providers")));
-        if (!_view.Enabled) page.Add(new Notice("warn", new T("mcp.door_off"), new Text(" "), new LinkButton("/settings", "mcp.door_link", ButtonKind.Quiet)));
+        if (!_view.Enabled) page.Add(new Notice("warn", new T("mcp.door_off"), new Text(" "), new LinkButton(Settings.AiModelsPage.Address, "mcp.door_link", ButtonKind.Quiet)));
         if (_show.Length > 0 || _rows.Count >= FilterFrom)
             page.Add(new Chips("mcp.filter", [.. Filters.Select(f => new Chip(Chips.Pick("/mcp", "show", f.Length == 0 ? null : f), "mcp.show." + (f.Length == 0 ? "all" : f), _show == f))]));
         page.Add(new Table<McpClientRow>(_rows, Columns, "mcp.empty") { Variant = ListVariant.Dense, LabelKey = "mcp.clients" });

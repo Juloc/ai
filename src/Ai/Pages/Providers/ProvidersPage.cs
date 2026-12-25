@@ -30,7 +30,7 @@ public sealed class ProvidersPage(ReadAiOverview read, ReadModels readModels) : 
     public override void Define(PageBody page)
     {
         page.Title("providers.title").Layout("narrow stack");
-        page.Add(new Muted(new El(Tag.A, new T("providers.settings_link")).Set(Attr.Href, "/settings")));
+        page.Add(new Muted(new El(Tag.A, new T("providers.settings_link")).Set(Attr.Href, Settings.AiModelsPage.Address)));
         page.Add(new Muted("overview.group.providers_hint"));
         var rows = _view.Providers.Where(static p => p.Id != AiRules.FakeId).Select(p => (IComponent)new ListRow(new Lead("spark"), new T("provider." + p.Id), ProviderState.Sub(p, _models),
             new LinkButton("/providers/" + p.Id, ProviderState.Connected(p) ? "providers.setup" : "providers.connect", ProviderState.Connected(p) ? ButtonKind.Quiet : ButtonKind.Outline) { Dialog = true, Mini = true }));
@@ -201,7 +201,7 @@ public sealed class ProviderPage(ReadAiOverview read, ReadModels readModels, Set
             items.Add(new El(Tag.P, new El(Tag.A, new T("providers.see_models")).Set(Attr.Href, "/models")));
         }
         else if (p.KeySet) items.Add(new Notice("", new T("providers.stored_off")));
-        if (!_view.Settings.Enabled) items.Add(new Notice("warn", new T("providers.ai_off_notice"), new Text(" "), new El(Tag.A, new T("providers.ai_off_link")).Set(Attr.Href, "/settings")));
+        if (!_view.Settings.Enabled) items.Add(new Notice("warn", new T("providers.ai_off_notice"), new Text(" "), new El(Tag.A, new T("providers.ai_off_link")).Set(Attr.Href, Settings.AiModelsPage.Address)));
         if (!p.Trusted) items.Add(new Muted("providers.untrusted"));
         if (!connected)
         {

@@ -23,6 +23,8 @@
 /settings/connections
 /base/catalog?only=part-that-arrives-later
 # the pages of the gateway (A2, A3)
+/administration
+/settings/ai-models
 /providers
 /providers/openai
 /providers/codex
