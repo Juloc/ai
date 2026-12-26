@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 - The page of an app is built around its tasks: you pick Sparsam, Ausgewogen or Beste Qualität, see which model does which task now and how much is left, and change what is released. Die Seite einer App zeigt: was dir wichtig ist, wer was macht und was freigegeben ist.
 - Server side of "what an app may use first": an app can have an order of at most five models, taken as written or the plan with the most left first; at a limit the next one answers. Without an order nothing changes.
 - Narrowing what an app may use also takes those models out of its order.
