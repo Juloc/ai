@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The app keeps its bar of places inside JulOS on a phone; wide windows on a computer.
 - Both images carry the same version again (dev.20 was never built: the store file still named the older image of Codex).
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 - The page of an app is built around its tasks: you pick Sparsam, Ausgewogen or Beste Qualität, see which model does which task now and how much is left, and change what is released. Die Seite einer App zeigt: was dir wichtig ist, wer was macht und was freigegeben ist.
