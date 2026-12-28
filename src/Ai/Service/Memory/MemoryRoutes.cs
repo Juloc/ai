@@ -24,7 +24,10 @@ public static class MemoryRoutes
             scope.Enter();
             scope.SetClient(ctx.RequestServices.GetRequiredService<IClientReader>().Read(ctx));
             var appId = ctx.RequestServices.GetRequiredService<AppId>();
-            var caller = await scope.ResolveCallerAsync(request.Cookies[Cookies.SessionName(appId, request.IsHttps)], ct);
+            // the session of a window of the desk counts too, and a renewed one goes back to the browser (as in the base's own doors)
+            var cookie = Cookies.ReadSession(appId, request);
+            var caller = await scope.ResolveCallerAsync(cookie.Value, ct);
+            if (scope.NewSessionToken is { } fresh) Cookies.WriteSession(ctx.Response, request, appId, fresh, cookie.Framed);
             if (caller is null) { await HttpErrors.WriteAsync(ctx, Error.Unauthorized()); return; }
             if (!scope.Allows("ai.chat")) { await HttpErrors.WriteAsync(ctx, Error.Forbidden()); return; }
             var result = await scope.Run(ctx.RequestServices.GetRequiredService<ExportMemory>(), new None(), ct);
