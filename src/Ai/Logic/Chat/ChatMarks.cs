@@ -75,7 +75,7 @@ public sealed class ChatMarks(DataSources data, TextCatalog texts, TimeProvider 
 
     /// <summary><see cref="Reason"/> in the language of the person the request is for (their setting, else the default of the family).</summary>
     public async Task<string?> ReasonAsync(Guid userId, ChatReading reading, CancellationToken ct) =>
-        Reason(texts.For(await data.Read.ScalarAsync<string>("select value #>> '{}' from user_settings where user_id = $1 and key = 'lang'", ct, userId)), reading);
+        Reason(texts.For(await data.Read.ScalarAsync<string>("select value #>> '{}' from person_settings where user_id = $1 and key = 'lang'", ct, userId)), reading);
 
     /// <summary>How long the marks of calls without a session count (they cannot be told apart by chat).</summary>
     public static readonly TimeSpan ClientLife = TimeSpan.FromHours(24);

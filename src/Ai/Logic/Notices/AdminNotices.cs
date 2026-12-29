@@ -20,7 +20,7 @@ public sealed class AdminNotices(DataSources data, Notifier notifier, TextCatalo
     private DateOnly _pruned;
 
     /// <summary>The same condition as the base's count of active administrators (people who can sign in), with the language of each.</summary>
-    private const string AdminsSql = "select u.id, coalesce((select value #>> '{}' from user_settings where user_id = u.id and key = 'lang'), 'de') from users u " +
+    private const string AdminsSql = "select u.id, coalesce((select value #>> '{}' from person_settings where user_id = u.id and key = 'lang'), 'de') from users u " +
         "where u.state = 'active' and 'admin' = any(u.roles) and (u.totp_confirmed or u.hub_sub is not null)";
 
     /// <summary>The ids of the active admins and their languages.</summary>
