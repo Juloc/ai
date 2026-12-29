@@ -1,0 +1,13 @@
+src/Ai/Assets/app.css	.sg-state .icon, .sg-line .icon
+src/Ai/Pages/Chat/ChatPage.css	.action-pill b-menu .menu-wrap .menu
+src/Ai/Pages/Chat/ChatPage.css	.bubble .plain
+src/Ai/Pages/Chat/ChatPage.css	.composer-go .btn
+src/Ai/Pages/Chat/ChatPage.css	.composer-go, .composer-go .btn
+src/Ai/Pages/Chat/ChatPage.css	.live[hidden]
+src/Ai/Pages/Chat/ChatPage.css	.msg-copy .copy-text
+src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head
+src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head .page-title
+src/Ai/Pages/Chat/ChatPage.css	.step
+src/Ai/Pages/Chat/ChatPage.css	.step .icon
+src/Ai/Pages/Chat/ChatPage.css	.step-name
+src/Ai/Pages/Chat/ChatPage.css	.thread, .live
