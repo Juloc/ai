@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Whoever loses access loses it here at once: keys, links and what still runs
 - The assistant goes by what each app says about its own tools; a tool that says nothing is asked for
 
 - Several accounts on one computer: switch between them from the desk; every app shows only the person at the desk
