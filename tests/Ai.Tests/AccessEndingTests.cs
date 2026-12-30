@@ -12,8 +12,8 @@ public class AccessEndingTests
     public async Task Blocking_a_person_takes_their_agents_keys_and_waiting_requests()
     {
         await using var kit = await AppKit.StartAsync(background: false);
-        var admin = await kit.AddPersonAsync("Boss", "owner");
-        var leaver = await kit.AddPersonAsync("Leaver", "owner");
+        var admin = await kit.AddPersonAsync("Boss", "admin");
+        var leaver = await kit.AddPersonAsync("Leaver", "admin");
         var db = kit.App.Services.GetRequiredService<NpgsqlDataSource>();
         async Task<Guid> Client(Guid person, string key)
         {
