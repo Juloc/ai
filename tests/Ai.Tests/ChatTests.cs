@@ -203,6 +203,30 @@ public sealed class ChatTests
 
     private const string Secret = "SECRET-MAIL-BODY";
 
+    [Fact]
+    public async Task An_answer_being_made_stops_when_the_persons_access_ends()
+    {
+        await using var env = await Start();
+        var (leaver, token) = await env.Kit.AddPersonAsync("leaver3", "owner");
+        var chat = (await RunAs(env, token, env.Svc<CreateChat>(), new None())).Value;
+        var engine = env.Svc<ChatEngine>();
+        var prepared = await engine.PrepareAsync(new ChatTurnInput(leaver, "leaver3", chat, "SLOW please", "fake/echo", null), TestContext.Current.CancellationToken);
+        Assert.True(prepared.Ok, prepared.Error?.Code);
+        var began = new TaskCompletionSource();
+        var turn = Task.Run(async () =>
+        {
+            await foreach (var e in engine.Run(prepared.Value, TestContext.Current.CancellationToken))
+                if (e is ChatText) began.TrySetResult();
+        }, TestContext.Current.CancellationToken);
+        await began.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);          // the model is answering, and never finishes by itself
+
+        var blocked = await env.Run(env.Svc<Base.Accounts.BlockPerson>(), new Base.Accounts.BlockInput(leaver, true));
+
+        Assert.True(blocked.Ok, blocked.Error?.Code);
+        await turn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(1, env.Fake.Aborted);
+    }
+
     /// <summary>One turn that calls the tool once and answers, then a second turn; returns what the model was sent in each call (TOOL-01).</summary>
     private static async Task<(List<string> Sent, string Stored, string State)> TransientRun(string listJson, string callResult)
     {
