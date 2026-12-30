@@ -764,15 +764,7 @@ public sealed partial class OutsideTextTests
     {
         Assert.NotEmpty(ForeignTools.Named);
         Assert.Empty(ForeignTools.Named.Where(t => !Real.ContainsKey((t.App, t.Tool))).Select(t => t.App + " " + t.Tool));
-        Assert.Empty(ForeignTools.Named.GroupBy(t => (t.App, t.Tool)).Where(g => g.Count() > 1).Select(g => g.Key));          // own or of others, never both
-    }
-
-    /// <summary>The apps that run the house: a new or renamed tool turns this red until somebody read what it answers with (at run time it counts as text of others meanwhile).</summary>
-    [Fact]
-    public void Every_tool_of_docker_caddy_and_nas_was_judged()
-    {
-        var judged = ForeignTools.Named.Select(t => (t.App, t.Tool)).ToHashSet();
-        Assert.Empty(Real.Keys.Where(t => t.App is "docker" or "caddy" or "nas" && !judged.Contains(t)).Select(t => t.App + " " + t.Tool));
+        Assert.Empty(ForeignTools.Named.GroupBy(t => (t.App, t.Tool)).Where(g => g.Count() > 1).Select(g => g.Key));
     }
 
     [Fact]
@@ -782,6 +774,22 @@ public sealed partial class OutsideTextTests
         Assert.Empty(InsideTools.Named.Where(t => !Real.ContainsKey(t)).Select(t => t.App + " " + t.Tool));
         Assert.Empty(InsideTools.Named.Where(t => Real.GetValueOrDefault(t)).Select(t => t.App + " " + t.Tool));          // a read needs no entry: it goes out only when its app says so
         Assert.Equal(InsideTools.Named.Count(), InsideTools.Named.Distinct().Count());
+    }
+
+    /// <summary>The apps that run today and say themselves what goes out have no entry here: a tool of theirs that says nothing goes out.</summary>
+    [Theory]
+    [InlineData("finance_", "create_account")]
+    [InlineData("mail_", "archive_mail")]
+    [InlineData("todo_", "add_line")]
+    [InlineData("calendar_", "add_plan_entry")]
+    [InlineData("docker_", "start_container")]
+    [InlineData("files_", "rename")]
+    [InlineData("nas_", "nas_save_care")]
+    public void An_app_that_says_it_itself_needs_no_entry_and_a_silent_tool_goes_out(string prefix, string tool)
+    {
+        Assert.False(InsideTools.Is(prefix, tool));
+        Assert.True(new ToolFacts(ReadOnly: false, Known: true).GoesOut(prefix, tool));
+        Assert.False(new ToolFacts(ReadOnly: false, Outside: false, Known: true).GoesOut(prefix, tool));
     }
 
     /// <summary>The writes that must ask every time, whatever somebody adds to the table later: a new image or program, an address, something published or sent, a command, a schedule that can update, and what lets the AI do more by itself.</summary>
