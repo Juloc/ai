@@ -1,6 +1,13 @@
+src/Ai/Assets/app.css	.md .md-quote
+src/Ai/Assets/app.css	.md .md-table
+src/Ai/Assets/app.css	.md-h
+src/Ai/Assets/app.css	.md-h-small
+src/Ai/Assets/app.css	.md-h:first-child
 src/Ai/Assets/app.css	.sg-state .icon, .sg-line .icon
 src/Ai/Pages/Chat/ChatPage.css	.action-pill b-menu .menu-wrap .menu
 src/Ai/Pages/Chat/ChatPage.css	.bubble .plain
+src/Ai/Pages/Chat/ChatPage.css	.chat-note
+src/Ai/Pages/Chat/ChatPage.css	.chat-note.chat-wait
 src/Ai/Pages/Chat/ChatPage.css	.composer-go .btn
 src/Ai/Pages/Chat/ChatPage.css	.composer-go, .composer-go .btn
 src/Ai/Pages/Chat/ChatPage.css	.live[hidden]
@@ -10,4 +17,6 @@ src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head .page-title
 src/Ai/Pages/Chat/ChatPage.css	.step
 src/Ai/Pages/Chat/ChatPage.css	.step .icon
 src/Ai/Pages/Chat/ChatPage.css	.step-name
+src/Ai/Pages/Chat/ChatPage.css	.step.st-bad
+src/Ai/Pages/Chat/ChatPage.css	.step.st-wait
 src/Ai/Pages/Chat/ChatPage.css	.thread, .live
