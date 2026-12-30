@@ -18,7 +18,7 @@ internal static class AppSpeechWrite
 [Tool]
 public sealed class SetAppSpeech(AuditStore audit) : Service<AppSpeech, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
     protected override Error? Validate(AppSpeech input) => AppSpeechWrite.Limit.Check(input.DayChars, input.MonthChars);
     protected override ValueTask<Result<None>> Run(Call<AppSpeech> c) => AppSpeechWrite.Limit.WriteAsync(c, c.In.Id, c.In.DayChars, c.In.MonthChars, audit, refuseWidening: true);
 }
@@ -37,7 +37,7 @@ internal static class PaidSpeechWrite
 [Tool]
 public sealed class SetPaidSpeech(AuditStore audit) : Service<bool, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<bool> c) => c.In ? AppRules.NeedsProof : await PaidSpeechWrite.Run(c, audit);
 }
 

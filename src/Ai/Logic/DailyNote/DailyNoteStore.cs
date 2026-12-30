@@ -30,7 +30,7 @@ public sealed class DailyNoteStore(DataSources data, TimeProvider time)
 
     /// <summary>The name and the language of the person (for the agent's name and the text of the notification): the base keeps the language as the setting "lang".</summary>
     public async Task<(string Name, string Language)?> PersonAsync(Guid userId, CancellationToken ct) =>
-        (await data.Read.QueryAsync("select u.name, coalesce((select value #>> '{}' from person_settings where user_id = u.id and key = 'lang'), 'de') from users u where u.id = $1 and u.state = 'active'", r => (r.GetString(0), r.GetString(1)), ct, userId)).Cast<(string, string)?>().FirstOrDefault();
+        (await data.Read.QueryAsync("select u.name, coalesce((select value #>> '{}' from person_settings where user_id = u.id and key = 'lang'), 'de') from users u where u.id = $1 and u.state = 'active' and u.hub_ended_at is null", r => (r.GetString(0), r.GetString(1)), ct, userId)).Cast<(string, string)?>().FirstOrDefault();
 
     /// <summary>Keeps a note and returns its id; null when this person already has one of this kind for that day (the unique key: also two workers cannot make two).</summary>
     public async Task<Guid?> AddAsync(Guid userId, string kind, DateOnly day, string text, int tokens, CancellationToken ct)

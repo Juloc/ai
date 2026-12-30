@@ -62,7 +62,7 @@ public sealed class ReadMemory : Service<None, MemoryView>
 [Tool]
 public sealed class AddMemory : Service<MemoryInput, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(DeleteMemory) };
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(DeleteMemory), GoesOut = false };
     protected override Error? Validate(MemoryInput input) => MemorySql.Check(input.Kind, input.Text);
 
     protected override async ValueTask<Result<Guid>> Run(Call<MemoryInput> c)
@@ -77,7 +77,7 @@ public sealed class AddMemory : Service<MemoryInput, Guid>
 [Tool]
 public sealed class EditMemory : Service<MemoryEdit, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(RevertMemory) };
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(RevertMemory), GoesOut = false };
 
     protected override Error? Validate(MemoryEdit input)
     {
@@ -94,7 +94,7 @@ public sealed class EditMemory : Service<MemoryEdit, None>
 [Tool]
 public sealed class RevertMemory : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
         await c.Tx.ExecAsync("update memories set text = previous_text, previous_text = null, updated_at = now() where id = $1 and user_id = $2 and deleted_at is null and previous_text is not null", c.Ct, c.In, c.UserId) == 1 ? new None() : Error.NotFound();
@@ -105,7 +105,7 @@ public sealed class RevertMemory : Service<Guid, None>
 public sealed class DeleteMemory(TimeProvider clock) : Service<Guid, string>
 {
     // the answer is the text of the line that went
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous, ForeignText = true };
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous, ForeignText = true, GoesOut = false };
 
     /// <summary>The text of the line that went (for the toast: "Zeile gelöscht: ...").</summary>
     protected override async ValueTask<Result<string>> Run(Call<Guid> c)
@@ -120,7 +120,7 @@ public sealed class DeleteMemory(TimeProvider clock) : Service<Guid, string>
 [Tool]
 public sealed class RestoreMemory(TimeProvider clock) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
         await Bin.RestoreAsync(c.Tx, MemoryRules.BinTable, c.In, c.UserId, clock.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
@@ -130,7 +130,7 @@ public sealed class RestoreMemory(TimeProvider clock) : Service<Guid, None>
 [Tool]
 public sealed class ClearMemory(TimeProvider clock) : Service<None, long>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<long>> Run(Call<None> c)
     {
@@ -144,7 +144,7 @@ public sealed class ClearMemory(TimeProvider clock) : Service<None, long>
 [Tool]
 public sealed class RestoreAllMemory(TimeProvider clock) : Service<long, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<long> c)
     {
@@ -158,7 +158,7 @@ public sealed class RestoreAllMemory(TimeProvider clock) : Service<long, None>
 [Tool]
 public sealed class SetMemoryUse : Service<bool, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<bool> c)
     {

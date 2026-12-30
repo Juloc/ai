@@ -21,7 +21,7 @@ public sealed class AdminNotices(DataSources data, Notifier notifier, TextCatalo
 
     /// <summary>The same condition as the base's count of active administrators (people who can sign in), with the language of each.</summary>
     private const string AdminsSql = "select u.id, coalesce((select value #>> '{}' from person_settings where user_id = u.id and key = 'lang'), 'de') from users u " +
-        "where u.state = 'active' and 'admin' = any(u.roles) and (u.totp_confirmed or u.hub_sub is not null)";
+        "where u.state = 'active' and u.hub_ended_at is null and 'admin' = any(u.roles) and (u.totp_confirmed or u.hub_sub is not null)";
 
     /// <summary>The ids of the active admins and their languages.</summary>
     public async Task<IReadOnlyList<(Guid Id, string Language)>> AdminsAsync(CancellationToken ct) =>

@@ -63,7 +63,7 @@ public sealed class ConnectProvider(ProviderProbe probe, ProviderStore providers
 [Tool]
 public sealed class SetFreeOnly(AuditStore audit) : Service<ProviderSwitch, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
     protected override Error? Validate(ProviderSwitch input) => input.Id == "openrouter" ? null : Error.NotFound();
     protected override ValueTask<Result<None>> Run(Call<ProviderSwitch> c) => c.In.Enabled ? FreeOnlyWrite.Run(c, audit) : ValueTask.FromResult<Result<None>>(AppRules.NeedsProof);
 }

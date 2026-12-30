@@ -40,13 +40,13 @@ public sealed class McpClientStore(DataSources data, UserStore users, Permission
     /// A person who signs in with a password and a code only has none, so the apps' tools stay hidden for their clients.
     /// </summary>
     public async Task<Guid?> PersonSubAsync(Guid userId, CancellationToken ct = default) =>
-        Guid.TryParse(await data.Read.ScalarAsync<string>("select hub_sub from users where id = $1 and state = 'active'", ct, userId), out var sub) ? sub : null;
+        Guid.TryParse(await data.Read.ScalarAsync<string>("select hub_sub from users where id = $1 and state = 'active' and hub_ended_at is null", ct, userId), out var sub) ? sub : null;
 
     /// <summary>
     /// An agent's key works only while its person still holds <c>ai.write</c>: active, and a role that has it, read now (docs/MCP.md). Nothing is asked of a client without a person, nor of the built-in chat (it is the person's own chat, for which <c>ai.chat</c> is enough).
     /// </summary>
     public async Task<bool> PersonAllowsAsync(McpClient client, CancellationToken ct = default) =>
-        client.IsChat || client.UserId is not { } id || await users.FindByIdAsync(id, ct) is { State: PersonState.Active, Role: { } role } && permissions.Has(role, "ai.write");
+        client.IsChat || client.UserId is not { } id || await users.FindByIdAsync(id, ct) is { State: PersonState.Active, HubEnded: false, Role: { } role } && permissions.Has(role, "ai.write");
 
     public async Task<McpClient?> FindByKeyAsync(string key, CancellationToken ct = default)
     {

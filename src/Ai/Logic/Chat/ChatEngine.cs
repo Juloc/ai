@@ -44,6 +44,17 @@ public sealed class ChatTurn
 public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistry registry, AiSettingsStore settings, AiUsageStore usage, BudgetReservations reservations, ChatToolbox toolbox, SuggestionIntake suggestions, MemoryStore memory, ProviderStore providers, TimeProvider time, ILogger<ChatEngine> log)
 {
     private readonly ConcurrentDictionary<Guid, byte> _running = new();
+    private readonly ConcurrentDictionary<CancellationTokenSource, Guid> _turns = new();          // the answers being made now, with their person
+
+    /// <summary>Stops every answer that is being made for this person (their access ended); what was done stays stored.</summary>
+    public void StopOf(Guid userId)
+    {
+        foreach (var (cts, person) in _turns)
+            if (person == userId)
+            {
+                try { cts.Cancel(); } catch (ObjectDisposedException) { }          // it ended this moment
+            }
+    }
 
     /// <summary>The tool of the chat itself (docs/MEMORY-PLAN.md): the model proposes a line for the person's memory; nothing is saved until the person presses "Merken" on the card.</summary>
     public static readonly ChatTool MemoryTool = new(MemoryRules.ToolName,
@@ -123,7 +134,12 @@ public sealed class ChatEngine(ChatStore store, ChatMarks marks, ProviderRegistr
         var channel = Channel.CreateUnbounded<ChatEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         var cts = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         cts.CancelAfter(limit ?? TimeSpan.FromMinutes(29));
-        var task = Task.Run(() => ProduceAsync(turn, channel.Writer, cts.Token));
+        _turns[cts] = turn.Input.UserId;
+        var task = Task.Run(async () =>
+        {
+            try { await ProduceAsync(turn, channel.Writer, cts.Token); }
+            finally { _turns.TryRemove(cts, out _); }
+        });
         return Read(channel.Reader, cts, task);
     }
 

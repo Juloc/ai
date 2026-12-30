@@ -97,7 +97,7 @@ public sealed class ReadChatAfter : Service<ChatAfter, ChatAfterView>
 [Tool]
 public sealed class CreateChat : Service<None, Guid>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(DeleteChat) };
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Undo = typeof(DeleteChat), GoesOut = false };
 
     protected override async ValueTask<Result<Guid>> Run(Call<None> c)
     {
@@ -113,7 +113,7 @@ public sealed class CreateChat : Service<None, Guid>
 [Tool]
 public sealed class RenameChat : Service<ChatRename, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = false };
 
     protected override Error? Validate(ChatRename input)
     {
@@ -131,7 +131,7 @@ public sealed class RenameChat : Service<ChatRename, None>
 [Tool]
 public sealed class DeleteChat(TimeProvider clock) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
         await Bin.DeleteAsync(c.Tx, ChatRules.BinTable, c.In, c.UserId, clock.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
@@ -141,7 +141,7 @@ public sealed class DeleteChat(TimeProvider clock) : Service<Guid, None>
 [Tool]
 public sealed class RestoreChat(TimeProvider clock) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.chat");
+    public override ServiceInfo Info => new(Op.Write, "ai.chat") { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c) =>
         await Bin.RestoreAsync(c.Tx, ChatRules.BinTable, c.In, c.UserId, clock.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();

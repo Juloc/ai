@@ -190,7 +190,7 @@ internal static class AppWrites
 [Tool]
 public sealed class UpdateApp(AuditStore audit, ProviderRegistry registry) : Service<AppChange, AppSaved>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
     protected override Error? Validate(AppChange input) => AppRules.Check(input.Input, registry.Get(AiRules.FakeId) is not null);
     protected override ValueTask<Result<AppSaved>> Run(Call<AppChange> c) => AppWrites.UpdateAsync(c, audit, registry.Get(AiRules.FakeId) is not null, refuseWidening: true);
 }
@@ -208,7 +208,7 @@ public sealed class WidenApp(AuditStore audit, ProviderRegistry registry) : Serv
 [Tool]
 public sealed class SetAppActive(AuditStore audit) : Service<AppActive, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<AppActive> c) => c.In.Active ? AppRules.NeedsProof : await AppActiveWrite.Run(c, audit);
 }

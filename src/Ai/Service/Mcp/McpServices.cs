@@ -150,7 +150,7 @@ public sealed record McpEnded(ToolClient Client, IReadOnlyList<string> Chats);
 [Tool]
 public sealed class BlockMcpClient(AuditStore audit, McpToolChatEnds toolEnds) : Service<Guid, McpEnded>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<McpEnded>> Run(Call<Guid> c)
     {
@@ -203,7 +203,7 @@ public sealed class RekeyMcpClient(AuditStore audit) : Service<Guid, NewMcpKey>
 [Tool]
 public sealed class DeleteMcpClient(AuditStore audit, McpToolChatEnds toolEnds) : Service<Guid, McpEnded>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<McpEnded>> Run(Call<Guid> c)
     {
@@ -224,7 +224,7 @@ public sealed class DeleteMcpClient(AuditStore audit, McpToolChatEnds toolEnds) 
 [Tool]
 public sealed class DisableMcp(AuditStore audit) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -262,7 +262,7 @@ public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPers
 
     protected override async ValueTask<Result<None>> Run(Call<McpClientPerson> c)
     {
-        var people = await c.Tx.QueryAsync("select name from users where id = $1 and state = 'active' and hub_sub is not null", r => r.GetString(0), c.Ct, c.In.UserId);
+        var people = await c.Tx.QueryAsync("select name from users where id = $1 and state = 'active' and hub_ended_at is null and hub_sub is not null", r => r.GetString(0), c.Ct, c.In.UserId);
         if (people.Count != 1) return Error.NotFound();          // the person must be active and linked to the hub
         var names = await c.Tx.QueryAsync("update mcp_clients set user_id = $2 where id = $1 and user_id is null returning name", r => r.GetString(0), c.Ct, c.In.ClientId, c.In.UserId);
         if (names.Count != 1) return Error.NotFound();          // not there, or it has a person already
@@ -280,7 +280,7 @@ public sealed class SetMcpClientPerson(AuditStore audit) : Service<McpClientPers
 [Tool]
 public sealed class CancelMcpApproval(AuditStore audit) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "ai.write");
+    public override ServiceInfo Info => new(Op.Write, "ai.write") { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
@@ -306,7 +306,7 @@ public sealed class ReadMcpOwnerChoice : Service<Guid, McpOwnerChoice>
     {
         var batch = c.Sql.Batch();
         var rows = batch.Add($"select {McpClientStore.Columns} from mcp_clients where id = $1", r => McpClientStore.Read(r), c.In);
-        var people = batch.Add("select id, name from users where state = 'active' and hub_sub is not null order by lower(name) limit 200", r => (r.GetGuid(0), r.GetString(1)));
+        var people = batch.Add("select id, name from users where state = 'active' and hub_ended_at is null and hub_sub is not null order by lower(name) limit 200", r => (r.GetGuid(0), r.GetString(1)));
         await batch.RunAsync(c.Ct);
         return rows.Items.Count == 1 && rows.Items[0].UserId is null ? new McpOwnerChoice(rows.Items[0], people.Items) : Error.NotFound();          // not there, or it has an owner already
     }
