@@ -33,7 +33,8 @@ public class AccessEndingTests
         var request = scope.ServiceProvider.GetRequiredService<RequestScope>();
         await request.ResolveCallerAsync(admin.Token, default);
         var people = scope.ServiceProvider.GetRequiredService<BlockPerson>();
-        Assert.True((await request.Run(people, new BlockInput(leaver.Id, true), default)).Ok);
+        var blocked = await request.Run(people, new BlockInput(leaver.Id, true), default);
+        Assert.True(blocked.Ok, blocked.Error?.Code + " " + blocked.Error?.Message);
         Assert.True((await request.Run(people, new BlockInput(leaver.Id, false), default)).Ok);          // unblocked again: the old key stays gone
 
         var clients = kit.App.Services.GetRequiredService<McpClientStore>();
