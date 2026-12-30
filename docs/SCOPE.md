@@ -17,7 +17,7 @@ Status: **building, A1 done.** Written by the JulOS chief chat; it lives here as
 - **Running:** its own container and its own PostgreSQL (OPS-01), until the `docker` app brings the shared one. The Codex bridge keeps its own container, as in JulOS today ([CODEX-SIDECAR.md](CODEX-SIDECAR.md)).
 - **Sign-in:** through JulOS's sign-in centre (the base's hub sign-in); the app's own form stays for the day JulOS is away.
 - **The contract for apps does not change.** The `ai` app serves:
-  - `/api/ai/v1/models`, `/chat` (whole or streamed) and `/usage`, with the same shapes, error codes and headers (`X-AI-Person`, `X-AI-Budget-Warning`) as [AI-GATEWAY.md](AI-GATEWAY.md);
+  - `/api/ai/v1/models`, `/chat` (whole or streamed) and `/usage`, with the same shapes, error codes and headers (`X-AI-Person`, `X-AI-Budget-Warning`) as `AI-GATEWAY.md`;
   - the scopes and per-person limits of 2026-11-30.
 
   The base's AI client changes only its address.
@@ -32,11 +32,11 @@ Each step ends with a review by the chief, then a merge into `dev` of the `ai` r
 | A1 | **Skeleton.** Repository, `new-app.sh`, the example feature replaced, roles (owner, admin), sign-in through a JulOS dev stack, CI | `check-app.sh` green; the app runs on `127.0.0.1`; sign-in through JulOS works |
 | A2 | **Providers.** Port the provider code of `JulOS.Integrations/Ai` into `Integrations/` (OpenAI, Anthropic, the Codex bridge with device sign-in, self-test and its own container); settings pages: switch, key (encrypted by the base's key store), test, turn on; the model list | the fake provider and the self-test green; pages looked at, 375 px and wide, light and dark |
 | A3 | **Apps and the API.** App entries with one key and scopes, budgets per day and month, rate per minute, 2 at the same time, allowed models, files; `/api/ai/v1` as services under a door (streaming as `Op.Execute` with its reason); counting and limits per person; usage pages; audit. Port JulOS's gateway tests | the ported tests green; the base's AI client works against it with only its address changed |
-| A4 | **Linking through JulOS.** JulOS stays the one place where an app is connected ([SCOPE-HUB.md](SCOPE-HUB.md) part e). When `ai` is ticked, JulOS gets the app's key from `ai` through a system door (`ai` and JulOS linked once by the owner). The connect answer carries the key for `ai` and its address as an extra field | an app connected at JulOS calls `ai` with no key pasted |
+| A4 | **Linking through JulOS.** JulOS stays the one place where an app is connected (`SCOPE-HUB.md` part e). When `ai` is ticked, JulOS gets the app's key from `ai` through a system door (`ai` and JulOS linked once by the owner). The connect answer carries the key for `ai` and its address as an extra field | an app connected at JulOS calls `ai` with no key pasted |
 | A5 | **The MCP door moves.** `/api/mcp/v1` with its clients and levels in `ai`. The tool list joins the sources: JulOS's machine tools through a new tool door of JulOS (key-guarded, the same read and terminal tools as today), later the apps' tool doors (system plan, step 1.1) | Claude Code sees the machine tools through `ai`, with the same levels and history |
 | A6 | **JulOS lets go.** *Einstellungen › KI* points to `ai`. JulOS's gateway and MCP code are removed after `ai`'s first release and the owner's switch | JulOS has no AI code left; docs say where it went |
 
-Later, in `ai`: the assistant ([ASSISTANT.md](ASSISTANT.md)), the making of apps, the update advisor (system plan, steps 1.4, 1.6, 2.3).
+Later, in `ai`: the assistant (`ASSISTANT.md`), the making of apps, the update advisor (system plan, steps 1.4, 1.6, 2.3).
 
 ## What stays in JulOS
 
