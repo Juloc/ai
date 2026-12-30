@@ -1,20 +1,20 @@
 # State
 
-As of 27 Dec 2026.
+Version 0.6.0-dev.29 (`Directory.Build.props`).
 
-## What runs
+## What works
 
-- v0.6.0-dev.21, since 26 Dec 2026.
 - Gateway for the apps, chat with tools and approvals, memory and goals, morning and evening note, suggestion cards, pictures and speech (off for every app until switched on), an app's own page (order of providers, limits, models per task).
 
 ## Open
 
-- Order and choice (`docs/CLAUDE-BRIDGE-PLAN.md`): the pages of providers and usage, and base's part for apps; Claude by subscription through the bridge.
+- Claude by subscription through a bridge (not built), and base's part for the model per task: [CLAUDE-BRIDGE-PLAN.md](CLAUDE-BRIDGE-PLAN.md).
 - Say "no default model" and "not allowed" apart, each with a key to the place.
 - Internet with a switch in the chat, a cost page, fewer approval questions, optionally encrypted chats.
-- The chat parts are a stopgap until base has a chat part; no release while it is in.
+- The chat is to be drawn by base's chat part; until then the app's own chat parts stay and there is no release.
+- Speech and pictures: the paid switch and limits per person ([MEDIA-PLAN.md](MEDIA-PLAN.md)).
 - Base: an `embed` route for the family search; suggestion cards wait for the real JulOS route.
 
-## Known gaps
+## Not checked
 
-- Speech, pictures and the order of providers were not tried with a real key or the real subscription.
+- Speech, pictures and the order of providers with a real key or the real subscription.
