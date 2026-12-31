@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The icon of the app is the family's picture everywhere, and the bar over its window has the page's colour (base 2.0.1-dev.192)
 - The chat can use the tools it finds in every app again (mail among them); a tool step is one readable line
 - Whoever loses access loses it here at once: keys, links and what still runs
 - The assistant goes by what each app says about its own tools; a tool that says nothing is asked for
