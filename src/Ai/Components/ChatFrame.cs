@@ -24,6 +24,7 @@ public sealed class ChatFrame(ChatView view, ModelList models, bool seesProvider
         .. Notices.Select(x => (Attr.Data("n-" + x.Replace('_', '-')), "chat.notice." + x)),
         .. Words.Select(x => (Attr.Data("t-" + x), "chat.js." + x)),
         .. ChatRules.ErrorCodes.Select(x => (Attr.Data("e-" + x.Replace('.', '-').Replace('_', '-')), "err." + x)),
+        (Attr.Data("p-find-tools"), "chat.step.find_tools"),
         (Attr.Data("e-too-many"), "chat.js.too_many"),
         (Attr.Data("e-failed"), "err.failed"),
         (Attr.Data("e-invalid"), "err.invalid"),

@@ -43,9 +43,9 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages, IReadOnlyLis
         if (MemoryProposals.Parse(m.ToolInput) is not { } p) return;
         if (m.ToolState == MemoryRules.Saved)
         {
-            h.Open(Tag.Div); h.Class("step"u8); h.Class("st-ok"u8); h.Set(Attr.Role, "status");
+            h.Open(Tag.Div); h.Class("tool-step"u8); h.Class("st-ok"u8); h.Set(Attr.Role, "status");
             Icon.Write(ref h, Ic.Memory);
-            h.Open(Tag.Span); h.Class("step-name"u8); h.T("memory.card.kept", "text", p.Text); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("tool-step-name"u8); h.T("memory.card.kept", "text", p.Text); h.Close(Tag.Span);
             h.Close(Tag.Div);
             return;
         }
@@ -80,10 +80,12 @@ public sealed class ChatThread(IReadOnlyList<ChatMessage> messages, IReadOnlyLis
     /// <summary>A tool step as one small grey line: an icon of its state, the name of the tool and the state in words.</summary>
     public static void Step(ref Html h, string name, string state)
     {
-        h.Open(Tag.Div); h.Class("step"u8); h.Class(StateClass(state)); h.Set(Attr.Role, "status");
+        h.Open(Tag.Div); h.Class("tool-step"u8); h.Class(StateClass(state)); h.Set(Attr.Role, "status");
         Icon.Write(ref h, state switch { "ok" => Ic.Check, "running" or "waiting" => Ic.Clock, _ => Ic.Alert });
-        h.Open(Tag.Span); h.Class("step-name"u8); h.Text(name); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("step-state"u8);
+        h.Open(Tag.Span);
+        if (name == ChatToolbox.FindToolName) h.T("chat.step.find_tools"); else { h.Class("tool-step-name"u8); h.Text(name); }          // the chat's own search says what it does; a tool of an app keeps its name
+        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("tool-step-state"u8);
         if (!h.TryT("chat.state." + state)) h.Text(state);
         h.Close(Tag.Span);
         h.Close(Tag.Div);

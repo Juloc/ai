@@ -83,15 +83,16 @@ function start(root) {
   let lastText = '';          // what the last turn sent: "Nochmal senden" sends it again
   const note = (text, cls) => { const p = el('p', 'chat-note ' + (cls ?? ''), text); p.setAttribute('role', 'status'); live.append(p); return p; };
   const step = (name, state) => {
-    const row = el('div', 'step');
-    row.append(el('span', 'step-name', name), el('span', 'step-state'));
+    const row = el('div', 'tool-step');
+    const said = key('p', name);          // a step of the chat's own in words; a tool of an app keeps its name
+    row.append(el('span', said ? '' : 'tool-step-name', said || name), el('span', 'tool-step-state'));
     row.setAttribute('role', 'status');
     setStep(row, state);
     return row;
   };
   const setStep = (row, state) => {
-    row.className = 'step st-' + (state === 'ok' ? 'ok' : state === 'running' ? 'run' : state === 'waiting' ? 'wait' : state === 'error' || state === 'unavailable' || state === 'unknown_tool' ? 'bad' : 'no');
-    row.querySelector('.step-state').textContent = key('s', state) || state;
+    row.className = 'tool-step st-' + (state === 'ok' ? 'ok' : state === 'running' ? 'run' : state === 'waiting' ? 'wait' : state === 'error' || state === 'unavailable' || state === 'unknown_tool' ? 'bad' : 'no');
+    row.querySelector('.tool-step-state').textContent = key('s', state) || state;
   };
   const errorText = (code) => key('e', code || '') || key('e', 'failed');
 

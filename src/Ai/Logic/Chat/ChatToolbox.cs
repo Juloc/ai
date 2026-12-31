@@ -101,6 +101,10 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
     public const int MaxTools = 128;
     /// <summary>Room kept for the chat's own tools (<c>memory_propose</c>, <c>suggest</c>, <c>find_tools</c>) that the engine adds after the tools of the apps: the main tools of the apps fill at most <see cref="MaxTools"/> minus this, so everything that goes to the provider stays within <see cref="MaxTools"/>.</summary>
     public const int OwnToolRoom = 3;
+    /// <summary>Room kept for what <c>find_tools</c> finds (three searches of <see cref="MaxFound"/>): with many apps the main tools alone would fill the whole list, and nothing that was found could ever be loaded.</summary>
+    public const int FoundRoom = 3 * MaxFound;
+    /// <summary>How many main tools of the apps a turn starts with at most; the others are found by <c>find_tools</c>.</summary>
+    public const int MainRoom = MaxTools - OwnToolRoom - FoundRoom;
 
     private async Task<bool> AuditAsync(McpClient client, string tool, string result)
     {
@@ -130,13 +134,23 @@ public sealed class ChatToolbox(ChatAgentStore agents, McpSettingsStore settings
         try { await seen.RecordAsync(client.Id, McpClientAppStore.Of(listing.JulosCode, listing.Listed, time.GetUtcNow()), CancellationToken.None); }
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Chat: the apps of a tool list could not be recorded ({Type})", e.GetType().Name); }
 
-        var tools = new List<ChatTool>();
-        foreach (var t in listing.Tools)
-        {
-            if (tools.Count >= MaxTools - OwnToolRoom) break;
-            if (ToChatTool(t) is { } tool) tools.Add(tool);
-        }
+        var tools = Share([.. listing.Tools.Select(ToChatTool).OfType<ChatTool>()], MainRoom);
         return new ChatToolSet(client, tools, AiToolNames.Map(tools.Select(t => t.Name)), tools.Count == 0 ? "tools_none" : null, new FindState());
+    }
+
+    /// <summary>
+    /// At most <paramref name="room"/> of the tools, shared fairly: the apps take turns, so an app with many tools never pushes another one out. Within an app the tools that only read come first (they answer a question), then the others, each in the
+    /// order of the app. When all fit, all stay; what is kept stands in the order of the list.
+    /// </summary>
+    public static List<ChatTool> Share(IReadOnlyList<ChatTool> tools, int room)
+    {
+        if (tools.Count <= room) return [.. tools];
+        var apps = tools.Select((tool, place) => (tool, place)).GroupBy(x => McpRules.SplitAppTool(x.tool.Name)?.Prefix ?? "").Select(g => g.OrderBy(x => x.tool.ReadOnly ? 0 : 1).ThenBy(x => x.place).ToList()).ToList();
+        var kept = new List<(ChatTool Tool, int Place)>();
+        for (var turn = 0; kept.Count < room; turn++)
+            foreach (var app in apps)
+                if (turn < app.Count && kept.Count < room) kept.Add(app[turn]);
+        return [.. kept.OrderBy(x => x.Place).Select(x => x.Tool)];
     }
 
     /// <summary>One tool of a list as the model sees it; null for an entry without a name.</summary>

@@ -30,12 +30,12 @@
 .msg-copy .copy { display: inline-flex; }
 
 /* a tool step: one small grey line */
-.step { display: flex; align-items: center; gap: var(--s2); padding-left: var(--s2); color: var(--text-3); font: 500 var(--text-xs)/1.4 var(--font); }
-.step .icon { width: 14px; height: 14px; flex: none; }
-.step-name { font-family: var(--font-mono); overflow-wrap: anywhere; }
-.step-state::before { content: "· "; }
-.step.st-wait { color: var(--warn); }
-.step.st-bad { color: var(--danger); }
+.tool-step { display: flex; align-items: center; gap: var(--s2); padding-left: var(--s2); color: var(--text-3); font: 500 var(--text-xs)/1.4 var(--font); }
+.tool-step .icon { width: 14px; height: 14px; flex: none; }
+.tool-step-name { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.tool-step-state::before { content: "· "; }
+.tool-step.st-wait { color: var(--warn); }
+.tool-step.st-bad { color: var(--danger); }
 .chat-note { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--surface-1); color: var(--text-2); font: 400 var(--text-s)/1.45 var(--font); }
 .chat-note.chat-wait { background: var(--warn-soft); color: var(--on-warn-soft); }
 .chat-note.chat-error { background: var(--danger-soft); color: var(--on-danger-soft); }

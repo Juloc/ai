@@ -197,7 +197,7 @@ public sealed class AllToolsTests
     }
 
     [Fact]
-    public async Task With_130_main_tools_no_more_than_128_definitions_go_to_the_provider_and_the_own_tools_are_all_there()
+    public async Task With_130_main_tools_a_found_tool_still_has_room_and_no_more_than_128_definitions_go_to_the_provider()
     {
         var (env, julos, admin) = await ChatSetup(); await using var _e = env;
         julos.ListFor = FakeManyApp;
@@ -216,9 +216,27 @@ public sealed class AllToolsTests
             var names = Names(request.Tools!);
             Assert.InRange(names.Length, 1, ChatToolbox.MaxTools);
             Assert.Contains("find_tools", names); Assert.Contains("suggest", names); Assert.Contains("memory_propose", names);          // the chat's own tools are never the ones that give way
-            Assert.DoesNotContain("notes_extra_archive_search", names);          // no room: the found tool does not go to the provider
         }
-        Assert.Contains("no room", ToolTexts(env.Fake.Requests[1]));
+        Assert.DoesNotContain("notes_extra_archive_search", Names(env.Fake.Requests[0].Tools!));
+        Assert.Contains("notes_extra_archive_search", Names(env.Fake.Requests[1].Tools!));          // the main tools leave room for what is found
+        Assert.DoesNotContain("no room", ToolTexts(env.Fake.Requests[1]));
+    }
+
+    [Fact]
+    public void An_app_with_many_main_tools_does_not_push_the_others_out()
+    {
+        static IEnumerable<ChatTool> Of(string app, int reads, int writes) =>
+            Enumerable.Range(0, writes).Select(i => new ChatTool($"{app}_change_{i}", "", "{}")).Concat(Enumerable.Range(0, reads).Select(i => new ChatTool($"{app}_read_{i}", "", "{}", ReadOnly: true)));
+        List<ChatTool> all = [.. Of("docker", 40, 34), .. Of("finance", 15, 0), .. Of("mail", 6, 9), .. Of("nas", 1, 1)];
+        var kept = ChatToolbox.Share(all, 40);
+        Assert.Equal(40, kept.Count);
+        int Count(string start) => kept.Count(t => t.Name.StartsWith(start, StringComparison.Ordinal));
+        Assert.Equal(2, Count("nas_"));          // a small app keeps all it has
+        Assert.InRange(Count("docker_"), 12, 13); Assert.InRange(Count("finance_"), 12, 13); Assert.InRange(Count("mail_"), 12, 13);          // the others share what is left
+        Assert.Equal(6, Count("mail_read_"));          // the tools that only read come first
+        Assert.Equal(all.Where(kept.Contains), kept);          // in the order of the list
+        Assert.Equal(all, ChatToolbox.Share(all, all.Count));          // nothing is dropped when all fit
+        Assert.Equal(ChatToolbox.MaxTools, ChatToolbox.MainRoom + ChatToolbox.OwnToolRoom + ChatToolbox.FoundRoom);
     }
 
     [Theory]

@@ -44,8 +44,8 @@ class	src/Ai/Components/ChatThread.cs	plain
 class	src/Ai/Components/ChatThread.cs	st-ok
 class	src/Ai/Components/ChatThread.cs	step
 class	src/Ai/Components/ChatThread.cs	step
-class	src/Ai/Components/ChatThread.cs	step-name
-class	src/Ai/Components/ChatThread.cs	step-name
+class	src/Ai/Components/ChatThread.cs	tool-step-name
+class	src/Ai/Components/ChatThread.cs	tool-step-name
 class	src/Ai/Components/ChatThread.cs	step-state
 class	src/Ai/Components/DailyNoteCard.cs	form-actions
 class	src/Ai/Components/DailyNoteCard.cs	md
@@ -167,12 +167,12 @@ css	src/Ai/Pages/Chat/ChatPage.css	.msg.card-msg
 css	src/Ai/Pages/Chat/ChatPage.css	.msg.me
 css	src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head
 css	src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head .page-title
-css	src/Ai/Pages/Chat/ChatPage.css	.step
-css	src/Ai/Pages/Chat/ChatPage.css	.step .icon
-css	src/Ai/Pages/Chat/ChatPage.css	.step-name
-css	src/Ai/Pages/Chat/ChatPage.css	.step-state::before
-css	src/Ai/Pages/Chat/ChatPage.css	.step.st-bad
-css	src/Ai/Pages/Chat/ChatPage.css	.step.st-wait
+css	src/Ai/Pages/Chat/ChatPage.css	.tool-step
+css	src/Ai/Pages/Chat/ChatPage.css	.tool-step .icon
+css	src/Ai/Pages/Chat/ChatPage.css	.tool-step-name
+css	src/Ai/Pages/Chat/ChatPage.css	.tool-step-state::before
+css	src/Ai/Pages/Chat/ChatPage.css	.tool-step.st-bad
+css	src/Ai/Pages/Chat/ChatPage.css	.tool-step.st-wait
 css	src/Ai/Pages/Chat/ChatPage.css	.streaming .live .msg.ai:last-child .bubble::after
 css	src/Ai/Pages/Chat/ChatPage.css	.streaming .live .msg.ai:last-child .bubble::after
 css	src/Ai/Pages/Chat/ChatPage.css	.thread, .live

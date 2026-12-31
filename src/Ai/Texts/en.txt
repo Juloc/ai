@@ -349,6 +349,7 @@ chat.effort_default = Auto
 chat.send = Send
 chat.stop = Stop
 chat.copy = Copy the answer
+chat.step.find_tools = Looked for matching tools
 chat.state.running = running
 chat.state.waiting = waiting for your yes
 chat.state.ok = done
