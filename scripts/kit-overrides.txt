@@ -14,9 +14,4 @@ src/Ai/Pages/Chat/ChatPage.css	.live[hidden]
 src/Ai/Pages/Chat/ChatPage.css	.msg-copy .copy-text
 src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head
 src/Ai/Pages/Chat/ChatPage.css	.shell-main .page-head .page-title
-src/Ai/Pages/Chat/ChatPage.css	.step
-src/Ai/Pages/Chat/ChatPage.css	.step .icon
-src/Ai/Pages/Chat/ChatPage.css	.step-name
-src/Ai/Pages/Chat/ChatPage.css	.step.st-bad
-src/Ai/Pages/Chat/ChatPage.css	.step.st-wait
 src/Ai/Pages/Chat/ChatPage.css	.thread, .live
